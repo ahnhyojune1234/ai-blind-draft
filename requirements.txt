@@ -1,0 +1,2 @@
+# Build-time Python dependencies for scripts/build_site.py (OG PNG rendering)
+pillow>=10.0

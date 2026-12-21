@@ -1,0 +1,678 @@
+#!/usr/bin/env python3
+"""Lightweight checks for the 「AI 면접 퀴즈」 v4 build (면접 전날, 우리 회사 30초 퀴즈).
+
+    python3 scripts/verify_site.py
+
+Checks (exit code 1 if anything fails):
+  * no API key prefix / no GENRANK_API_KEY value in any dist or repo file
+  * data/snapshot.json is valid and complete (real GenRank values, 18 categories)
+  * src/company_profiles.json is valid (18 profiles, 4 choices each, real co_top rival)
+  * every static category page exists with unique title, description, og:*, canonical, JSON-LD
+  * 출처: GenRank.com + 측정 주 + methodology version on every page
+  * homepage featured picker: 6 기업 + 12 AI·테크 companies, zero tobacco brands
+  * every category page has 8 SSR pick buttons + GenRank.com category/question/8-brand links
+  * all internal relative links and assets resolve inside dist/
+  * zero "더 자주 추천" copy, zero blog.naver.com on visible result cards
+  * OG PNGs are 1200x630, sitemap + robots are consistent, 404 falls back
+  * workflow template, README and v4 screenshots exist
+"""
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+import os
+import re
+import struct
+import sys
+import xml.etree.ElementTree as ET
+from collections import Counter
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import unquote
+
+ROOT = Path(__file__).resolve().parents[1]
+DIST = ROOT / "dist"
+SNAP_PATH = ROOT / "data" / "snapshot.json"
+PROFILES_PATH = ROOT / "src" / "company_profiles.json"
+CONFIG_PATH = ROOT / "site.config.json"
+
+FORBIDDEN_PREFIX = "gr" + "k_"          # built at runtime so this file never contains the literal
+EXPECTED_CATEGORIES = 18
+
+EXPECTED_COMPANY_PICKS = ["SK하이닉스", "애플", "Samsung Electronics", "엔비디아", "아마존", "알파벳"]
+EXPECTED_TECH_PICKS = [
+    "ChatGPT", "Google Gemini", "Claude", "Perplexity AI",
+    "SK텔레콤", "KT", "LG유플러스",
+    "카카오뱅크", "토스뱅크", "KB국민은행", "신한은행", "하나은행",
+]
+EXPECTED_SECTORS = [
+    "반도체 · 메모리", "스마트폰 · 소프트웨어", "종합 전자 · 반도체", "반도체 · AI GPU", "클라우드 · 커머스", "인터넷 · AI",
+    "AI 챗봇 · 대화형 AI", "AI 챗봇 · 구글", "AI 챗봇 · 안전성", "AI 검색 · 답변 엔진",
+    "이동통신 · AI", "이동통신 · 유선 인터넷", "이동통신 · 생활 서비스",
+    "인터넷 전문은행", "인터넷 전문은행", "시중은행 · 금융", "시중은행 · 금융", "시중은행 · 금융",
+]
+BANNED_TERMS = ("필립모리스", "kt&g", "bat", "담배")
+V3_REMNANTS = ("AI 블라인드 드래프트", "코인 6개", "3곳을 골라 주세요", "면접 전날 3줄 암기카드", "암기카드 이미지 저장")
+
+results: list[tuple[str, bool, str]] = []
+
+
+def check(name: str, ok: bool, detail: str = "") -> bool:
+    results.append((name, bool(ok), "" if ok else str(detail)[:300]))
+    return bool(ok)
+
+
+class PageParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.metas: dict[str, str] = {}
+        self.links: list[dict] = []
+        self.anchors: list[dict] = []
+        self.scripts: list[dict] = []
+        self.titles: list[str] = []
+        self.h1: list[str] = []
+        self.text: list[str] = []
+        self.tags: Counter = Counter()
+        self._in_title = False
+        self._in_h1 = False
+        self._in_script: dict | None = None
+
+    def handle_starttag(self, tag, attrs):
+        d = {k.lower(): (v or "") for k, v in attrs}
+        self.tags[tag] += 1
+        if tag == "meta":
+            key = d.get("name") or d.get("property") or d.get("charset") or ""
+            self.metas[key.lower()] = d.get("content", d.get("charset", ""))
+        elif tag == "link":
+            self.links.append(d)
+        elif tag == "a":
+            self.anchors.append(d)
+        elif tag == "title":
+            self._in_title = True
+        elif tag == "h1":
+            self._in_h1 = True
+        elif tag == "script":
+            self._in_script = {"attrs": d, "body": ""}
+
+    def handle_endtag(self, tag):
+        if tag == "title":
+            self._in_title = False
+        elif tag == "h1":
+            self._in_h1 = False
+        elif tag == "script" and self._in_script is not None:
+            self.scripts.append(self._in_script)
+            self._in_script = None
+
+    def handle_data(self, data):
+        if self._in_title:
+            self.titles.append(data)
+        if self._in_h1:
+            self.h1.append(data)
+        if self._in_script is not None:
+            self._in_script["body"] += data
+        else:
+            self.text.append(data)
+
+    @property
+    def title(self) -> str:
+        return "".join(self.titles).strip()
+
+    @property
+    def h1_text(self) -> str:
+        return re.sub(r"\s+", " ", "".join(self.h1)).strip()
+
+    @property
+    def visible_text(self) -> str:
+        return re.sub(r"\s+", " ", " ".join(self.text))
+
+
+def parse(path: Path) -> PageParser:
+    p = PageParser()
+    p.feed(path.read_text(encoding="utf-8"))
+    p.close()
+    return p
+
+
+def text_files() -> list[Path]:
+    skip_dirs = {".git", "node_modules", "__pycache__", ".venv", "venv", ".pytest_cache"}
+    skip_globs = ("*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.woff", "*.woff2", "*.ttf", "*.otf", "*.pdf", "*.zip")
+    out = []
+    for base in (DIST, ROOT / "scripts", ROOT / "src", ROOT / "data"):
+        if not base.exists():
+            continue
+        for dirpath, dirnames, filenames in os.walk(base):
+            dirnames[:] = [d for d in dirnames if d not in skip_dirs and not d.startswith(".")]
+            for fn in filenames:
+                fp = Path(dirpath) / fn
+                if any(fp.match(g) for g in skip_globs):
+                    continue
+                try:
+                    if fp.stat().st_size > 5_000_000:
+                        continue
+                except OSError:
+                    continue
+                out.append(fp)
+    for fp in (ROOT / "README.md", ROOT / ".gitignore", ROOT / "requirements.txt", ROOT / "site.config.json"):
+        if fp.exists():
+            out.append(fp)
+    return sorted(set(out))
+
+
+def png_size(path: Path) -> tuple[int, int] | None:
+    try:
+        with open(path, "rb") as f:
+            sig = f.read(24)
+        if sig[:8] != b"\x89PNG\r\n\x1a\n":
+            return None
+        w, h = struct.unpack(">II", sig[16:24])
+        return w, h
+    except Exception:
+        return None
+
+
+def is_external(href: str) -> bool:
+    h = href.strip()
+    return (h.startswith(("http://", "https://", "//", "mailto:", "tel:", "prompt:", "data:", "javascript:"))
+            or h == "" or h.startswith("#"))
+
+
+def resolve_internal(page_path: Path, href: str) -> Path | None:
+    raw = href.split("#", 1)[0].split("?", 1)[0]
+    if not raw:
+        return page_path
+    raw = unquote(raw)
+    target = (page_path.parent / raw).resolve()
+    try:
+        target.relative_to(DIST.resolve())
+    except ValueError:
+        return None
+    if raw.endswith("/") or target.is_dir():
+        target = target / "index.html"
+    return target
+
+
+def parse_picks(block: str) -> list[dict]:
+    out = []
+    for m in re.finditer(r'<button[^>]*class="pick"[^>]*>(.*?)</button>', block, re.S):
+        btn = m.group(0)
+        body = m.group(1)
+        cid = re.search(r'data-company-id="([^"]*)"', btn)
+        cat = re.search(r'data-category="([^"]*)"', btn)
+        name = re.search(r'<span class="pick__name">([^<]+)</span>', body)
+        sector = re.search(r'<span class="pick__sector">([^<]+)</span>', body)
+        go = re.search(r'<span class="pick__go">([^<]+)</span>', body)
+        out.append({
+            "id": cid.group(1) if cid else "",
+            "cat": cat.group(1) if cat else "",
+            "name": name.group(1) if name else "",
+            "sector": sector.group(1) if sector else "",
+            "go": go.group(1) if go else "",
+        })
+    return out
+
+
+def main() -> int:
+    # ------------------------------------------------------------------ secrets
+    key_val = os.environ.get("GENRANK_API_KEY", "").strip()
+    files = text_files()
+    hits = []
+    for fp in files:
+        try:
+            txt = fp.read_text(encoding="utf-8", errors="ignore")
+        except Exception:
+            continue
+        if FORBIDDEN_PREFIX in txt:
+            hits.append(f"{fp.relative_to(ROOT)} (key prefix)")
+        if key_val and len(key_val) > 8 and key_val in txt:
+            hits.append(f"{fp.relative_to(ROOT)} (GENRANK_API_KEY value)")
+    check(f"no API key prefix or key value in {len(files)} scanned text files", not hits, hits)
+
+    bd = (ROOT / "scripts" / "build_data.py").read_text(encoding="utf-8")
+    check("build_data.py reads GENRANK_API_KEY from environment only",
+          'os.environ.get("GENRANK_API_KEY"' in bd and "Bearer " in bd and not re.search(r"Bearer\s+[A-Za-z0-9]{12,}", bd))
+
+    # ------------------------------------------------------------------ config
+    config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    base = config["base_url"]
+    check("base_url is the GitHub Pages project URL", base == "https://ahnhyojune1234.github.io/ai-blind-draft/", base)
+    check("repo_url points at ahnhyojune1234/ai-blind-draft", config.get("repo_url") == "https://github.com/ahnhyojune1234/ai-blind-draft", config.get("repo_url"))
+    check("site_name is AI 면접 퀴즈", config.get("site_name") == "AI 면접 퀴즈", config.get("site_name"))
+
+    # ------------------------------------------------------------------ snapshot
+    try:
+        snap = json.loads(SNAP_PATH.read_text(encoding="utf-8"))
+    except Exception as e:
+        check("data/snapshot.json is valid JSON", False, e)
+        print_report()
+        return 1
+    check("data/snapshot.json is valid JSON", True)
+    ws = snap.get("week_start", "")
+    mv = snap.get("methodology_version", "")
+    try:
+        d = dt.date.fromisoformat(ws)
+        sunday = d.weekday() == 6
+        iso = (d + dt.timedelta(days=1)).isocalendar()
+        edition_ok = snap.get("edition") == f"{iso.year}-{iso.week:02d}"
+    except Exception:
+        sunday = edition_ok = False
+    check("snapshot has week_start on a Sunday (KST week start)", sunday, ws)
+    check("snapshot edition label matches ISO week", edition_ok, snap.get("edition"))
+    check("snapshot carries methodology_version", bool(mv), mv)
+    check("snapshot has 6 AI panel surfaces", len(snap.get("panel", [])) == 6, len(snap.get("panel", [])))
+    cats = snap.get("categories", [])
+    cats_by_key = {c["key"]: c for c in cats}
+    check(f"snapshot has {EXPECTED_CATEGORIES} categories", len(cats) == EXPECTED_CATEGORIES, len(cats))
+    themes = {t["id"] for t in snap.get("themes", [])}
+    keys = [c["key"] for c in cats]
+    check("category keys unique and themes valid", len(set(keys)) == len(keys) and all(c.get("theme") in themes for c in cats))
+
+    snap_problems = []
+    for c in cats:
+        k = c["key"]
+        pool = c.get("pool", [])
+        if len(pool) != 8:
+            snap_problems.append(f"{k}: pool {len(pool)}")
+            continue
+        if [b["rank"] for b in pool] != list(range(1, 9)):
+            snap_problems.append(f"{k}: ranks not 1..8")
+        if len({b["id"] for b in pool}) != 8:
+            snap_problems.append(f"{k}: duplicate ids")
+        for b in pool:
+            if not (isinstance(b.get("score"), (int, float)) and b["score"] > 0):
+                snap_problems.append(f"{k}/{b.get('name')}: bad score")
+            hist = b.get("history", [])
+            if len(hist) != 5:
+                snap_problems.append(f"{k}/{b['name']}: history {len(hist)}")
+            elif hist[-1].get("rank") != b["rank"] or abs((hist[-1].get("score") or 0) - b["score"]) > 0.01:
+                snap_problems.append(f"{k}/{b['name']}: history tail mismatch")
+            if len(b.get("surfaces", [])) != 6:
+                snap_problems.append(f"{k}/{b['name']}: surfaces != 6")
+            if not str(b.get("gr_url", "")).startswith("https://www.genrank.com/ko-kr/e/"):
+                snap_problems.append(f"{k}/{b['name']}: bad entity url")
+        if c.get("week_start") != ws:
+            snap_problems.append(f"{k}: week_start differs")
+        if not str(c.get("gr_url", "")).startswith("https://www.genrank.com/ko-kr/c/" + k):
+            snap_problems.append(f"{k}: bad category url")
+        if not c.get("questions") or not str(c["questions"][0].get("gr_url", "")).startswith("https://www.genrank.com/ko-kr/q/"):
+            snap_problems.append(f"{k}: missing question link")
+        if len(c.get("surfaces", [])) != 6:
+            snap_problems.append(f"{k}: category surfaces != 6")
+        for need in ("name", "tagline", "ranked_total", "methodology_version"):
+            if not c.get(need):
+                snap_problems.append(f"{k}: missing {need}")
+    check("every category has 8 ranked brands, 5-week history, 6 surfaces, GenRank links", not snap_problems, snap_problems[:6])
+
+    # dist == src data
+    dist_snap = DIST / "data" / "snapshot.json"
+    same = dist_snap.exists() and hashlib.sha256(dist_snap.read_bytes()).hexdigest() == hashlib.sha256(SNAP_PATH.read_bytes()).hexdigest()
+    check("dist/data/snapshot.json matches data/snapshot.json", same)
+    dist_prof = DIST / "data" / "company_profiles.json"
+    same_prof = dist_prof.exists() and hashlib.sha256(dist_prof.read_bytes()).hexdigest() == hashlib.sha256(PROFILES_PATH.read_bytes()).hexdigest()
+    check("dist/data/company_profiles.json matches src/company_profiles.json", same_prof)
+
+    # ------------------------------------------------------------------ profiles
+    try:
+        prof_data = json.loads(PROFILES_PATH.read_text(encoding="utf-8"))
+    except Exception as e:
+        check("src/company_profiles.json is valid JSON", False, e)
+        print_report()
+        return 1
+    check("src/company_profiles.json is valid JSON", True)
+    check("profiles schema is ai-interview-quiz/company-profiles/v1",
+          prof_data.get("schema") == "ai-interview-quiz/company-profiles/v1", prof_data.get("schema"))
+    profiles = prof_data.get("profiles", {})
+    tabs_data = prof_data.get("tabs", {})
+    prof_issues = []
+    if len(profiles) != 18:
+        prof_issues.append(f"expected 18 profiles, got {len(profiles)}")
+    if tabs_data.get("company", {}).get("ids", []) is None or len(tabs_data.get("company", {}).get("ids", [])) != 6:
+        prof_issues.append("company tab must list 6 ids")
+    if len(tabs_data.get("tech", {}).get("ids", [])) != 12:
+        prof_issues.append("tech tab must list 12 ids")
+    all_ids = tabs_data.get("company", {}).get("ids", []) + tabs_data.get("tech", {}).get("ids", [])
+    if len(all_ids) != 18 or set(all_ids) != set(profiles.keys()):
+        prof_issues.append("tab ids must match the 18 profiles exactly")
+    for pid, p in profiles.items():
+        cat = cats_by_key.get(p.get("category"))
+        if not cat:
+            prof_issues.append(f"{pid}: unknown category")
+            continue
+        brand = next((b for b in cat["pool"] if b["name"] == p.get("name")), None)
+        if not brand:
+            prof_issues.append(f"{pid}: name {p.get('name')} not in pool")
+            continue
+        if any(t in p["name"].lower() for t in BANNED_TERMS):
+            prof_issues.append(f"{pid}: banned name")
+        if not p.get("sector") or not p.get("summary") or not p.get("keywords"):
+            prof_issues.append(f"{pid}: missing sector/summary/keywords")
+        for qk in ("q1", "q4"):
+            q = p.get(qk, {})
+            if len(q.get("choices", [])) != 4 or len(set(q.get("choices", []))) != 4:
+                prof_issues.append(f"{pid}/{qk}: needs 4 distinct choices")
+            if not isinstance(q.get("answer"), int) or not (0 <= q["answer"] < 4):
+                prof_issues.append(f"{pid}/{qk}: bad answer index")
+            if not q.get("question") or not q.get("explain"):
+                prof_issues.append(f"{pid}/{qk}: missing question/explain")
+        ct = brand.get("co_top") or {}
+        if p.get("q4", {}).get("rival") != ct.get("name"):
+            prof_issues.append(f"{pid}: q4 rival {p.get('q4', {}).get('rival')!r} != co_top {ct.get('name')!r}")
+        if "{rival}" not in p.get("q4", {}).get("question", ""):
+            prof_issues.append(f"{pid}: q4 question missing {{rival}}")
+        blob = json.dumps(p, ensure_ascii=False)
+        if "더 자주 추천" in blob or "blog.naver.com" in blob:
+            prof_issues.append(f"{pid}: forbidden copy/domain")
+    check("18 curated profiles: 6 기업 + 12 AI·테크, 4 choices each, real co_top rival, clean copy",
+          not prof_issues, prof_issues[:6])
+    check("every profile's q4 rival matches the snapshot co_top for that brand",
+          all(p.get("q4", {}).get("rival") == ((next((b for b in cats_by_key[p["category"]]["pool"] if b["name"] == p["name"]), {}) or {}).get("co_top") or {}).get("name")
+              for p in profiles.values()))
+
+    # ------------------------------------------------------------------ pages
+    index_path = DIST / "index.html"
+    check("dist/index.html exists", index_path.exists())
+    if not index_path.exists():
+        print_report()
+        return 1
+    idx = parse(index_path)
+    idx_html = index_path.read_text(encoding="utf-8")
+    all_titles: list[str] = []
+
+    def common_page_checks(label: str, path: Path, page: PageParser, expect_cat: dict | None) -> None:
+        vt = page.visible_text
+        pretty_title = page.title
+        all_titles.append(pretty_title)
+        check(f"{label}: non-empty unique-ready <title>", len(pretty_title) >= 10, pretty_title)
+        desc = page.metas.get("description", "")
+        check(f"{label}: meta description present", 40 <= len(desc) <= 400, len(desc))
+        check(f"{label}: no noindex meta", "noindex" not in page.metas.get("robots", ""), page.metas.get("robots"))
+        check(f"{label}: canonical link present", any(l.get("rel") == "canonical" and l.get("href") for l in page.links))
+        check(f"{label}: og:title/og:description/og:image/og:url present",
+              all(page.metas.get(k) for k in ("og:title", "og:description", "og:image", "og:url", "og:type")))
+        check(f"{label}: twitter card present", page.metas.get("twitter:card") == "summary_large_image")
+        check(f"{label}: stylesheet + app.js referenced",
+              any(l.get("rel") == "stylesheet" and l.get("href", "").endswith("assets/styles.css") for l in page.links)
+              and any(s["attrs"].get("src", "").endswith("assets/app.js") for s in page.scripts))
+        ld_ok = False
+        ld_types = []
+        for s in page.scripts:
+            if s["attrs"].get("type") == "application/ld+json":
+                try:
+                    data = json.loads(s["body"])
+                    graph = data.get("@graph", [data])
+                    ld_types += [n.get("@type") for n in graph]
+                    ld_ok = True
+                except Exception:
+                    ld_ok = False
+        check(f"{label}: JSON-LD parses with WebApplication", ld_ok and "WebApplication" in ld_types, ld_types)
+        payload_ok = False
+        for s in page.scripts:
+            if s["attrs"].get("id") == "abd-page-data":
+                try:
+                    pd = json.loads(s["body"])
+                    payload_ok = bool(pd.get("categories") and pd.get("page", {}).get("mode"))
+                except Exception:
+                    payload_ok = False
+        check(f"{label}: embedded abd-page-data JSON valid", payload_ok)
+        check(f"{label}: visible 출처: GenRank.com", "출처: GenRank.com" in vt)
+        check(f"{label}: visible 측정 주 {ws}", ws in vt and "측정 주" in vt)
+        check(f"{label}: visible methodology v{mv}", f"방법론 v{mv}" in vt)
+        check(f"{label}: no '불러오는 중' placeholder", "불러오는 중" not in vt and "불러오는 중" not in path.read_text(encoding="utf-8"))
+        check(f"{label}: disclaimer text present", "AI 추천 빈도 지수이며 품질·판매 순위가 아닙니다" in vt)
+        check(f"{label}: no misleading '더 자주 추천' copy", "더 자주 추천" not in vt and "더 자주 추천" not in path.read_text(encoding="utf-8"))
+        check(f"{label}: no blog.naver.com in visible content", "blog.naver.com" not in vt)
+        broken = []
+        for a in page.anchors + page.links:
+            href = a.get("href") or a.get("src") or ""
+            if is_external(href):
+                continue
+            t = resolve_internal(path, href)
+            if t is None or not t.exists():
+                broken.append(href)
+        for s in page.scripts:
+            src = s["attrs"].get("src", "")
+            if src and not is_external(src):
+                t = resolve_internal(path, src)
+                if t is None or not t.exists():
+                    broken.append(src)
+        check(f"{label}: all internal relative links resolve", not broken, broken[:5])
+
+    # index
+    check("index canonical is base_url", any(l.get("rel") == "canonical" and l.get("href") == base for l in idx.links),
+          [l.get("href") for l in idx.links if l.get("rel") == "canonical"])
+    check("index og:image is absolute base URL", idx.metas.get("og:image") == base + "og/home.png", idx.metas.get("og:image"))
+    common_page_checks("index", index_path, idx, None)
+
+    # category pages
+    canon_bad, meta_bad, genrank_bad = [], [], []
+    for c in cats:
+        k = c["key"]
+        p = DIST / "c" / k / "index.html"
+        if not p.exists():
+            meta_bad.append(f"{k}: missing file")
+            continue
+        pg = parse(p)
+        raw = p.read_text(encoding="utf-8")
+        canon = [l.get("href") for l in pg.links if l.get("rel") == "canonical"]
+        if canon != [base + f"c/{k}/"]:
+            canon_bad.append((k, canon))
+        if pg.metas.get("og:url") != base + f"c/{k}/":
+            canon_bad.append((k, "og:url", pg.metas.get("og:url")))
+        if pg.metas.get("og:image") != base + f"og/{k}.png":
+            meta_bad.append((k, "og:image", pg.metas.get("og:image")))
+        if pg.metas.get("og:title") != f"{c['name']} · AI 면접 퀴즈":
+            meta_bad.append((k, "og:title", pg.metas.get("og:title")))
+        if c["name"] not in pg.title or ws not in pg.title:
+            meta_bad.append((k, "title", pg.title))
+        if c["name"] not in pg.h1_text:
+            meta_bad.append((k, "h1", pg.h1_text))
+        m = re.search(r'<div class="picker picker--cat" id="panel-[^"]+">(.*?)</div>', raw, re.S)
+        picks = parse_picks(m.group(1)) if m else []
+        if len(picks) != 8 or [x["name"] for x in picks] != [b["name"] for b in c["pool"]]:
+            meta_bad.append((k, "8 picks", [x["name"] for x in picks]))
+        if any(x["go"] != "시작하기 →" or not x["id"] or x["cat"] != k for x in picks):
+            meta_bad.append((k, "pick card structure"))
+        anchors = {a.get("href", "") for a in pg.anchors}
+        if c["gr_url"] not in anchors:
+            genrank_bad.append((k, "category link"))
+        if not any("/ko-kr/q/" in h for h in anchors):
+            genrank_bad.append((k, "question link"))
+        missing_brands = [b["name"] for b in c["pool"] if b["gr_url"] not in anchors]
+        if missing_brands:
+            genrank_bad.append((k, "brand links", missing_brands))
+        if c["questions"][0]["text"] not in pg.visible_text:
+            genrank_bad.append((k, "question text"))
+        common_page_checks(f"c/{k}", p, pg, c)
+    check("every category page has its own canonical + og:url", not canon_bad, canon_bad[:4])
+    check("every category page has category-specific title/description/og:title/og:image + 8 SSR entity picks",
+          not meta_bad, meta_bad[:4])
+    check("every category page links to GenRank.com category, questions and all 8 brands", not genrank_bad, genrank_bad[:5])
+    check("all page titles unique (19)", len(all_titles) == len(set(all_titles)) and len(all_titles) == len(cats) + 1,
+          [t for t, n in Counter(all_titles).items() if n > 1])
+
+    check("index links to every category page (18 topic links in 주제별 데이터 둘러보기)",
+          all(any(resolve_internal(index_path, a.get("href", "")) == (DIST / "c" / k / "index.html").resolve() for a in idx.anchors) for k in keys))
+
+    # ------------------------------------------------------------------ OG
+    og_bad = []
+    for stem in ["home"] + keys:
+        png = DIST / "og" / f"{stem}.png"
+        svg = DIST / "og" / f"{stem}.svg"
+        sz = png_size(png) if png.exists() else None
+        if sz != (1200, 630) or not svg.exists():
+            og_bad.append((stem, sz, svg.exists()))
+    check("OG PNG (1200x630) + SVG exist for home and all 18 categories", not og_bad, og_bad[:4])
+
+    # ------------------------------------------------------------------ sitemap / robots / 404
+    try:
+        root = ET.fromstring((DIST / "sitemap.xml").read_text(encoding="utf-8"))
+        locs = [el.text for el in root.iter() if el.tag.endswith("loc")]
+        expect_locs = [base] + [base + f"c/{k}/" for k in keys]
+        check("sitemap.xml has base + all 18 category URLs", locs == expect_locs, (len(locs), locs[:2]))
+        check("sitemap URLs are full base URLs", all(l.startswith(base) for l in locs))
+    except Exception as e:
+        check("sitemap.xml parses", False, e)
+    robots = (DIST / "robots.txt").read_text(encoding="utf-8")
+    check("robots.txt allows crawling and points to sitemap",
+          "Allow: /" in robots and "Disallow: /\n" not in robots and f"Sitemap: {base}sitemap.xml" in robots, robots)
+    p404 = DIST / "404.html"
+    ok404 = p404.exists() and "notfound-path" in p404.read_text(encoding="utf-8")
+    if ok404:
+        pg404 = parse(p404)
+        ok404 = (len([a for a in pg404.anchors if "/c/" in a.get("href", "") or "c/" in a.get("href", "")]) >= EXPECTED_CATEGORIES
+                 and "AI 면접 퀴즈" in pg404.visible_text)
+    check("dist/404.html is a self-contained fallback with 18 category links", ok404)
+
+    # ------------------------------------------------------------------ workflows / docs
+    wf = ROOT / "scripts" / "weekly-snapshot.yml"
+    wf_txt = wf.read_text(encoding="utf-8") if wf.exists() else ""
+    check("scripts/weekly-snapshot.yml exists", wf.exists())
+    check("weekly workflow uses secrets.GENRANK_API_KEY (no literal key)",
+          "secrets.GENRANK_API_KEY" in wf_txt and FORBIDDEN_PREFIX not in wf_txt)
+    check("weekly workflow is scheduled Monday morning KST (cron Sunday 18:00 UTC)",
+          re.search(r"cron:\s*['\"]0 18 \* \* 0['\"]", wf_txt) is not None, wf_txt[:200])
+    check("weekly workflow builds data, site and verifies", all(x in wf_txt for x in ("build_data.py", "build_site.py", "verify_site.py")))
+    dp = ROOT / "scripts" / "deploy-pages.yml"
+    check("scripts/deploy-pages.yml template exists for GitHub Pages", dp.exists() and "actions/deploy-pages" in dp.read_text(encoding="utf-8"))
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8") if (ROOT / "README.md").exists() else ""
+    check("README.md exists and is substantial", len(readme) > 2500, len(readme))
+    readme_needs = {
+        "local run command": "python3 -m http.server 8000 -d dist",
+        "refresh command": "python3 scripts/build_data.py",
+        "env var name": "GENRANK_API_KEY",
+        "api docs url": "https://www.genrank.com/api/v2/docs.md",
+        "rankings endpoint": "/categories/{key}/rankings",
+        "history endpoint": "/categories/{key}/history",
+        "matrix endpoint": "/categories/{key}/matrix",
+        "graph endpoint": "/categories/{key}/graph",
+        "questions endpoint": "/categories/{key}/questions",
+        "pages base url": base,
+        "ai disclosure": "Pickle",
+        "desktop screenshot": "docs/screenshots/desktop-1280x800.png",
+        "quiz screenshot": "docs/screenshots/desktop-quiz-1280x800.png",
+        "reveal screenshot": "docs/screenshots/desktop-reveal-1280x800.png",
+        "mobile screenshot": "docs/screenshots/mobile-390x844.png",
+        "result card screenshot": "docs/screenshots/result-card-1080x1350.png",
+        "design rationale": "디자인",
+        "attribution": "출처: GenRank.com",
+    }
+    missing_docs = [k for k, needle in readme_needs.items() if needle not in readme]
+    check("README covers what/how/endpoints/screenshots/AI disclosure/design", not missing_docs, missing_docs)
+    for shot in ("desktop-1280x800.png", "desktop-quiz-1280x800.png", "desktop-reveal-1280x800.png",
+                 "mobile-390x844.png", "result-card-1080x1350.png"):
+        check(f"docs/screenshots/{shot} exists", (ROOT / "docs" / "screenshots" / shot).exists())
+    card_shot = ROOT / "docs" / "screenshots" / "result-card-1080x1350.png"
+    check("docs/screenshots/result-card-1080x1350.png is 1080x1350", png_size(card_shot) == (1080, 1350), png_size(card_shot))
+
+    # ------------------------------------------------------------------ v4 checks
+    idx_vt = idx.visible_text
+    check("v4 homepage headline: 면접 전날, 우리 회사 30초 퀴즈", "면접 전날, 우리 회사 30초 퀴즈" in idx_vt)
+    check("v4 homepage subtitle: 지원할 회사를 고르면 4문제로 핵심 특징·경쟁사·면접 질문을 외울 수 있어요.",
+          "지원할 회사를 고르면 4문제로 핵심 특징·경쟁사·면접 질문을 외울 수 있어요." in idx_vt)
+    check("v4 top bar is one tiny line (AI 면접 퀴즈 + 출처 GenRank · 12.20)",
+          'class="topbar"' in idx_html and "AI 면접 퀴즈" in idx_vt and "출처" in idx_vt and "GenRank" in idx_vt and "12.20" in idx_vt)
+    check("v4 homepage data-page=index", 'data-page="index"' in idx_html)
+    check("v4 picker tabs: 기업 / AI·테크 / 전체 18개 주제",
+          all(t in idx_html for t in ('data-tab="company"', 'data-tab="tech"', 'href="#topics"'))
+          and ">기업<" in idx_html and ">AI·테크<" in idx_html and "전체 18개 주제" in idx_html)
+
+    m_company = re.search(r'<div class="picker" id="panel-company"[^>]*>(.*?)</div>', idx_html, re.S)
+    m_tech = re.search(r'<div class="picker" id="panel-tech"[^>]*>(.*?)</div>', idx_html, re.S)
+    company_picks = parse_picks(m_company.group(1)) if m_company else []
+    tech_picks = parse_picks(m_tech.group(1)) if m_tech else []
+    check("v4 homepage 기업 tab: 6 featured companies in order (SK하이닉스·애플·Samsung Electronics·엔비디아·아마존·알파벳)",
+          [x["name"] for x in company_picks] == EXPECTED_COMPANY_PICKS, [x["name"] for x in company_picks])
+    check("v4 homepage AI·테크 tab: 12 companies in order (AI 4 + 통신 3 + 은행 5)",
+          [x["name"] for x in tech_picks] == EXPECTED_TECH_PICKS, [x["name"] for x in tech_picks])
+    all_picks = company_picks + tech_picks
+    check("v4 picker cards show ONLY name + sector + 시작하기 → (ids unique, clean data attrs)",
+          len(all_picks) == 18 and len({x["id"] for x in all_picks}) == 18
+          and all(x["sector"] and x["go"] == "시작하기 →" and x["cat"] for x in all_picks),
+          [(x["id"], x["sector"], x["go"]) for x in all_picks[:3]])
+    check("v4 homepage picker sectors match the curated one-liners",
+          [x["sector"] for x in all_picks] == EXPECTED_SECTORS, [x["sector"] for x in all_picks])
+    check("v4 homepage featured company picker excludes tobacco brand 한국필립모리스",
+          not any(any(t in x["name"].lower() for t in BANNED_TERMS) for x in all_picks)
+          and "필립모리스" not in re.sub(r"<script.*?</script>", "", idx_html, flags=re.S),
+          [x["name"] for x in all_picks if any(t in x["name"].lower() for t in BANNED_TERMS)])
+    check("v4 snapshot keeps all 8 real rankings per category untouched (incl. 한국필립모리스 at rank 8)",
+          all(len(c["pool"]) == 8 for c in cats)
+          and any(b["name"] == "한국필립모리스" for b in cats_by_key["orgs-companies"]["pool"]))
+
+    # secondary topics section
+    i_topics = idx_html.find('<section class="topics" id="topics"')
+    check("v4 secondary section '주제별 데이터 둘러보기' exists below quiz/result", i_topics > idx_html.find('id="result-view"'))
+    check("v4 secondary section lists all 18 categories as topic links",
+          i_topics != -1 and len(re.findall(r'<a class="topic" href="(?:\./)?c/[^"]+/">', idx_html[i_topics:])) == 18)
+    check("v4 category pages preserve other-topic pills (17) + GenRank source list",
+          all('id="morecats"' in (DIST / "c" / k / "index.html").read_text(encoding="utf-8")
+              and 'class="srclist"' in (DIST / "c" / k / "index.html").read_text(encoding="utf-8") for k in keys))
+
+    # v3 remnants gone
+    remnant_hits = []
+    for label, p in [("index", index_path)] + [(f"c/{k}", DIST / "c" / k / "index.html") for k in keys]:
+        raw = p.read_text(encoding="utf-8")
+        for bad in V3_REMNANTS:
+            if bad in raw:
+                remnant_hits.append((label, bad))
+    for bad in V3_REMNANTS + ("코인",):
+        if bad in (ROOT / "src" / "app.js").read_text(encoding="utf-8"):
+            remnant_hits.append(("app.js", bad))
+    check("v4 v3 game remnants removed (no 블라인드 드래프트/코인/3곳 암기카드 copy)", not remnant_hits, remnant_hits[:6])
+
+    js = (ROOT / "src" / "app.js").read_text(encoding="utf-8")
+    css = (ROOT / "src" / "styles.css").read_text(encoding="utf-8")
+    check("v4 app.js implements the 4-question quiz builders + instant feedback + result card",
+          all(t in js for t in ("핵심 사업·특징", "함께 언급되는 경쟁사", "최근 AI 언급 추세", "면접 실전 포인트",
+                                "다음 문제", "결과 카드 보기", "정답이에요!", "아쉬워요", "q1Profile", "q1Generic",
+                                "q2CoMention", "q2Coverage", "q3(", "q4Profile", "q4Generic", "coMentionsFor")))
+    check("v4 app.js result actions + required transparent footer + summary fields",
+          all(t in js for t in ("면접 카드 이미지 저장", "공유", "다른 회사 풀기", "다시 풀기", "면접 전날 요약 카드",
+                                "핵심 사업·키워드", "이번 주 AI 언급 현황", "모의 면접 연습 질문 1개", "질문 복사",
+                                "GenRank.com API 실측", "핵심 사업·연습 질문은 공개 정보 기반 참고용입니다",
+                                "AI 추천 빈도 지수이며 품질·판매 순위가 아닙니다")))
+    check("v4 app.js canvas summary card is 1080x1350 sans-only (Noto Sans CJK KR, no serif/mono)",
+          "1080" in js and "1350" in js and "drawShareCard" in js and "wrapLines" in js
+          and "Noto Sans CJK KR" in js and "Noto Serif CJK KR" not in js and "Noto Sans Mono" not in js)
+    check("v4 app.js never renders cited domains / blog.naver.com and never says '더 자주 추천'",
+          "blog.naver.com" not in js and "cited_domains" not in js and "더 자주 추천" not in js)
+
+    css_lower = css.lower()
+    css_needs = ["#fafafa", "#ffffff", "#e5e7eb", "#111827", "#e05a2b", "#6b7280",
+                 "pretendard", "noto sans cjk kr", ".topbar", ".tabs", ".tab", ".pick", ".pick__name",
+                 ".pick__sector", ".pick__go", ".quiz", ".progress", ".progress__fill", ".choice",
+                 ".choice.is-correct", ".choice.is-wrong", ".feedback", ".btn-cta", ".btn-reset",
+                 ".result", ".scorebadge", ".block", ".chip", ".statline", ".practice__q", ".topic",
+                 ".dirpill", ".statepanel"]
+    missing_css = [n for n in css_needs if n not in css_lower]
+    check("v4 styles.css keeps the clean v3 palette + sans-only typography + v4 classes", not missing_css, missing_css)
+    css_code = re.sub(r"/\*.*?\*/", "", css, flags=re.S).lower()
+    check("v4 styles.css drops serif/mono cosplay, dashed boxes and hard offset shadows",
+          "noto serif" not in css_code and "noto sans mono" not in css_code
+          and "3px 3px 0" not in css_code and "5px 5px 0" not in css_code and "dashed" not in css_code)
+
+    # forbidden copy across source + README
+    forbidden_hits = []
+    for fp in [ROOT / "src" / "app.js", ROOT / "src" / "company_profiles.json", ROOT / "README.md", ROOT / "scripts" / "build_site.py"]:
+        if fp.exists() and "더 자주 추천" in fp.read_text(encoding="utf-8"):
+            forbidden_hits.append(fp.name)
+    check("zero '더 자주 추천' copy in source, profiles, build script and README", not forbidden_hits, forbidden_hits)
+
+    return print_report()
+
+
+def print_report() -> int:
+    failed = [r for r in results if not r[1]]
+    for name, ok, detail in results:
+        if not ok:
+            print(f"FAIL  {name}" + (f"  -> {detail}" if detail else ""))
+    print(f"\nverify_site: {len(results) - len(failed)}/{len(results)} checks passed, {len(failed)} failed")
+    if failed:
+        return 1
+    print("OK — dist/ is clean: no secrets, valid snapshot + profiles, 18 category quiz pages, OG 1200x630, sitemap/robots/404.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ahnhyojune1234.github.io/ai-blind-draft/sitemap.xml

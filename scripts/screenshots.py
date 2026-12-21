@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Regenerate docs/screenshots/ with a headless browser (optional dev tool).
+
+Requirements (not needed to build the site):
+    pip install playwright pillow
+    python3 -m playwright install chromium
+
+Usage:
+    python3 scripts/screenshots.py
+
+Plays a full 4-question round for SK하이닉스 with the curated correct answers
+(so the reveal screenshots show a real 4/4 summary card from real GenRank.com
+data) and saves desktop (1280x800) + mobile (390x844) captures and the
+downloaded 1080x1350 「면접 카드」 PNG.
+
+On Linux boxes without /etc/fonts/fonts.conf (common in slim containers),
+Chromium falls back to Unifont — a pixel font. This script detects a missing
+fontconfig and launches Chromium with a temporary fonts.conf pointing at
+/usr/share/fonts so Noto CJK KR is rendered smoothly instead.
+"""
+from __future__ import annotations
+
+import functools
+import http.server
+import json
+import os
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DIST = ROOT / "dist"
+OUT = ROOT / "docs" / "screenshots"
+PROFILES_PATH = ROOT / "src" / "company_profiles.json"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_site as bs  # noqa: E402
+
+try:
+    from playwright.sync_api import sync_playwright
+except Exception as exc:  # pragma: no cover
+    print("Playwright가 필요합니다: pip install playwright && python3 -m playwright install chromium", file=sys.stderr)
+    raise SystemExit(2) from exc
+
+
+def browser_env() -> dict:
+    env = dict(os.environ)
+    try:
+        has_system_conf = Path("/etc/fonts/fonts.conf").exists()
+        if not has_system_conf and Path("/usr/share/fonts").is_dir():
+            tmp = Path(tempfile.mkdtemp(prefix="abd-fonts-"))
+            conf = tmp / "fonts.conf"
+            cache = tmp / "cache"
+            cache.mkdir(exist_ok=True)
+            conf.write_text(
+                '<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "fonts.dtd">\n<fontconfig>\n'
+                "  <dir>/usr/share/fonts</dir>\n"
+                f"  <cachedir>{cache}</cachedir>\n"
+                "  <alias><family>sans-serif</family><prefer><family>Noto Sans CJK KR</family></prefer></alias>\n"
+                "  <alias><family>serif</family><prefer><family>Noto Serif CJK KR</family></prefer></alias>\n"
+                "  <alias><family>monospace</family><prefer><family>Noto Sans Mono CJK KR</family></prefer></alias>\n"
+                "</fontconfig>\n",
+                encoding="utf-8",
+            )
+            env["FONTCONFIG_FILE"] = str(conf)
+    except Exception as e:  # pragma: no cover
+        print("fontconfig 준비 실패(무시):", e, file=sys.stderr)
+    return env
+
+
+class Quiet(http.server.ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+def click_choice(page, text: str) -> None:
+    btns = page.locator("#quiz-choices .choice")
+    for i in range(btns.count()):
+        t = btns.nth(i).locator(".choice__text").inner_text().strip()
+        if t == text:
+            btns.nth(i).click()
+            return
+    raise RuntimeError(f"choice not found: {text!r}")
+
+
+def main() -> int:
+    snapshot = json.loads((ROOT / "data" / "snapshot.json").read_text(encoding="utf-8"))
+    profiles = json.loads(PROFILES_PATH.read_text(encoding="utf-8"))["profiles"]
+    cats = {c["key"]: c for c in snapshot["categories"]}
+    OUT.mkdir(parents=True, exist_ok=True)
+    for old in OUT.glob("*.png"):
+        old.unlink()
+
+    httpd = Quiet(("127.0.0.1", 0), functools.partial(Handler, directory=str(DIST)))
+    port = httpd.server_address[1]
+    base = f"http://127.0.0.1:{port}"
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+    profile = profiles["sk-hynix"]
+    brand = next(b for b in cats["orgs-companies"]["pool"] if b["name"] == profile["name"])
+    rival = brand["co_top"]["name"]
+    prev = brand["previous_rank"]
+    rank = brand["rank"]
+    if prev is None:
+        trend_word = f"{rank}위 · 신규 진입"
+    elif rank == prev:
+        trend_word = f"{rank}위 · 지난주와 유지"
+    elif rank < prev:
+        trend_word = f"{rank}위 · 지난주 대비 {prev - rank}계단 상승"
+    else:
+        trend_word = f"{rank}위 · 지난주 대비 {rank - prev}계단 하락"
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(args=["--no-sandbox"], env=browser_env())
+
+        # ---- desktop
+        dctx = browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1, accept_downloads=True)
+        d = dctx.new_page()
+        d.goto(base + "/index.html", wait_until="networkidle")
+        d.wait_for_timeout(300)
+        d.screenshot(path=str(OUT / "desktop-1280x800.png"))
+
+        d.click('#tab-tech')
+        d.wait_for_timeout(200)
+        d.screenshot(path=str(OUT / "desktop-tech-1280x800.png"))
+        d.click('#tab-company')
+        d.wait_for_timeout(150)
+
+        d.click('button.pick[data-company-id="sk-hynix"]')
+        d.wait_for_selector("#quiz-question")
+        d.mouse.move(640, 8)
+        d.wait_for_timeout(250)
+        d.screenshot(path=str(OUT / "desktop-quiz-1280x800.png"))
+
+        # Q1 correct -> feedback screenshot
+        click_choice(d, profile["q1"]["choices"][profile["q1"]["answer"]])
+        d.wait_for_timeout(250)
+        d.screenshot(path=str(OUT / "desktop-quiz-feedback-1280x800.png"))
+        d.click("#btn-next")
+        d.wait_for_timeout(200)
+        # Q2 correct
+        click_choice(d, rival)
+        d.wait_for_timeout(150)
+        d.click("#btn-next")
+        d.wait_for_timeout(200)
+        # Q3 correct
+        click_choice(d, trend_word)
+        d.wait_for_timeout(150)
+        d.click("#btn-next")
+        d.wait_for_timeout(200)
+        # Q4 correct
+        click_choice(d, profile["q4"]["choices"][profile["q4"]["answer"]])
+        d.wait_for_timeout(150)
+        d.click("#btn-next")
+        d.wait_for_selector("#result-view .scorebadge")
+        d.wait_for_timeout(500)
+        d.screenshot(path=str(OUT / "desktop-reveal-1280x800.png"))
+        d.screenshot(path=str(OUT / "desktop-reveal-full.png"), full_page=True)
+        with d.expect_download(timeout=15000) as dl:
+            d.click("#btn-png")
+        dl.value.save_as(str(OUT / "result-card-1080x1350.png"))
+
+        # topics section below
+        d.click("#btn-other")
+        d.wait_for_timeout(200)
+        d.evaluate("document.querySelector('#topics').scrollIntoView({block:'start'})")
+        d.wait_for_timeout(300)
+        d.screenshot(path=str(OUT / "desktop-topics-1280x800.png"))
+        d.close()
+
+        d2 = dctx.new_page()
+        d2.goto(base + "/c/services-restaurant-brands/", wait_until="networkidle")
+        d2.wait_for_timeout(300)
+        d2.screenshot(path=str(OUT / "desktop-category-1280x800.png"))
+        dctx.close()
+
+        # ---- mobile
+        mctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+        m = mctx.new_page()
+        m.goto(base + "/index.html", wait_until="networkidle")
+        m.wait_for_timeout(300)
+        m.screenshot(path=str(OUT / "mobile-390x844.png"))
+        m.click('button.pick[data-company-id="sk-hynix"]')
+        m.wait_for_selector("#quiz-question")
+        m.mouse.move(195, 6)
+        m.wait_for_timeout(250)
+        m.screenshot(path=str(OUT / "mobile-quiz-390x844.png"))
+        click_choice(m, profile["q1"]["choices"][profile["q1"]["answer"]])
+        m.wait_for_timeout(150)
+        m.click("#btn-next")
+        m.wait_for_timeout(150)
+        click_choice(m, rival)
+        m.wait_for_timeout(150)
+        m.click("#btn-next")
+        m.wait_for_timeout(150)
+        click_choice(m, trend_word)
+        m.wait_for_timeout(150)
+        m.click("#btn-next")
+        m.wait_for_timeout(150)
+        click_choice(m, profile["q4"]["choices"][profile["q4"]["answer"]])
+        m.wait_for_timeout(150)
+        m.click("#btn-next")
+        m.wait_for_selector("#result-view .scorebadge")
+        m.wait_for_timeout(500)
+        m.screenshot(path=str(OUT / "mobile-reveal-390x844.png"))
+        m.screenshot(path=str(OUT / "mobile-reveal-full.png"), full_page=True)
+        m.close()
+
+        m2 = mctx.new_page()
+        m2.goto(base + "/c/services-restaurant-brands/", wait_until="networkidle")
+        m2.wait_for_timeout(300)
+        m2.screenshot(path=str(OUT / "mobile-category-390x844.png"))
+        m2.close()
+        mctx.close()
+        browser.close()
+    httpd.shutdown()
+
+    for f in sorted(OUT.glob("*.png")):
+        print(f"wrote docs/screenshots/{f.name} ({f.stat().st_size // 1024} KB)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,17 @@
+# raw GenRank API responses (cache for build_data.py; contains no secrets, never committed)
+data/raw/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# os / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# local scratch
+tmp/
