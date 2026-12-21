@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate docs/screenshots/, downloads/v5-*.png and downloads/v6-*.png with a headless browser.
+"""Regenerate docs/screenshots/, downloads/v5-*.png, v6-*.png and v7-*.png with a headless browser.
 
 Requirements (not needed to build the site):
     pip install playwright pillow
@@ -12,14 +12,17 @@ Plays a full 4-question round for SK하이닉스 with the curated answers
 (Q1 deliberately wrong once so the localStorage 「복습할 오답」 queue has one item,
 Q2-Q4 correct -> 3/4 summary card from real GenRank.com data), then saves it to
 「내 면접 준비함」 with an interview date (D-day), one checklist item and a 1-line
-memo, and captures (v6):
-    downloads/v6-home-desktop.png     1280x800  (return visit: 준비함 + 복습할 오답)
-    downloads/v6-home-mobile.png      390x844
-    downloads/v6-result-desktop.png   1280 wide (full page: comparison bars, AI 6곳 편차,
-                                                4-week sparkline, D-day/checklist/memo)
-    downloads/v6-result-mobile.png    390x844  (insight block: bars + sparkline)
-    docs/screenshots/v6-*.png         (README v6 gallery)
-    docs/screenshots/*.png            (README v5 screenshots, regenerated)
+memo, and captures (v7):
+    downloads/v7-home-desktop.png          1280x800  (fresh home + findings + revisit bar)
+    downloads/v7-home-findings.png         1280x800  (「이번 주 AI 반전 발견 TOP 5」 2×2 cards)
+    downloads/v7-brand-sk-hynix.png        1280x800  (no-JS SSR brand page /c/orgs-companies/sk-hynix/)
+    downloads/v7-brand-quiz.png            1280x800  (brand page auto-starting Q1)
+    downloads/v7-result-desktop.png        1280 wide (full result: insight + prep)
+    downloads/v7-home-mobile.png           390x844   (2-column company cards + brand-page links)
+    downloads/v7-result-mobile.png         390x844   (2-line bars + AI 6곳 편차 + 4-week sparkline)
+    downloads/v7-result-card-1080x1350.png 1080x1350 (saved interview card PNG)
+    docs/screenshots/v7-*.png              (README v7 gallery)
+    docs/screenshots/v6-*.png / v5 / legacy (still regenerated)
 
 On Linux boxes without /etc/fonts/fonts.conf (common in slim containers),
 Chromium falls back to Unifont — a pixel font. This script detects a missing
@@ -109,6 +112,9 @@ def main() -> int:
         old.unlink()
     for old in DOWNLOADS.glob("v6-*.png"):
         old.unlink()
+    for old in DOWNLOADS.glob("v7-*.png"):
+        if not old.name.startswith("v7-demo-frame-"):
+            old.unlink()
 
     httpd = Quiet(("127.0.0.1", 0), functools.partial(Handler, directory=str(DIST)))
     port = httpd.server_address[1]
@@ -142,6 +148,17 @@ def main() -> int:
         d.wait_for_timeout(300)
         d.mouse.move(640, 8)
         d.screenshot(path=str(OUT / "v6-home-fresh-1280x800.png"))
+        d.screenshot(path=str(OUT / "v7-home-1280x800.png"))
+        d.screenshot(path=str(DOWNLOADS / "v7-home-desktop.png"))
+        d.evaluate("() => { const el = document.querySelector('#weekly-twists'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 96, behavior: 'instant' }); }")
+        d.wait_for_timeout(250)
+        d.mouse.move(1268, 12)
+        d.wait_for_timeout(120)
+        d.screenshot(path=str(OUT / "v7-home-findings-1280x800.png"))
+        d.screenshot(path=str(DOWNLOADS / "v7-home-findings.png"))
+        d.evaluate("window.scrollTo({ top: 0, behavior: 'instant' })")
+        d.wait_for_timeout(150)
+        d.mouse.move(640, 8)
 
         d.click('button.pick[data-company-id="sk-hynix"]')
         d.wait_for_selector("#quiz-question")
@@ -198,6 +215,8 @@ def main() -> int:
         d.wait_for_timeout(250)
         d.screenshot(path=str(OUT / "desktop-insight-1280x800.png"))
         d.screenshot(path=str(OUT / "v6-result-insight-1280x800.png"))
+        d.screenshot(path=str(OUT / "v7-result-insight-1280x800.png"))
+        d.screenshot(path=str(DOWNLOADS / "v7-result-desktop.png"), full_page=True)
         d.evaluate("document.querySelector('#block-next').scrollIntoView({block:'start'})")
         d.wait_for_timeout(250)
         d.screenshot(path=str(OUT / "desktop-next-1280x800.png"))
@@ -209,8 +228,10 @@ def main() -> int:
             d.click("#btn-png")
         dl.value.save_as(str(OUT / "result-card-1080x1350.png"))
         dl.value.save_as(str(OUT / "v6-result-card-1080x1350.png"))
+        dl.value.save_as(str(OUT / "v7-result-card-1080x1350.png"))
         dl.value.save_as(str(DOWNLOADS / "v5-result-card-1080x1350.png"))
         dl.value.save_as(str(DOWNLOADS / "v6-result-card-1080x1350.png"))
+        dl.value.save_as(str(DOWNLOADS / "v7-result-card-1080x1350.png"))
 
         store_json = d.evaluate(f"() => localStorage.getItem('{STORE_KEY}')")
 
@@ -240,6 +261,26 @@ def main() -> int:
         d2.screenshot(path=str(OUT / "desktop-category-1280x800.png"))
         dctx.close()
 
+        # ---- v7 brand page: no-JS SSR facts + JS auto-start quiz
+        nctx = browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1, java_script_enabled=False)
+        nj = nctx.new_page()
+        nj.goto(base + "/c/orgs-companies/sk-hynix/", wait_until="load")
+        nj.wait_for_timeout(250)
+        nj.mouse.move(640, 8)
+        nj.screenshot(path=str(OUT / "v7-brand-sk-hynix-1280x800.png"))
+        nj.screenshot(path=str(DOWNLOADS / "v7-brand-sk-hynix.png"))
+        nj.screenshot(path=str(OUT / "v7-brand-sk-hynix-full.png"), full_page=True)
+        nctx.close()
+        bctx = browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1)
+        bp = bctx.new_page()
+        bp.goto(base + "/c/orgs-companies/sk-hynix/", wait_until="networkidle")
+        bp.wait_for_selector("#quiz-question")
+        bp.wait_for_timeout(250)
+        bp.mouse.move(640, 8)
+        bp.screenshot(path=str(OUT / "v7-brand-quiz-1280x800.png"))
+        bp.screenshot(path=str(DOWNLOADS / "v7-brand-quiz.png"))
+        bctx.close()
+
         # ---- mobile 390x844
         # dpr 2 -> docs legacy screenshots (mobile-390x844.png ...)
         # dpr 1 -> exact 390x844 v6 gallery + downloads (v6-home-mobile.png, v6-result-mobile.png)
@@ -256,7 +297,9 @@ def main() -> int:
                 m.mouse.move(195, 6)
                 m.wait_for_timeout(150)
                 m.screenshot(path=str(OUT / "v6-home-mobile.png"))
+                m.screenshot(path=str(OUT / "v7-home-mobile-390x844.png"))
                 m.screenshot(path=str(DOWNLOADS / "v6-home-mobile.png"))
+                m.screenshot(path=str(DOWNLOADS / "v7-home-mobile.png"))
             m.click('button.pick[data-company-id="sk-hynix"]')
             m.wait_for_selector("#quiz-question")
             m.mouse.move(195, 6)
@@ -289,7 +332,9 @@ def main() -> int:
                 m.mouse.move(195, 6)
                 m.wait_for_timeout(120)
                 m.screenshot(path=str(OUT / "v6-result-mobile.png"))
+                m.screenshot(path=str(OUT / "v7-result-mobile-390x844.png"))
                 m.screenshot(path=str(DOWNLOADS / "v6-result-mobile.png"))
+                m.screenshot(path=str(DOWNLOADS / "v7-result-mobile.png"))
                 m.evaluate("() => { const el = document.querySelector('#result-view'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 12, behavior: 'instant' }); }")
                 m.wait_for_timeout(300)
                 m.screenshot(path=str(OUT / "v6-result-mobile-top.png"))
@@ -309,7 +354,9 @@ def main() -> int:
     for f in sorted(OUT.glob("*.png")):
         print(f"wrote docs/screenshots/{f.name} ({f.stat().st_size // 1024} KB)")
     for name in ("v6-home-desktop.png", "v6-home-mobile.png", "v6-result-desktop.png", "v6-result-mobile.png",
-                 "v6-result-card-1080x1350.png"):
+                 "v6-result-card-1080x1350.png", "v7-home-desktop.png", "v7-home-findings.png", "v7-brand-sk-hynix.png",
+                 "v7-brand-quiz.png", "v7-result-desktop.png", "v7-home-mobile.png", "v7-result-mobile.png",
+                 "v7-result-card-1080x1350.png"):
         f = DOWNLOADS / name
         print(f"wrote downloads/{name} ({f.stat().st_size // 1024} KB)" if f.exists() else f"MISSING downloads/{name}")
     return 0

@@ -24,6 +24,10 @@ Covers:
   * v6: first-visit revisit hint bar (and its swap to the saved prep card), cross-model
     insight (AI 6곳 언급 편차 + 최근 4주 점수 추세 inline SVG sparkline) matched against
     the snapshot, silent omission when data is missing, mobile 390×844 labels/touch targets
+  * v7: 「이번 주 AI 반전 발견 TOP 5」 static cards match all 144 snapshot rows, card
+    links to 144 individual brand pages (/c/{category}/{slug}/), brand-page auto quiz
+    start, clean brand share URL + result brand-page link, no-JS static facts, all 144
+    brand URLs open Q1, mobile 390×844 brand links/findings/result polish
 """
 from __future__ import annotations
 
@@ -641,6 +645,8 @@ def main() -> int:
         run_v5_tests(browser, base, snapshot, profiles, cats)
         # ================================================== v6 feature tests
         run_v6_tests(browser, base, snapshot, profiles, cats)
+        # ================================================== v7 feature tests
+        run_v7_tests(browser, base, snapshot, profiles, cats)
         browser.close()
 
     httpd_root.shutdown()
@@ -1464,6 +1470,319 @@ def run_v6_tests(browser, base: str, snapshot: dict, profiles: dict, cats: dict)
           and [w["t"] for w in mob["weeks"]] == t4["weeks"] and all(w["r"] <= mob["res"]["r"] for w in mob["weeks"]),
           (mob["svg"], mob["cards"], mob["weeks"]))
     check("v6 mobile flow: no JS errors", not me, me)
+    mp.close()
+    mctx.close()
+
+
+def run_v7_tests(browser, base: str, snapshot: dict, profiles: dict, cats: dict) -> None:
+    """v7: 144 individual brand pages, weekly AI twist cards, brand-page quiz auto start, mobile polish."""
+    import build_site as bs
+
+    slug_map = bs.build_slug_map(snapshot, {"profiles": profiles, "tabs": json.loads((ROOT / "src" / "company_profiles.json").read_text(encoding="utf-8"))["tabs"]})
+    brand_rows = [(c, b, slug_map[(c["key"], b["id"])]) for c in snapshot["categories"] for b in c["pool"]]
+    sk = brand_of(snapshot, "orgs-companies", "SK하이닉스")
+    sam = brand_of(snapshot, "orgs-companies", "Samsung Electronics")
+    trend_sk = trend_option(sk)
+    tw = bs.weekly_twists(snapshot, slug_map)
+    cards_exp = tw["cards"]
+    sk_slug = slug_map[("orgs-companies", sk["id"])]
+    sk_path = f"/c/orgs-companies/{sk_slug}/"
+
+    # ---------------------------------------------- A. fresh desktop home: static twist cards + 18 brand page links
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, accept_downloads=True,
+                              permissions=["clipboard-read", "clipboard-write"])
+    page = ctx.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("console", lambda m: errors.append("console:" + m.text) if m.type == "error" else None)
+    page.goto(base + "/index.html", wait_until="networkidle")
+    page.wait_for_timeout(250)
+    home_info = page.evaluate("""() => {
+        const sec = document.querySelector('#weekly-twists');
+        const cards = Array.from(document.querySelectorAll('#weekly-twists .finding')).map(a => {
+            const b = a.getBoundingClientRect();
+            return { href: a.getAttribute('href'), kind: a.getAttribute('data-finding'), brand: a.getAttribute('data-brand'),
+                     tag: a.querySelector('.finding__tag').innerText.trim(), name: a.querySelector('.finding__brand').innerText.trim(),
+                     main: a.querySelector('.finding__main').innerText.trim(), meta: a.querySelector('.finding__meta').innerText.trim(),
+                     w: Math.round(b.width), h: Math.round(b.height), visible: !!(a.offsetWidth || a.offsetHeight),
+                     display: getComputedStyle(a).display, border: getComputedStyle(a).borderTopWidth, bg: getComputedStyle(a).backgroundColor };
+        });
+        const gridBottom = document.querySelector('#panel-company').getBoundingClientRect().bottom;
+        const quizEl = document.querySelector('#quiz-view');
+        const secBox = sec.getBoundingClientRect();
+        const homeView = document.querySelector('#home-view');
+        const foot = document.querySelector('.findings__foot').innerText.trim();
+        const heading = document.querySelector('#weekly-twists-title').innerText.trim();
+        const pageLinks = Array.from(document.querySelectorAll('.pick__page')).map(a => ({ href: a.getAttribute('href'), text: a.innerText.trim(), h: Math.round(a.getBoundingClientRect().height) }));
+        const inHome = homeView.contains(sec);
+        const aboveQuiz = !!(sec.compareDocumentPosition(quizEl) & Node.DOCUMENT_POSITION_FOLLOWING);
+        return { heading, foot, cards, inHome, belowGrid: secBox.top > gridBottom, aboveQuiz,
+                 pageLinks, overflow: document.documentElement.scrollWidth > window.innerWidth };
+    }""")
+    check("v7 home: 「이번 주 AI 반전 발견 TOP 5」 static section sits inside #home-view below the picker grid and above the quiz",
+          home_info["heading"] == "이번 주 AI 반전 발견 TOP 5" and home_info["inHome"] and home_info["belowGrid"] and home_info["aboveQuiz"]
+          and not home_info["overflow"], home_info["heading"])
+    check("v7 home: 4 finding cards are clean hairline white cards with the exact static snapshot content and 2×2 layout",
+          len(home_info["cards"]) == 4 and all(c["visible"] and c["display"] == "flex" and c["border"] == "1px" and c["bg"] == "rgb(255, 255, 255)" for c in home_info["cards"])
+          and len({round(c["w"]) for c in home_info["cards"]}) == 1 and home_info["cards"][0]["w"] > 400
+          and home_info["cards"][0]["kind"] == "spread" and home_info["cards"][1]["kind"] == "move4"
+          and home_info["cards"][2]["kind"] == "under" and home_info["cards"][3]["kind"] == "rival",
+          [(c["w"], c["kind"]) for c in home_info["cards"]])
+    ok_cards = []
+    for got, exp in zip(home_info["cards"], cards_exp):
+        name = exp["brand"]["name"]
+        ok_cards.append(got["brand"] == name and name in got["name"] and exp["main"] in got["main"] and exp["meta"] in got["meta"]
+                       and got["href"] == f"./c/{exp['cat']['key']}/{exp['slug']}/")
+    check("v7 home: each twist card matches the build-time calculation across all 144 snapshot rows (text + brand-page href)",
+          all(ok_cards) and cards_exp[0]["brand"]["name"] == "스포애니" and "편차 22건" in home_info["cards"][0]["main"]
+          and cards_exp[1]["brand"]["name"].startswith("Microsoft Copilot") and "+51.9점" in home_info["cards"][1]["main"]
+          and cards_exp[2]["brand"]["name"] == "Genshin Impact" and "0회" in home_info["cards"][2]["main"]
+          and cards_exp[3]["brand"]["name"] == "메가커피" and "0.2점 차" in home_info["cards"][3]["main"], (ok_cards, [c["main"] for c in home_info["cards"]]))
+    check("v7 home: findings footnote states 144-brand computation · measurement week · 출처: GenRank.com",
+          home_info["foot"] == "이 카드 4건은 스냅샷 144개 브랜드 전수 계산 결과 · 측정 주 2026-12-20 · 출처: GenRank.com", home_info["foot"])
+    exp_home_pages = [f"./c/{profiles[pid]['category']}/{slug_map[(profiles[pid]['category'], next(b['id'] for b in cats[profiles[pid]['category']]['pool'] if b['name'] == profiles[pid]['name']))]}/" for pid in list(json.loads((ROOT / "src" / "company_profiles.json").read_text(encoding="utf-8"))["tabs"]["company"]["ids"]) + list(json.loads((ROOT / "src" / "company_profiles.json").read_text(encoding="utf-8"))["tabs"]["tech"]["ids"])]
+    check("v7 home: all 18 featured picker cards carry a clean '회사 페이지' link to the individual brand URL",
+          len(home_info["pageLinks"]) == 18 and all(p["text"] == "회사 페이지" for p in home_info["pageLinks"])
+          and [p["href"] for p in home_info["pageLinks"]] == exp_home_pages and all(p["h"] >= 12 for p in home_info["pageLinks"][:6]),
+          (len(home_info["pageLinks"]), [p["href"] for p in home_info["pageLinks"][:2]]))
+
+    # click the ① heading card -> 스포애니 brand page auto-starts its quiz
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.click('#weekly-twists .finding[data-finding="spread"]')
+    page.wait_for_selector("#quiz-question")
+    page.wait_for_timeout(120)
+    exp1 = cards_exp[0]
+    check("v7 home finding click: opens that company's individual URL and enters its 4-question quiz immediately",
+          page.inner_text(".quiz__co").strip() == exp1["brand"]["name"] and page.inner_text("#quiz-count").strip() == "1 / 4"
+          and f"/c/{exp1['cat']['key']}/{exp1['slug']}/" in page.url and "company=" not in page.url,
+          (page.url, page.inner_text(".quiz__co")))
+
+    # back home, click SK하이닉스 '회사 페이지' -> clean URL + auto quiz
+    page.goto(base + "/index.html", wait_until="networkidle")
+    page.wait_for_timeout(150)
+    page.click('#panel-company .pickcard[data-card="sk-hynix"] .pick__page')
+    page.wait_for_selector("#quiz-question")
+    page.wait_for_timeout(120)
+    check("v7 home card '회사 페이지' click: opens /c/orgs-companies/sk-hynix/ and starts SK하이닉스 Q1 (1 / 4) with no ?company=",
+          sk_path in page.url and "company=" not in page.url and page.inner_text(".quiz__co").strip() == "SK하이닉스"
+          and page.inner_text("#quiz-count").strip() == "1 / 4" and page.inner_text("#quiz-question").strip() == profiles["sk-hynix"]["q1"]["question"],
+          (page.url, page.inner_text(".quiz__co")))
+
+    # ---------------------------------------------- B. brand page full flow: SK하이닉스
+    page.goto(base + sk_path, wait_until="networkidle")
+    page.wait_for_selector("#quiz-question")
+    page.wait_for_timeout(150)
+    check("v7 brand page /c/orgs-companies/sk-hynix/: JS on hides SSR landing and starts Q1 immediately (1 / 4)",
+          page.is_hidden("#picker-wrap") and page.is_visible("#quiz-view") and page.inner_text("#quiz-count").strip() == "1 / 4"
+          and "company=" not in page.url and not errors, (page.url, errors))
+    play_profile(page, profiles["sk-hynix"], sam["name"], trend_sk)
+    page.click("#btn-next")
+    page.wait_for_selector("#result-view .scorebadge")
+    page.wait_for_timeout(300)
+    brand_page_res = page.evaluate("""() => {
+        const a = document.querySelector('#result-brand-page');
+        const l = document.querySelector('#result-gr-link');
+        return { pageHref: a ? a.getAttribute('href') : null, pageTxt: a ? a.innerText : '',
+                 grHref: l ? l.getAttribute('href') : null,
+                 score: document.querySelector('#result-score').innerText.trim(),
+                 cross: Array.from(document.querySelectorAll('#insight-cross .crosscard')).map(c => c.id),
+                 url: location.href };
+    }""")
+    check("v7 brand page result: 4 / 4 + insight blocks + cross cards + link back to the brand page (no ?company= keeps URL clean)",
+          brand_page_res["score"] == "4 / 4" and brand_page_res["cross"] == ["insight-ai-spread", "insight-trend4"]
+          and brand_page_res["pageHref"] == f"../../../c/orgs-companies/{sk_slug}/" and "전용 페이지" in brand_page_res["pageTxt"]
+          and brand_page_res["grHref"] == sk["gr_url"] and "company=" not in brand_page_res["url"]
+          and page.url.endswith(sk_path), brand_page_res)
+    page.click("#btn-copy")
+    page.wait_for_timeout(200)
+    share_txt = page.inner_text("#result-msg")
+    try:
+        clip = page.evaluate("() => navigator.clipboard.readText()")
+    except Exception:
+        clip = ""
+    check("v7 brand page 공유: copies the clean individual URL ending /c/orgs-companies/sk-hynix/ (no ?company=)",
+          "공유할 링크를 복사했어요" in share_txt and clip.endswith(sk_path) and "company=" not in clip, (share_txt, clip))
+    # 다시 풀기 keeps the clean brand URL; 다른 회사 풀기 returns to the site home
+    page.click("#btn-again")
+    page.wait_for_selector("#quiz-question")
+    check("v7 brand page 다시 풀기: back to 1 / 4, URL still the clean brand page URL",
+          page.inner_text("#quiz-count").strip() == "1 / 4" and "company=" not in page.url and page.url.endswith(sk_path), page.url)
+    page.click("#btn-quit")
+    page.wait_for_url("**/index.html", timeout=5000)
+    check("v7 brand page 다른 회사 고르기: navigates to the site home picker", page.locator("#panel-company .pick").count() == 6, page.url)
+
+    # ---------------------------------------------- C. non-profile brand page: Genshin Impact generic 4-question quiz
+    gen = next(b for c in snapshot["categories"] if c["key"] == "content-gaming-mobile" for b in c["pool"] if b["name"] == "Genshin Impact")
+    gen_slug = slug_map[("content-gaming-mobile", gen["id"])]
+    page.goto(f"{base}/c/content-gaming-mobile/{gen_slug}/", wait_until="networkidle")
+    page.wait_for_selector("#quiz-question")
+    check("v7 non-profile brand page (Genshin Impact): auto-starts GenRank-derived Q1 (no invented profile facts)",
+          page.inner_text(".quiz__co").strip() == "Genshin Impact" and page.inner_text("#quiz-kicker").strip() == "1번 · GenRank 순위"
+          and f"{gen['rank']}위" in page.inner_text("#quiz-choices"), (page.inner_text("#quiz-kicker"), page.inner_text("#quiz-question")))
+    for qi in range(4):
+        page.locator("#quiz-choices .choice").first.click()
+        page.wait_for_timeout(70)
+        page.click("#btn-next")
+        page.wait_for_timeout(110)
+    page.wait_for_selector("#result-view .scorebadge")
+    page.wait_for_timeout(200)
+    gen_res = page.inner_text("#result-view")
+    check("v7 non-profile brand result: honest GenRank 실측 요약 block + insight line matches snapshot (no profile claim)",
+          "GenRank 실측 요약" in page.inner_text("#block-core") and "공개 정보 기반" not in page.inner_text("#block-core")
+          and bs.data_insight(next(c for c in snapshot["categories"] if c["key"] == "content-gaming-mobile"), gen)["line"] in re.sub(r"\s+", " ", gen_res)
+          and page.get_attribute("#result-brand-page", "href") == f"../../../c/content-gaming-mobile/{gen_slug}/", page.inner_text("#block-core"))
+    check("v7 brand desktop flow: no JS errors so far", not errors, errors)
+    page.close()
+    ctx.close()
+
+    # ---------------------------------------------- D. no-JS static facts on brand pages (profile + generic)
+    nctx = browser.new_context(viewport={"width": 1280, "height": 800}, java_script_enabled=False)
+    np = nctx.new_page()
+    np.goto(base + sk_path, wait_until="load")
+    nojs = np.evaluate("""() => ({
+        h1: document.querySelector('#hero-title').innerText.trim(),
+        facts: document.querySelector('#brand-facts').innerText.replace(/\\s+/g, ' '),
+        ref: document.querySelectorAll('#core-ref').length, gen: document.querySelectorAll('#core-genrank').length,
+        quizHidden: document.querySelector('#quiz-view').hidden,
+        grHref: document.querySelector('#brand-gr-link').getAttribute('href'), grTxt: document.querySelector('#brand-gr-link').innerText.trim(),
+        start: document.querySelector('#brand-start').innerText.trim(),
+        canonical: document.querySelector('link[rel=canonical]').getAttribute('href'),
+        desc: document.querySelector('meta[name=description]').getAttribute('content'),
+        others: Array.from(document.querySelectorAll('#brand-others a.brandpill')).map(a => a.getAttribute('href')),
+        cur: document.querySelector('#brand-others .brandpill.is-current') ? document.querySelector('#brand-others .brandpill.is-current').innerText.trim() : ''
+    })""")
+    sp_sk = bs.ai_spread_of(sk)
+    t4_sk = bs.trend4_of(sk)
+    ins_sk = bs.data_insight(next(c for c in snapshot["categories"] if c["key"] == "orgs-companies"), sk)
+    check("v7 no-JS brand page: SSR facts visible (rank/score/지난주/week/AI spread/4-week trend/rival gap/both source labels) and quiz stays hidden",
+          nojs["h1"] == "SK하이닉스" and nojs["quizHidden"] and nojs["ref"] == 1 and nojs["gen"] == 1
+          and all(x in nojs["facts"] for x in ("1위", "160.1점", "지난주 1위 → 이번 주 1위 (유지)", "2026-12-20", sp_sk["line"], sp_sk["detail"], t4_sk["range"], t4_sk["delta_text"],
+                                               "11.29 152.4점 → 12.06 147.7점 → 12.13 163.4점 → 12.20 160.1점", "Samsung Electronics", "33.0점", "26.0%", "GenRank 실측", "공개 정보 기반 참고"))
+          and nojs["grHref"] == sk["gr_url"] and nojs["grTxt"] == "GenRank 원본 ↗" and "4문제 퀴즈" in nojs["start"]
+          and nojs["canonical"] == f"https://ahnhyojune1234.github.io/ai-blind-draft{sk_path}"
+          and "1위" in nojs["desc"] and "2026-12-20" in nojs["desc"] and len(nojs["others"]) == 7 and "SK하이닉스" in nojs["cur"], nojs)
+    np.goto(base + "/c/services-fitness-gyms/seupoaeni/", wait_until="load")
+    nojs_g = np.evaluate("""() => ({
+        facts: document.querySelector('#brand-facts').innerText.replace(/\\s+/g, ' '),
+        ref: document.querySelectorAll('#core-ref').length, gen: document.querySelectorAll('#core-genrank').length,
+        refClass: document.querySelectorAll('#brand-facts .src--ref').length
+    })""")
+    check("v7 no-JS non-profile brand page (스포애니): only GenRank 실측 core line, no invented 공개 정보 기반 profile card",
+          nojs_g["ref"] == 0 and nojs_g["gen"] == 1 and nojs_g["refClass"] == 0 and "AI 6곳" in nojs_g["facts"] and "면접 핵심 1줄" in nojs_g["facts"]
+          and "스포애니" in nojs_g["facts"], nojs_g)
+    nctx.close()
+
+    # ---------------------------------------------- E. category page brand-page links
+    cctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    cp = cctx.new_page()
+    cerr: list[str] = []
+    cp.on("pageerror", lambda e: cerr.append(str(e)))
+    cp.goto(base + "/c/services-fitness-gyms/", wait_until="networkidle")
+    cat_links = cp.eval_on_selector_all("#picker-view .pick__page", "els => els.map(e => ({href:e.getAttribute('href'), text:e.innerText.trim()}))")
+    gym_cat = next(c for c in snapshot["categories"] if c["key"] == "services-fitness-gyms")
+    exp_cat_links = [f"../../c/services-fitness-gyms/{slug_map[('services-fitness-gyms', b['id'])]}/" for b in gym_cat["pool"]]
+    check("v7 category page: all 8 cards have '회사 페이지' links to ../../c/{key}/{slug}/ in rank order",
+          len(cat_links) == 8 and [x["href"] for x in cat_links] == exp_cat_links and all(x["text"] == "회사 페이지" for x in cat_links),
+          [x["href"] for x in cat_links[:3]])
+    with cp.expect_navigation(wait_until="domcontentloaded"):
+        cp.click('#picker-view .pickcard:first-child .pick__page')
+    cp.wait_for_selector("#quiz-question")
+    check("v7 category card '회사 페이지' click: opens 스포애니 brand page and immediately starts its quiz",
+          cp.inner_text(".quiz__co").strip() == gym_cat["pool"][0]["name"] and f"/c/services-fitness-gyms/{exp_cat_links[0].split('/')[-2]}/" in cp.url
+          and cp.inner_text("#quiz-count").strip() == "1 / 4" and not cerr, (cp.url, cerr))
+    cctx.close()
+
+    # ---------------------------------------------- F. all 144 brand URLs open their own Q1
+    allctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    ap = allctx.new_page()
+    aerr: list[str] = []
+    ap.on("pageerror", lambda e: aerr.append(str(e)))
+    bad_brands: list[str] = []
+    for c, b, slug in brand_rows:
+        ap.goto(f"{base}/c/{c['key']}/{slug}/", wait_until="domcontentloaded")
+        try:
+            ap.wait_for_selector("#quiz-question", timeout=4000)
+        except Exception:
+            bad_brands.append((c["key"], slug, "no quiz"))
+            continue
+        if ap.inner_text(".quiz__co").strip() != b["name"] or ap.inner_text("#quiz-count").strip() != "1 / 4":
+            bad_brands.append((c["key"], slug, ap.inner_text(".quiz__co").strip()))
+    check("v7 all 144 individual brand URLs load and auto-start their own 4-question quiz at 1 / 4 (zero JS errors)",
+          not bad_brands and len(brand_rows) == 144 and not aerr, (bad_brands[:5], aerr[:3]))
+    allctx.close()
+
+    # ---------------------------------------------- G. mobile 390×844 polish
+    mctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+    mp = mctx.new_page()
+    me: list[str] = []
+    mp.on("pageerror", lambda e: me.append(str(e)))
+    mp.goto(base + "/index.html", wait_until="networkidle")
+    mp.wait_for_timeout(250)
+    assert_no_overflow(mp, "v7 mobile home (findings + brand links)")
+    mm = mp.evaluate("""() => {
+        const short = Array.from(document.querySelectorAll('#panel-company .pickcard')).map(c => {
+            const pb = c.querySelector('.pick__page').getBoundingClientRect();
+            const ex = c.querySelector('.pick__ext').getBoundingClientRect();
+            const box = c.getBoundingClientRect();
+            const overlap = !(pb.right <= ex.left || pb.left >= ex.right || pb.bottom <= ex.top || pb.top >= ex.bottom);
+            return { overlap, ph: pb.height, eh: ex.height, inCard: pb.left >= box.left && ex.right <= box.right + 1 && pb.bottom <= box.bottom + 1 && ex.bottom <= box.bottom + 1,
+                     gap: ex.left - pb.right, ptxt: c.querySelector('.pick__page').innerText.trim(), etxt: c.querySelector('.pick__ext').innerText.trim() };
+        });
+        const cards = Array.from(document.querySelectorAll('#panel-company .pick'));
+        const findings = Array.from(document.querySelectorAll('#weekly-twists .finding')).map(a => {
+            const b = a.getBoundingClientRect(); const s = a.querySelector('.finding__main').getBoundingClientRect();
+            return { t: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height), inside: s.left >= b.left && s.right <= b.right + 1 };
+        });
+        return { short, cols: { t0: Math.round(cards[0].getBoundingClientRect().top), t1: Math.round(cards[1].getBoundingClientRect().top), l0: Math.round(cards[0].getBoundingClientRect().left), l1: Math.round(cards[1].getBoundingClientRect().left) },
+                 findings, fHead: document.querySelector('#weekly-twists-title').innerText.trim() };
+    }""")
+    check("v7 mobile home: '회사 페이지' + 'GenRank 원본 ↗' links both fit inside every card (≥28px tall, no overlap) and keep the 2-column grid",
+          len(mm["short"]) == 6 and all((not s["overlap"]) and s["ph"] >= 28 and s["eh"] >= 28 and s["inCard"] and s["ptxt"] == "회사 페이지" and s["etxt"] == "GenRank 원본 ↗" for s in mm["short"])
+          and mm["cols"]["t0"] == mm["cols"]["t1"] and mm["cols"]["l0"] != mm["cols"]["l1"], mm["short"][:2])
+    check("v7 mobile home: 4 findings cards stack cleanly inside the 390px viewport with no clipped text",
+          len(mm["findings"]) == 4 and all(f["w"] <= 354 and f["inside"] for f in mm["findings"])
+          and all(mm["findings"][i + 1]["t"] > mm["findings"][i]["t"] for i in range(3)) and mm["fHead"] == "이번 주 AI 반전 발견 TOP 5", mm["findings"])
+
+    # mobile finding click -> brand page auto quiz -> result mobile insight
+    mp.evaluate("document.querySelector('#weekly-twists').scrollIntoView({block:'start'})")
+    mp.wait_for_timeout(150)
+    with mp.expect_navigation(wait_until="domcontentloaded"):
+        mp.click('#weekly-twists .finding[data-finding="under"]')
+    mp.wait_for_selector("#quiz-question")
+    mp.wait_for_timeout(120)
+    assert_no_overflow(mp, "v7 mobile brand quiz")
+    check("v7 mobile finding click: Genshin Impact brand page opens its quiz (1 / 4) without horizontal overflow",
+          mp.inner_text(".quiz__co").strip() == "Genshin Impact" and mp.inner_text("#quiz-count").strip() == "1 / 4" and "company=" not in mp.url, mp.url)
+    mp.click("#btn-quit")
+    mp.wait_for_url("**/index.html", timeout=5000)
+    mp.wait_for_timeout(200)
+    mp.click('button.pick[data-company-id="sk-hynix"]')
+    mp.wait_for_selector("#quiz-question")
+    play_profile(mp, profiles["sk-hynix"], sam["name"], trend_sk)
+    mp.click("#btn-next")
+    mp.wait_for_selector("#result-view .scorebadge")
+    mp.wait_for_timeout(350)
+    assert_no_overflow(mp, "v7 mobile result (brand page link + cross insight)")
+    mp.evaluate("() => { const el = document.querySelector('#block-insight'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 8, behavior: 'instant' }); }")
+    mp.wait_for_timeout(250)
+    mob_res = mp.evaluate("""() => {
+        const names = Array.from(document.querySelectorAll('#insight-bars .cmpbar__name')).map(e => ({ t: e.innerText.trim(), clipped: e.scrollWidth > e.clientWidth + 1 }));
+        const svg = document.querySelector('#insight-spark svg'); const sb = svg ? svg.getBoundingClientRect() : null;
+        const cross = Array.from(document.querySelectorAll('#insight-cross .crosscard')).map(c => { const b = c.getBoundingClientRect(); return { id: c.id, l: b.left, r: b.right, t: b.top, b: b.bottom }; });
+        const link = document.querySelector('#result-brand-page'); const lb = link ? link.getBoundingClientRect() : null;
+        const res = document.querySelector('#result-view').getBoundingClientRect();
+        return { names, svg: sb ? { l: sb.left, r: sb.right, w: sb.width } : null, cross,
+                 res: { l: res.left, r: res.right }, link: lb ? { l: lb.left, r: lb.right, h: lb.height } : null };
+    }""")
+    check("v7 mobile result: 2-line comparison bars (no clipped labels) + sparkline + both cross cards inside the result card",
+          [n["t"] for n in mob_res["names"]] == ["SK하이닉스 (내 지원)", "애플", "Samsung Electronics"] and not any(n["clipped"] for n in mob_res["names"])
+          and mob_res["svg"] is not None and mob_res["svg"]["w"] > 240 and mob_res["svg"]["l"] >= mob_res["res"]["l"] and mob_res["svg"]["r"] <= mob_res["res"]["r"]
+          and [c["id"] for c in mob_res["cross"]] == ["insight-ai-spread", "insight-trend4"]
+          and all(c["l"] >= mob_res["res"]["l"] and c["r"] <= mob_res["res"]["r"] for c in mob_res["cross"])
+          and mob_res["cross"][1]["t"] > mob_res["cross"][0]["b"], (mob_res["svg"], mob_res["cross"][:1]))
+    check("v7 mobile result: '전용 페이지' link stays inside the mobile card",
+          mob_res["link"] is not None and mob_res["link"]["l"] >= mob_res["res"]["l"] and mob_res["link"]["r"] <= mob_res["res"]["r"], mob_res["link"])
+    check("v7 mobile flow: no JS errors", not me, me)
     mp.close()
     mctx.close()
 

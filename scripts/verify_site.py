@@ -551,8 +551,14 @@ def main() -> int:
     try:
         root = ET.fromstring((DIST / "sitemap.xml").read_text(encoding="utf-8"))
         locs = [el.text for el in root.iter() if el.tag.endswith("loc")]
-        expect_locs = [base] + [base + f"c/{k}/" for k in keys]
-        check("sitemap.xml has base + all 18 category URLs", locs == expect_locs, (len(locs), locs[:2]))
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import build_site as _bs_v7
+        _slug_map_v7 = _bs_v7.build_slug_map(snap, prof_data)
+        expect_locs = [base] + [base + f"c/{k}/" for k in keys] + [
+            base + f"c/{c['key']}/{_slug_map_v7[(c['key'], b['id'])]}/" for c in cats for b in c["pool"]]
+        check("sitemap.xml has 163 URLs (base + 18 categories + 144 brand pages) in deterministic order",
+              locs == expect_locs and len(locs) == 163 and len(set(locs)) == 163,
+              (len(locs), len(set(locs)), locs[-2:]))
         check("sitemap URLs are full base URLs", all(l.startswith(base) for l in locs))
     except Exception as e:
         check("sitemap.xml parses", False, e)
@@ -893,6 +899,363 @@ def main() -> int:
             shot_bad.append((fname, sz))
     check("v6 gallery screenshots exist at exact sizes (1280×800 desktop, 390×844 mobile, 1080×1350 card)",
           not shot_bad, shot_bad)
+
+    # ------------------------------------------------------------------ v7 checks
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import build_site as bs7  # noqa: E402
+    slug_map = bs7.build_slug_map(snap, prof_data)
+    slug_re = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+    brand_rows = [(c, b, slug_map[(c["key"], b["id"])]) for c in cats for b in c["pool"]]
+    brand_files = [(c, b, s, DIST / "c" / c["key"] / s / "index.html") for c, b, s in brand_rows]
+
+    check("v7 ASCII slugs: 144 brand paths are deterministic, lowercase ASCII, unique per category, and SK하이닉스 is c/orgs-companies/sk-hynix/",
+          len(brand_rows) == 144 and len({(c["key"], s) for c, _b, s in brand_rows}) == 144
+          and all(slug_re.match(s) for _c, _b, s in brand_rows)
+          and slug_map[("orgs-companies", next(b["id"] for b in cats_by_key["orgs-companies"]["pool"] if b["name"] == "SK하이닉스"))] == "sk-hynix")
+    all_index = sorted(DIST.rglob("index.html"))
+    check("v7 page count: exactly 163 index.html pages (home 1 + categories 18 + brand pages 144)",
+          len(all_index) == 163 and all(p.exists() for _c, _b, _s, p in brand_files), len(all_index))
+
+    meta_issues, fact_issues, ai_issues, t4_issues, rival_issues, core_issues = [], [], [], [], [], []
+    link_issues, common_issues = [], []
+    brand_titles: list[str] = []
+    brand_descs: list[str] = []
+    brand_og_titles: list[str] = []
+    brand_jsons: dict[str, dict] = {}
+    home_expect_links = {}
+    for c, b, slug, path in brand_files:
+        if not path.exists():
+            continue
+        raw_p = path.read_text(encoding="utf-8")
+        pg = parse(path)
+        label = f"c/{c['key']}/{slug}"
+        canon_exp = base + f"c/{c['key']}/{slug}/"
+        brand_titles.append(pg.title)
+        brand_descs.append(pg.metas.get("description", ""))
+        brand_og_titles.append(pg.metas.get("og:title", ""))
+
+        # -- head / metadata
+        canon = [l.get("href") for l in pg.links if l.get("rel") == "canonical"]
+        ld_ok = False
+        ld_types: list[str] = []
+        for s_ in pg.scripts:
+            if s_["attrs"].get("type") == "application/ld+json":
+                try:
+                    dd = json.loads(s_["body"])
+                    graph = dd.get("@graph", [dd])
+                    ld_types += [n.get("@type") for n in graph]
+                    ld_ok = True
+                except Exception:
+                    ld_ok = False
+        payload_ok = False
+        for s_ in pg.scripts:
+            if s_["attrs"].get("id") == "abd-page-data":
+                try:
+                    pd_ = json.loads(s_["body"])
+                    page_ = pd_.get("page", {})
+                    brand_jsons[label] = page_
+                    payload_ok = (page_.get("mode") == "brand" and page_.get("categoryKey") == c["key"]
+                                  and page_.get("brandId") == b["id"] and page_.get("brandSlug") == slug
+                                  and isinstance(pd_.get("brandPages"), dict) and b["id"] in pd_["brandPages"])
+                except Exception:
+                    payload_ok = False
+        desc = pg.metas.get("description", "")
+        if (not (10 <= len(pg.title) <= 140) or c["name"] not in pg.title or b["name"] not in pg.title
+                or slug not in raw_p or canon != [canon_exp] or pg.metas.get("og:url") != canon_exp
+                or not (all(pg.metas.get(k) for k in ("og:title", "og:description", "og:image", "og:url", "og:type")))
+                or pg.metas.get("og:image") != base + f"og/{c['key']}.png"
+                or not (40 <= len(desc) <= 400) or pg.metas.get("twitter:card") != "summary_large_image"
+                or "noindex" in pg.metas.get("robots", "")
+                or not any(l.get("rel") == "stylesheet" and l.get("href", "").endswith("../../../assets/styles.css") for l in pg.links)
+                or not any(s_["attrs"].get("src", "").endswith("../../../assets/app.js") for s_ in pg.scripts)
+                or not (ld_ok and "WebApplication" in ld_types) or not payload_ok or pg.h1_text != b["name"]
+                or f'data-page="brand"' not in raw_p):
+            meta_issues.append((label, pg.title[:40], canon))
+
+        # -- SSR facts visible without JS
+        vt = pg.visible_text
+        tr_day = bs7.trend_info(b)
+        sd_day = bs7.score_delta_of(b)
+        sp_day = bs7.ai_spread_of(b)
+        t4_day = bs7.trend4_of(b)
+        ins_day = bs7.data_insight(c, b)
+        has_profile = any(p.get("category") == c["key"] and p.get("name") == b["name"] for p in profiles.values())
+        if not (b["name"] in vt and c["name"] in vt and f"{b['rank']}위" in vt and f"{bs7.fmt1(b['score'])}점" in vt
+                and "지난주" in vt and tr_day["word"] in vt and ws in vt and f"방법론 v{mv}" in vt
+                and "출처: GenRank.com" in vt and "AI 추천 빈도 지수이며 품질·판매 순위가 아닙니다" in vt
+                and "불러오는 중" not in vt and "더 자주 추천" not in vt and "blog.naver.com" not in vt
+                and f'id="brand-facts"' in raw_p and f'id="brand-start"' in raw_p):
+            fact_issues.append(label)
+
+        # -- AI 6-surface spread facts (when data present)
+        if sp_day:
+            if sp_day["spread"] == 0:
+                ok_sp = sp_day["line"] in vt and sp_day["detail"] in vt and "편차 0건" in vt
+            else:
+                ok_sp = (sp_day["line"] in vt and sp_day["detail"] in vt
+                         and f"편차 {sp_day['spread']}건" in vt
+                         and sp_day["max"]["label"] in vt and str(sp_day["max"]["mentions"]) in vt
+                         and sp_day["min"]["label"] in vt and str(sp_day["min"]["mentions"]) in vt)
+            if not ok_sp:
+                ai_issues.append(label)
+
+        # -- 4-week trend facts + static sparkline
+        if t4_day:
+            seq_ok = all(f"{bs7.mmdd(p['week_start'])} {bs7.fmt1(p['score'])}점" in vt for p in t4_day["points"])
+            if not (t4_day["range"] in vt and t4_day["delta_text"] in vt and seq_ok and "<svg" in raw_p and "spark__line" in raw_p):
+                t4_issues.append(label)
+
+        # -- rival co-mention + score gap + interview core line source split
+        if ins_day["peer"]:
+            if not (ins_day["peer"]["name"] in vt and f"{ins_day['gapAbs']}점" in vt and f"{ins_day['pctAbs']}%" in vt):
+                rival_issues.append(label)
+        if ins_day["relation"] == "co" and f"답변 {ins_day['answers']}개" not in vt:
+            rival_issues.append(label + " answers")
+        core_block = panel_slice(raw_p, 'class="corelines"', '</div>\n      <p class="brandfacts__links"')
+        core_text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", core_block))
+        if not (f'id="core-genrank"' in core_block and "GenRank 실측" in core_text):
+            core_issues.append(label + " genrank")
+        if has_profile:
+            prof_obj = next(p for p in profiles.values() if p.get("category") == c["key"] and p.get("name") == b["name"])
+            if not (f'id="core-ref"' in core_block and "공개 정보 기반 참고" in core_text and prof_obj["summary"] in core_text):
+                core_issues.append(label + " profile")
+        elif f'id="core-ref"' in raw_p or 'class="src src--ref"' in raw_p:
+            core_issues.append(label + " invented-profile")
+
+        # -- GenRank original link, category/other-brand links, all internal links
+        gr_anchor = [a for a in pg.anchors if a.get("id") == "brand-gr-link"]
+        if not (gr_anchor and gr_anchor[0].get("href") == b["gr_url"] and gr_anchor[0].get("target") == "_blank"
+                and "noopener" in (gr_anchor[0].get("rel") or "") and "GenRank 원본 ↗" in vt):
+            link_issues.append((label, "gr-link"))
+        other_block = panel_slice(raw_p, 'id="brand-others"', '</section>')
+        if not other_block:
+            link_issues.append((label, "other-brands missing"))
+        else:
+            for c2, b2, s2 in [(c, x, slug_map[(c["key"], x["id"])]) for x in c["pool"]]:
+                if b2["id"] != b["id"]:
+                    exp_href = f"../../../c/{c2['key']}/{s2}/"
+                    if f'href="{exp_href}"' not in other_block:
+                        link_issues.append((label, "missing other", b2["name"]))
+            if "aria-current=\"page\"" not in other_block:
+                link_issues.append((label, "no current pill"))
+        if f'href="../../../c/{c["key"]}/"' not in raw_p or f'href="../../../index.html"' not in raw_p:
+            link_issues.append((label, "crumb/category link"))
+        broken_b = []
+        for a in pg.anchors + pg.links:
+            href = a.get("href") or a.get("src") or ""
+            if is_external(href):
+                continue
+            tgt = resolve_internal(path, href)
+            if tgt is None or not tgt.exists():
+                broken_b.append(href)
+        for s_ in pg.scripts:
+            src = s_["attrs"].get("src", "")
+            if src and not is_external(src):
+                tgt = resolve_internal(path, src)
+                if tgt is None or not tgt.exists():
+                    broken_b.append(src)
+        if broken_b:
+            link_issues.append((label, broken_b[:3]))
+        if any(bad in vt for bad in V3_REMNANTS):
+            common_issues.append((label, "v3 remnant"))
+
+        # home featured picker expected links
+        if (c["key"], b["name"]) in {(profiles[pid]["category"], profiles[pid]["name"]) for pid in all_ids}:
+            home_expect_links[b["name"]] = f"./c/{c['key']}/{slug}/"
+
+    check("v7 all 144 brand pages: unique titles/descriptions/og:title, canonical + og:url + og:image, JSON-LD WebApplication, valid brand payload",
+          not meta_issues and len(set(brand_titles)) == 144 and len(set(brand_descs)) == 144 and len(set(brand_og_titles)) == 144
+          and len(brand_titles) == 144,
+          (meta_issues[:4], len(set(brand_titles)), len(set(brand_descs))))
+    check("v7 all 144 brand pages: SSR body shows name/category/rank/score/지난주 변동/측정 주/source/disclaimer without JS (no banned copy)",
+          not fact_issues and not common_issues, (fact_issues[:5], common_issues[:3]))
+    check("v7 all 144 brand pages: AI 6곳 언급 편차 facts (max AI/min AI/spread) match the snapshot",
+          not ai_issues, ai_issues[:5])
+    check("v7 all 144 brand pages: 최근 4주 점수 추세 numbers + static SVG sparkline match brand.history[]",
+          not t4_issues, t4_issues[:5])
+    check("v7 all 144 brand pages: 함께 언급된 1위 경쟁사/점수 격차 match the snapshot",
+          not rival_issues, rival_issues[:5])
+    check("v7 all 144 brand pages: 면접 핵심 1줄 honest source split (profile brands: 공개 정보 기반 참고 + GenRank 실측; others: GenRank 실측 only)",
+          not core_issues, core_issues[:5])
+    check("v7 all 144 brand pages: GenRank 원본 ↗ real link, category/home links and all 7 sibling brand-page links resolve",
+          not link_issues, link_issues[:5])
+    all_titles_v7 = [parse(DIST / "index.html").title] + [parse(DIST / "c" / k / "index.html").title for k in keys] + brand_titles
+    check("v7 every one of the 163 index pages has a unique <title>", len(all_titles_v7) == 163 and len(set(all_titles_v7)) == 163,
+          [t for t, n in Counter(all_titles_v7).items() if n > 1][:4])
+
+    # -- home 「이번 주 AI 반전 발견 TOP 5」 static cards, independent snapshot recomputation
+    def _v7_spread(b):
+        lst = [s for s in (b.get("surfaces") or []) if isinstance(s.get("mentions"), (int, float)) and s.get("label")]
+        if len(lst) < 2:
+            return None
+        mx = max(s["mentions"] for s in lst)
+        mn = min(s["mentions"] for s in lst)
+        max_s = next(s for s in lst if s["mentions"] == mx)
+        min_s = next(s for s in lst if s["mentions"] == mn)
+        avg = sum(s["mentions"] for s in lst) / len(lst)
+        return {"spread": mx - mn, "max": max_s, "min": min_s, "avg": avg}
+
+    def _v7_t4(b):
+        h = [p for p in (b.get("history") or []) if isinstance(p.get("score"), (int, float))]
+        if len(h) < 2:
+            return None
+        pts = h[-4:]
+        return {"first": pts[0], "last": pts[-1], "delta": pts[-1]["score"] - pts[0]["score"]}
+
+    rows_v7 = [(ci, c, b, _v7_spread(b), _v7_t4(b)) for ci, c in enumerate(cats) for b in c["pool"]]
+    exp1 = sorted([r for r in rows_v7 if r[3]], key=lambda r: (-r[3]["spread"], r[0], r[2]["rank"], r[2]["name"]))[0]
+    exp2 = sorted([r for r in rows_v7 if r[4]], key=lambda r: (-abs(r[4]["delta"]), r[0], r[2]["rank"], r[2]["name"]))[0]
+    fall2 = min([r for r in rows_v7 if r[4]], key=lambda r: (r[4]["delta"], r[0], r[2]["name"]))
+    used_v7 = {exp1[2]["id"], exp2[2]["id"]}
+    exp3 = sorted([r for r in rows_v7 if r[2]["rank"] <= 3 and r[3] and r[3]["spread"] > 0 and r[2]["id"] not in used_v7],
+                  key=lambda r: (r[3]["min"]["mentions"] / r[3]["avg"] if r[3]["avg"] else 0, -r[3]["spread"], r[2]["rank"], r[0], r[2]["name"]))[0]
+    pair_rows = []
+    for ci, c in enumerate(cats):
+        by_id = {x["id"]: x for x in c["pool"]}
+        by_name = {x["name"]: x for x in c["pool"]}
+        for e in c.get("co_pairs", []):
+            a = by_id.get(e["a"]) or by_name.get(e.get("a_name"))
+            bb = by_id.get(e["b"]) or by_name.get(e.get("b_name"))
+            if a and bb and a["id"] != bb["id"]:
+                hi, lo = (a, bb) if a["score"] >= bb["score"] else (bb, a)
+                pair_rows.append((abs(a["score"] - bb["score"]), -e.get("answers", 0), ci, hi["name"], lo["name"], c, hi, lo, e.get("answers", 0)))
+    exp4 = sorted(pair_rows, key=lambda x: (round(x[0], 6), x[1], x[2], x[3], x[4]))[0]
+
+    tw_block = panel_slice(idx_html, 'id="weekly-twists"', '</section>')
+    finding_links = re.findall(r'<a class="finding" href="([^"]+)" data-finding="([^"]+)" data-brand="([^"]+)">(.*?)</a>', idx_html, re.S)
+    check("v7 home static section 「이번 주 AI 반전 발견 TOP 5」 exists inside #home-view below pickers (JS-free HTML) with 4 finding cards",
+          bool(tw_block) and "이번 주 AI 반전 발견 TOP 5" in tw_block and len(finding_links) == 4
+          and [x[1] for x in finding_links] == ["spread", "move4", "under", "rival"]
+          and idx_html.find('id="weekly-twists"') > idx_html.find('id="panel-tech"')
+          and idx_html.find('id="weekly-twists"') < idx_html.find('id="quiz-view"'),
+          (len(finding_links), [x[1] for x in finding_links]))
+    tw_text = re.sub(r"<[^>]+>", " ", tw_block)
+    tw_text = re.sub(r"\s+", " ", tw_text)
+    exp_checks = [
+        (exp1[2]["name"] in finding_links[0][3] and f"편차 {exp1[3]['spread']}건" in finding_links[0][3]
+         and exp1[3]["max"]["label"] in finding_links[0][3] and str(exp1[3]["max"]["mentions"]) in finding_links[0][3]
+         and exp1[3]["min"]["label"] in finding_links[0][3] and str(exp1[3]["min"]["mentions"]) in finding_links[0][3]),
+        (exp2[2]["name"] in finding_links[1][3] and f"{bs7.fmt1(exp2[4]['first']['score'])} → {bs7.fmt1(exp2[4]['last']['score'])}점" in finding_links[1][3]
+         and bs7.delta4_text(exp2[4]["delta"]) in finding_links[1][3] and fall2[2]["name"] in finding_links[1][3]
+         and bs7.delta4_text(fall2[4]["delta"]) in finding_links[1][3]),
+        (exp3[2]["name"] in finding_links[2][3] and f"{exp3[2]['rank']}위 · {bs7.fmt1(exp3[2]['score'])}점" in finding_links[2][3]
+         and f"{exp3[3]['min']['label']}에서 {exp3[3]['min']['mentions']}회" in finding_links[2][3]
+         and f"자기 평균 {bs7.fmt1(exp3[3]['avg'])}회" in finding_links[2][3]),
+        (exp4[6]["name"] in finding_links[3][3] and exp4[7]["name"] in finding_links[3][3]
+         and f"{bs7.fmt1(exp4[0])}점 차" in finding_links[3][3] and f"답변 {exp4[8]}개" in finding_links[3][3]),
+    ]
+    check("v7 home findings: all 4 cards recomputed independently from all 144 snapshot rows (max AI spread · max 4-week move + top faller · top-3 under-mentioned · closest rival pair)",
+          all(exp_checks), [i for i, ok_ in enumerate(exp_checks) if not ok_])
+    exp_tw_hrefs = [f"./c/{exp1[1]['key']}/{slug_map[(exp1[1]['key'], exp1[2]['id'])]}/",
+                    f"./c/{exp2[1]['key']}/{slug_map[(exp2[1]['key'], exp2[2]['id'])]}/",
+                    f"./c/{exp3[1]['key']}/{slug_map[(exp3[1]['key'], exp3[2]['id'])]}/",
+                    f"./c/{exp4[5]['key']}/{slug_map[(exp4[5]['key'], exp4[6]['id'])]}/"]
+    check("v7 home findings: each card links to its brand page and the footnote states 144-brand computation + measurement week + source",
+          [x[0] for x in finding_links] == exp_tw_hrefs
+          and f"이 카드 4건은 스냅샷 144개 브랜드 전수 계산 결과 · 측정 주 {ws} · 출처: GenRank.com" in tw_text,
+          ([x[0] for x in finding_links], exp_tw_hrefs))
+    broken_tw = [x[0] for x in finding_links if (resolve_internal(index_path, x[0]) is None or not resolve_internal(index_path, x[0]).exists())]
+    check("v7 home findings: all 4 card hrefs resolve to built brand pages", not broken_tw, broken_tw)
+
+    # -- home + category cards link to individual brand pages
+    home_page_links = re.findall(r'<a class="pick__page" href="([^"]+)"', idx_html)
+    exp_home_links = [f"./c/{profiles[pid]['category']}/{slug_map[(profiles[pid]['category'], next(b['id'] for b in cats_by_key[profiles[pid]['category']]['pool'] if b['name'] == profiles[pid]['name']))]}/" for pid in all_ids]
+    check("v7 home: every one of the 18 featured picker cards links to its individual brand page (relative ./c/... path)",
+          home_page_links == exp_home_links and all(resolve_internal(index_path, h) and resolve_internal(index_path, h).exists() for h in home_page_links),
+          (len(home_page_links), home_page_links[:2]))
+    cat_page_bad = []
+    for c in cats:
+        raw_c = (DIST / "c" / c["key"] / "index.html").read_text(encoding="utf-8")
+        got = re.findall(r'<a class="pick__page" href="([^"]+)"', raw_c)
+        exp = [f"../../c/{c['key']}/{slug_map[(c['key'], b['id'])]}/" for b in c["pool"]]
+        pgp = DIST / "c" / c["key"] / "index.html"
+        if got != exp or not all(resolve_internal(pgp, h) and resolve_internal(pgp, h).exists() for h in got):
+            cat_page_bad.append((c["key"], got[:2]))
+    check("v7 category pages: all 144 picker cards (18×8) link to their brand page via ../../c/{key}/{slug}/",
+          not cat_page_bad, cat_page_bad[:4])
+
+    # -- app.js + css v7 implementation checks
+    v7_js_needs = ["PAGE.mode === 'brand'", "PAGE.brandPages", "PAGE.brandSlug", "result-brand-page", "전용 페이지 (이번 주 실측 요약)",
+                   "categoryHref", "brandMode", "if (brandMode) shortUrl", "bcat && bbrand"]
+    missing_v7_js = [n for n in v7_js_needs if n not in js]
+    check("v7 app.js: brand-mode auto quiz start, clean brand share/PNG URL, result link to brand page, no ?company= on brand mode",
+          not missing_v7_js and "if (PAGE && PAGE.mode === 'brand') return;" in js and "if (PAGE && PAGE.mode === 'brand') { location.href" in js,
+          missing_v7_js)
+    check("v7 app.js still derived from snapshot only (no hardcoded brand names/numbers, fetch( count unchanged)",
+          not any(x in js for x in ("33.0", "160.1", "2026-12-20", "SK하이닉스", "Samsung Electronics", "스포애니", "Genshin Impact"))
+          and "api/v2" not in js and js.count("fetch(") == 1, js.count("fetch("))
+    v7_css_needs = [".findings", ".finding", ".finding__tag", ".finding__brand", ".findings__foot", ".pick__page",
+                    ".brandhero", ".brandfacts", ".factgrid", ".fact__big", ".fact__weeks", ".src--gr", ".src--ref",
+                    ".corelines", ".coreline", ".brandmore", ".brandpill"]
+    missing_v7_css = [n for n in v7_css_needs if n not in css]
+    check("v7 styles.css adds findings cards, pick__page link and brand page fact/core/sibling styles (same palette, no clichés)",
+          not missing_v7_css, missing_v7_css)
+    css_code_v7 = re.sub(r"/\*.*?\*/", "", css, flags=re.S).lower()
+    check("v7 styles.css keeps the minimal tone (no gradients / neon / glass / dashed / serif)",
+          "gradient" not in css_code_v7 and "backdrop-filter" not in css_code_v7 and "dashed" not in css_code_v7
+          and "noto serif" not in css_code_v7, "forbidden css found")
+
+    readme_v7_needs = {
+        "v7 title": "(v7)",
+        "v7 gallery heading": "v7 스크린샷 갤러리",
+        "v7 home": "docs/screenshots/v7-home-1280x800.png",
+        "v7 findings": "docs/screenshots/v7-home-findings-1280x800.png",
+        "v7 brand nojs": "docs/screenshots/v7-brand-sk-hynix-1280x800.png",
+        "v7 brand quiz": "docs/screenshots/v7-brand-quiz-1280x800.png",
+        "v7 result": "docs/screenshots/v7-result-insight-1280x800.png",
+        "v7 mobile home": "docs/screenshots/v7-home-mobile-390x844.png",
+        "v7 mobile result": "docs/screenshots/v7-result-mobile-390x844.png",
+        "v7 card": "docs/screenshots/v7-result-card-1080x1350.png",
+        "section 163": "## 163개 정적 페이지 및 이번 주 AI 반전 발견 (v7)",
+        "163 pages": "163개 HTML",
+        "163 urls": "163개 URL",
+        "144 brands": "144개 브랜드",
+        "brand path example": "/c/orgs-companies/sk-hynix/",
+        "findings title": "이번 주 AI 반전 발견 TOP 5",
+        "findings footnote": "이 카드 4건은 스냅샷 144개 브랜드 전수 계산 결과 · 측정 주 2026-12-20 · 출처: GenRank.com",
+        "finding1": "스포애니", "finding1 value": "편차 22건",
+        "finding2": "Microsoft Copilot", "finding2 value": "+51.9점",
+        "finding3": "Genshin Impact", "finding3 value": "네이버 AI탭 0회",
+        "finding4": "빽다방", "finding4 value": "0.2점 차",
+        "card link": "회사 페이지",
+        "demo video": "ai-blind-draft-v7-demo.mp4",
+        "local server": "python3 -m http.server 8000 -d dist",
+        "api paths count": "API 경로 9개",
+        "error 4 kinds": "오류 처리 4종",
+        "AI disclosure": "Pickle",
+        "attribution": "출처: GenRank.com",
+    }
+    missing_readme_v7 = [k for k, needle in readme_v7_needs.items() if needle not in readme]
+    check("v7 README: top summary + v7 gallery (8 images) + 163 pages/findings section with real values + demo video + API 9 paths + error 4 kinds",
+          not missing_readme_v7, missing_readme_v7)
+    i_v7_gal = readme.find("docs/screenshots/v7-home-1280x800.png")
+    i_v6_gal = readme.find("docs/screenshots/v6-home-desktop.png")
+    i_v7_sec = readme.find("## 163개 정적 페이지 및 이번 주 AI 반전 발견 (v7)")
+    check("v7 README layout: v7 gallery sits above the v6 gallery, both above 디자인 시스템 and the feature table, with the 163-page section before v6 history",
+          readme.startswith("# ") and "(v7)" in readme[:120] and i_summary != -1
+          and i_summary < i_v7_gal < i_v6_gal < i_design < i_feat and 0 < i_v7_sec < i_feat,
+          (i_summary, i_v7_gal, i_v6_gal, i_design, i_feat, i_v7_sec))
+    v7_shots = {
+        "v7-home-1280x800.png": (1280, 800),
+        "v7-home-findings-1280x800.png": (1280, 800),
+        "v7-brand-sk-hynix-1280x800.png": (1280, 800),
+        "v7-brand-quiz-1280x800.png": (1280, 800),
+        "v7-result-insight-1280x800.png": (1280, 800),
+        "v7-home-mobile-390x844.png": (390, 844),
+        "v7-result-mobile-390x844.png": (390, 844),
+        "v7-result-card-1080x1350.png": (1080, 1350),
+    }
+    v7_shot_bad = []
+    for fname, dims in v7_shots.items():
+        fp = ROOT / "docs" / "screenshots" / fname
+        sz = png_size(fp) if fp.exists() else None
+        if sz != dims:
+            v7_shot_bad.append((fname, sz))
+    check("v7 gallery screenshots exist at exact sizes (1280×800 desktop, 390×844 mobile, 1080×1350 card)",
+          not v7_shot_bad, v7_shot_bad)
+    check("v7 dist has 144 brand index pages + home + 18 categories and no leftover Korean/non-ASCII slug folders",
+          sum(1 for _p in (DIST / "c").glob("*/*/index.html")) == 144
+          and all(p.parent.name.isascii() for p in (DIST / "c").glob("*/*/index.html")), "brand folder count/slug")
 
     return print_report()
 

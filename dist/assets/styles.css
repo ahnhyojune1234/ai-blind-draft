@@ -1,5 +1,5 @@
 /* ==========================================================================
-   AI 면접 퀴즈 · 면접 전날, 우리 회사 30초 퀴즈 (v6)
+   AI 면접 퀴즈 · 면접 전날, 우리 회사 30초 퀴즈 (v7)
    Same ultra-clean v3 visual language — crisp #FAFAFA paper, white hairline
    cards, deep ink #111827, one warm coral accent #E05A2B, sans-serif only.
    No hard offset shadows, no double borders, no dashed boxes, no gradients.
@@ -8,6 +8,8 @@
    v6 adds: AI 6곳 언급 편차 + 최근 4주 점수 추세 인라인 SVG(1색 코랄) ·
    첫 방문 재방문 안내 바 · WCAG AA 텍스트 대비 토큰(--accent-ink) ·
    모바일 390×844 2단 비교 막대 라벨·44px 터치 영역.
+   v7 adds: 홈 「이번 주 AI 반전 발견 TOP 5」 정적 카드 · 144개 브랜드 개별
+   페이지(정적 실측 요약 · 같은 주제 8곳 · 회사 페이지 링크) 스타일.
    ========================================================================== */
 
 :root {
@@ -598,6 +600,106 @@ details[open] > summary::before { content: "–"; }
 .sitefoot__links { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 4px; }
 .sitefoot__links a { color: var(--muted); text-decoration: none; }
 .sitefoot__links a:hover { color: var(--ink); text-decoration: underline; }
+
+/* ---------- v7: weekly AI twist findings (home, static HTML) ---------- */
+.findings { margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--line); }
+.findings__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 12px; }
+.findings__head h2 { font-size: 17px; font-weight: 800; letter-spacing: -0.03em; color: var(--ink); }
+.findings__note { font-size: 11.5px; color: var(--muted-2); letter-spacing: -0.01em; }
+.findings__grid { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 12px; }
+.finding {
+  display: flex; flex-direction: column; gap: 2px; padding: 12px 14px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+  text-decoration: none; color: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+.finding:hover { border-color: var(--line-2); box-shadow: 0 6px 16px rgba(17, 24, 39, 0.06); transform: translateY(-1px); }
+.finding:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.finding__tag { font-size: 11px; font-weight: 800; color: var(--accent-ink); letter-spacing: -0.005em; }
+.finding__brand { font-size: 15px; font-weight: 800; letter-spacing: -0.025em; color: var(--ink); line-height: 1.3; overflow-wrap: anywhere; }
+.finding__main { font-size: 13px; font-weight: 600; color: var(--ink-2); line-height: 1.45; word-break: keep-all; font-variant-numeric: tabular-nums; }
+.finding__meta { font-size: 11.5px; color: var(--muted); line-height: 1.45; word-break: keep-all; font-variant-numeric: tabular-nums; }
+.findings__foot { margin-top: 10px; font-size: 11px; color: var(--muted-2); letter-spacing: -0.005em; font-variant-numeric: tabular-nums; }
+
+/* ---------- v7: brand page static facts + quiz link ---------- */
+.pick__page {
+  position: absolute; left: 15px; bottom: 12px;
+  font-size: 11px; font-weight: 600; color: var(--ink-3); letter-spacing: -0.01em;
+  text-decoration: none; white-space: nowrap; line-height: 1.4; border-radius: 6px;
+  transition: color 0.15s ease;
+}
+.pick__page:hover, .pickcard:hover .pick__page { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+.pick__page:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.brandhero { padding-bottom: 10px; }
+.brandhero__kicker { font-size: 12px; font-weight: 800; color: var(--accent-ink); letter-spacing: -0.01em; }
+.brandhero h1 { margin-top: 4px; }
+.brandhero__cta { margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.brandhero__hint { font-size: 12px; color: var(--muted); letter-spacing: -0.01em; }
+.brandfacts { margin-top: 18px; }
+.brandfacts__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 12px; }
+.brandfacts__head h2 { font-size: 17px; font-weight: 800; letter-spacing: -0.03em; color: var(--ink); }
+.brandfacts__head p { font-size: 11.5px; color: var(--muted-2); font-variant-numeric: tabular-nums; }
+.factgrid { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 12px; }
+.fact {
+  display: flex; flex-direction: column; gap: 4px; padding: 14px 16px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+}
+.fact__label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--muted); letter-spacing: -0.005em; }
+.fact__big { display: flex; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; }
+.fact__big b { font-size: 28px; font-weight: 800; letter-spacing: -0.04em; color: var(--ink); line-height: 1.15; }
+.fact__big span { font-size: 17px; font-weight: 800; color: var(--accent-ink); letter-spacing: -0.02em; }
+.fact__main { font-size: 14.5px; font-weight: 700; color: var(--ink); letter-spacing: -0.02em; line-height: 1.4; word-break: keep-all; font-variant-numeric: tabular-nums; }
+.fact__main a { color: var(--ink); }
+.fact__sub { font-size: 12px; color: var(--muted); line-height: 1.55; word-break: keep-all; font-variant-numeric: tabular-nums; }
+.fact__sub b { color: var(--ink-2); font-weight: 700; }
+.fact__weeks { font-size: 11.5px; color: var(--ink-3); line-height: 1.5; font-variant-numeric: tabular-nums; word-break: keep-all; }
+.brandspark { margin-top: 2px; }
+.brandspark svg { width: 100%; max-width: 260px; height: auto; }
+.src {
+  display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px;
+  font-size: 10.5px; font-weight: 800; letter-spacing: 0.005em; vertical-align: middle; white-space: nowrap;
+}
+.src--gr { background: var(--accent-soft); color: var(--accent-ink); }
+.src--ref { background: var(--soft); color: var(--ink-3); border: 1px solid var(--line); }
+.corelines { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 12px; }
+.coreline { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; }
+.coreline__label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--muted); }
+.coreline__text { margin-top: 6px; font-size: 14px; font-weight: 700; color: var(--ink); line-height: 1.55; letter-spacing: -0.02em; word-break: keep-all; }
+.coreline__sub { margin-top: 4px; font-size: 12px; color: var(--muted); }
+.brandfacts__links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.brandmore { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); }
+.brandmore h2 { font-size: 16px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); }
+.brandmore__note { margin-top: 3px; font-size: 12px; color: var(--muted); }
+.brandmore__grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.brandpill {
+  display: inline-flex; align-items: center; gap: 4px; padding: 8px 12px; border-radius: 999px;
+  background: var(--card); border: 1px solid var(--line); color: var(--ink-2);
+  font-size: 13px; font-weight: 600; letter-spacing: -0.01em; text-decoration: none;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.brandpill span { font-size: 11px; font-weight: 700; color: var(--muted-2); font-variant-numeric: tabular-nums; }
+.brandpill:hover { border-color: var(--line-2); color: var(--ink); }
+.brandpill.is-current { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 700; }
+.brandmore__back { margin-top: 12px; }
+.result__linksep { color: var(--muted-2); }
+
+@media (min-width: 600px) {
+  .findings__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .factgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 760px) {
+  .corelines { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 599px) {
+  .pick__page { left: 9px; bottom: 4px; padding: 7px 2px; font-size: 10.5px; }
+  .pick__ext { right: 9px; bottom: 4px; padding: 7px 2px; font-size: 11px; }
+  .finding { padding: 11px 13px; }
+  .finding__brand { font-size: 14.5px; }
+  .fact { padding: 12px 13px; }
+  .fact__big b { font-size: 25px; }
+  .coreline { padding: 12px 13px; }
+  .brandpill { min-height: 44px; }
+}
 
 /* ---------- Responsive ---------- */
 @media (min-width: 600px) {

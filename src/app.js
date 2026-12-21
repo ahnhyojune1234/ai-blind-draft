@@ -1,8 +1,15 @@
-/* AI 면접 퀴즈 · 면접 전날, 우리 회사 30초 퀴즈 (v6) — client quiz logic (vanilla JS, no dependencies)
+/* AI 면접 퀴즈 · 면접 전날, 우리 회사 30초 퀴즈 (v7) — client quiz logic (vanilla JS, no dependencies)
  *
  * Flow: pick a company -> 4 questions (1 핵심 사업·특징 / 2 함께 언급되는 경쟁사 /
  * 3 최근 AI 언급 추세 / 4 면접 실전 포인트) -> 면접 전날 요약 카드 + 1080x1350 PNG
  * -> 데이터로 찾은 면접 포인트 / 바로 이어서 할 일 / 내 면접 준비함(localStorage).
+ *
+ * v7 adds: each of the 144 brands has its own static page (dist/c/{cat}/{slug}/,
+ * PAGE.mode === 'brand'). The page's SSR facts stay readable without JavaScript,
+ * and with JavaScript on, the app resolves the brand from the embedded payload
+ * and immediately opens its 4-question quiz. The clean brand URL is kept as the
+ * share/PNG address (no ?company= query). The result screen links back to the
+ * brand page and the home/category cards link to it via PAGE.brandPages.
  *
  * Honest data split (never blurred):
  *   - GenRank.com API v2 실측 (data/snapshot.json): 이번 주 순위·점수, 지난주 대비 변동,
@@ -460,8 +467,10 @@
   if (!PAYLOAD || !PAYLOAD.page || !Array.isArray(PAYLOAD.categories) || !PAYLOAD.categories.length) {
     (function () {
       var mainEl = $('main') || document.body;
-      var isCat = document.body && document.body.getAttribute('data-page') === 'category';
-      var homeHref = isCat ? '../../index.html' : './index.html';
+      var pageMode = document.body && document.body.getAttribute('data-page');
+      var isCat = pageMode === 'category';
+      var isBrand = pageMode === 'brand';
+      var homeHref = isBrand ? '../../../index.html' : (isCat ? '../../index.html' : './index.html');
       var err = ce('section', 'statepanel statepanel--error');
       err.id = 'payload-state';
       err.setAttribute('role', 'alert');
@@ -742,6 +751,7 @@
 
   // -------------------------------------------------------------- URL helpers
   function setCompanyQuery(qid) {
+    if (PAGE && PAGE.mode === 'brand') return; // clean brand page URL — no ?company=
     try {
       var url = new URL(location.href);
       if (qid) url.searchParams.set('company', qid);
@@ -1031,6 +1041,7 @@
   }
 
   function goHome() {
+    if (PAGE && PAGE.mode === 'brand') { location.href = PAGE.homeHref || PAGE.categoryHref || '../../index.html'; return; }
     state.finished = false;
     state.review = null;
     state.cat = null; state.brand = null; state.profile = null; state.questions = [];
@@ -1042,7 +1053,7 @@
     scrollTop();
   }
   function goHomeAction() {
-    if (PAGE && PAGE.mode === 'category' && PAGE.homeHref) { location.href = PAGE.homeHref; return; }
+    if (PAGE && (PAGE.mode === 'category' || PAGE.mode === 'brand') && PAGE.homeHref) { location.href = PAGE.homeHref; return; }
     goHome();
   }
 
@@ -1684,6 +1695,14 @@
     link.id = 'result-gr-link';
     link.href = brand.gr_url; link.target = '_blank'; link.rel = 'noopener';
     linkP.appendChild(link);
+    var brandHref = (PAGE && PAGE.brandPages && PAGE.brandPages[brand.id]) || '';
+    if (brandHref) {
+      linkP.appendChild(ce('span', 'result__linksep', ' · '));
+      var pageLink = ce('a', null, '‘' + brand.name + '’ 전용 페이지 (이번 주 실측 요약) →');
+      pageLink.id = 'result-brand-page';
+      pageLink.href = brandHref;
+      linkP.appendChild(pageLink);
+    }
     resultEl.appendChild(linkP);
 
     // ---- actions
@@ -1854,6 +1873,7 @@
     var path = location.pathname;
     if (/\/index\.html$/.test(path)) path = path.replace(/index\.html$/, '');
     if (!/\/$/.test(path)) path += '/';
+    if (PAGE && PAGE.mode === 'brand') return origin + path;
     return origin + path + '?company=' + encodeURIComponent(companyQueryId());
   }
   function copyText(text, ok, fail) {
@@ -2133,9 +2153,11 @@
     reg('AI 언급 순위·경쟁사는 GenRank.com API 실측, 핵심 사업·연습 질문은 공개 정보 기반 참고용입니다.', pad, fy + 78, 19, MUTED, 'left', 400);
     var qid = companyQueryId();
     var shortUrl = (CONFIG.baseUrl || '').replace(/^https?:\/\//, '');
-    if (PAGE.mode === 'category' || !state.profile) shortUrl += 'c/' + cat.key + '/';
+    var brandMode = PAGE.mode === 'brand' && PAGE.categoryKey && PAGE.brandSlug;
+    if (brandMode) shortUrl += 'c/' + PAGE.categoryKey + '/' + PAGE.brandSlug + '/';
+    else if (PAGE.mode === 'category' || !state.profile) shortUrl += 'c/' + cat.key + '/';
     var encQid = encodeURIComponent(qid);
-    if (encQid === qid && encQid.length <= 32) shortUrl += '?company=' + encQid;
+    if (!brandMode && encQid === qid && encQid.length <= 32) shortUrl += '?company=' + encQid;
     ctx.font = '400 18px ' + SANS;
     var urlSize = fitFont(ctx, shortUrl, cw, 18, 12, '400');
     reg(shortUrl, pad, fy + 112, urlSize, MUTED2, 'left', 400);
@@ -2397,9 +2419,22 @@
     renderPrepHub();
     if (!STORE_OK) showStoragePanel();
 
-    var params = new URLSearchParams(location.search);
-    var qCompany = params.get('company');
-    if (qCompany) openCompanyByQuery(qCompany.trim());
+    if (PAGE.mode === 'brand') {
+      // v7: brand page — resolve this page's brand from the embedded category and
+      // start its 4-question quiz immediately (the SSR facts stay for no-JS readers).
+      var bcat = findCat(PAGE.categoryKey) || CATS[0];
+      var bbrand = null;
+      if (bcat) {
+        for (var bi = 0; bi < bcat.pool.length; bi++) {
+          if (bcat.pool[bi].id === PAGE.brandId || bcat.pool[bi].slug === PAGE.brandSlug) bbrand = bcat.pool[bi];
+        }
+      }
+      if (bcat && bbrand) startQuiz(bcat, bbrand);
+    } else {
+      var params = new URLSearchParams(location.search);
+      var qCompany = params.get('company');
+      if (qCompany) openCompanyByQuery(qCompany.trim());
+    }
 
     checkSnapshot();
   } catch (err) {
