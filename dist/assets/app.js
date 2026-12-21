@@ -1,4 +1,4 @@
-/* AI 면접 퀴즈 · 면접 전날, 우리 회사 30초 퀴즈 (v7) — client quiz logic (vanilla JS, no dependencies)
+/* AI 면접 퀴즈 · 면접 전날, 우리 회사 30초 퀴즈 (v8) — client quiz logic (vanilla JS, no dependencies)
  *
  * Flow: pick a company -> 4 questions (1 핵심 사업·특징 / 2 함께 언급되는 경쟁사 /
  * 3 최근 AI 언급 추세 / 4 면접 실전 포인트) -> 면접 전날 요약 카드 + 1080x1350 PNG
@@ -33,8 +33,16 @@
  *     (brand.surfaces[] max/min + how many AIs are above/below the brand's own average)
  *     and a 4-week score trend inline SVG sparkline from brand.history[] (last 4 weeks).
  *     Both are omitted silently when the snapshot lacks the needed values.
- *   - First-visit revisit hint bar (틀린 문제 자동 복습 · 면접 D-day · 주간 순위 변동 비교)
+ *   - First-visit revisit hint bar (틀린 문제 자동 복습 · 면접 D-day · 복습 일정 .ics)
  *     in the empty prep hub; it gives way to the saved prep card after saving.
+ *
+ * v8 adds (real interview-eve actions, zero new API calls):
+ *   - Home 「오늘 밤 3분 리허설 코스」 random button (#btn-random-quiz) that jumps
+ *     straight into one featured company's 4-question quiz.
+ *   - Result 「면접 전날 실전 액션」: RFC 5545 .ics review-calendar download built in
+ *     the browser from real snapshot values + the D-day input (default tomorrow),
+ *     a clean text cheatsheet copy, and a print-only A4 black-and-white 1-page
+ *     cheatsheet (@media print) with company, rank, rival, wrong questions, memo.
  *
  * Never renders cited source domains on the result cards, and never uses
  * misleading recommendation-frequency copy.
@@ -1511,6 +1519,7 @@
       noteTimer = setTimeout(function () {
         var val = ta.value.slice(0, 200);
         var text = val.trim();
+        syncSheetMemo(text);
         if (text) store.notes[qid] = { text: val, at: Date.now() };
         else if (store.notes[qid]) delete store.notes[qid];
         var ok = persist();
@@ -1665,6 +1674,80 @@
     });
     resultEl.appendChild(bPrep);
 
+    // ---- 6b. v8 면접 전날 실전 액션 (.ics 복습 일정 · 치트시트 복사 / 1장 인쇄)
+    var m8 = cheatsheetModel();
+    var bAct = blockEl('면접 전날 실전 액션', '.ics · 1장 치트시트');
+    bAct.id = 'block-action';
+    var actRow = ce('div', 'actionrow');
+    var bIcs = ce('button', 'btn btn--sm btn--primary', '복습 일정 .ics 저장');
+    bIcs.type = 'button'; bIcs.id = 'btn-ics';
+    bIcs.setAttribute('aria-label', '면접 D-day 복습 일정을 .ics 캘린더 파일로 저장');
+    var bCopySheet = ce('button', 'btn btn--sm', '치트시트 복사');
+    bCopySheet.type = 'button'; bCopySheet.id = 'btn-copy-cheatsheet';
+    var bPrint = ce('button', 'btn btn--sm', '1장 인쇄하기');
+    bPrint.type = 'button'; bPrint.id = 'btn-print-cheatsheet';
+    actRow.appendChild(bIcs); actRow.appendChild(bCopySheet); actRow.appendChild(bPrint);
+    bAct.appendChild(actRow);
+
+    var actNote = ce('p', 'action__note', examNoteText(m8));
+    actNote.id = 'action-note';
+    bAct.appendChild(actNote);
+    bAct.appendChild(buildCheatsheetNode(m8));
+    var actMsg = ce('p', 'action__msg', '');
+    actMsg.id = 'action-msg';
+    actMsg.setAttribute('aria-live', 'polite');
+    bAct.appendChild(actMsg);
+    resultEl.appendChild(bAct);
+
+    function setActionMsg(text, kind) {
+      var el = $('#action-msg');
+      if (!el) return;
+      el.textContent = text || '';
+      el.className = 'action__msg' + (kind === 'ok' ? ' is-ok' : kind === 'warn' ? ' is-warn' : '');
+    }
+    function refreshRehearsal() {
+      var m = cheatsheetModel();
+      var an = $('#action-note');
+      if (an) an.textContent = examNoteText(m);
+      var cf = $('#cheatsheet-foot');
+      if (cf) cf.textContent = '면접 날짜 ' + m.exam + ' (' + m.dday.label + ') · ' + m.url + ' · 출처: GenRank.com';
+      var pf = $('#print-sheet-foot');
+      if (pf) pf.textContent = '면접 날짜 ' + m.exam + ' (' + m.dday.label + ') · ' + m.url + ' · 출처: GenRank.com · 핵심 사업·연습 질문은 공개 정보 기반 참고용';
+    }
+    dateInput.addEventListener('change', refreshRehearsal);
+    dateInput.addEventListener('input', refreshRehearsal);
+
+    bIcs.addEventListener('click', function () {
+      try {
+        var built = buildIcsText(cat, brand);
+        var filename = 'interview-review_' + qid + '_' + built.exam + '.ics';
+        var blob = new Blob([built.text], { type: 'text/calendar;charset=utf-8' });
+        var dlUrl = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = dlUrl; a.download = filename;
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(dlUrl); }, 2000);
+        setActionMsg('면접 복습 일정 .ics를 저장했어요 (' + built.exam + ' 07:30 KST · [면접 복습] ' + brand.name + ' 30초 리허설).', 'ok');
+        toast('복습 일정 .ics 저장됨');
+      } catch (e) {
+        setActionMsg('캘린더 파일을 만들지 못했어요. (' + (e && e.message ? e.message : '오류') + ')', 'warn');
+      }
+    });
+    bCopySheet.addEventListener('click', function () {
+      var txt = cheatsheetText();
+      copyText(txt, function () {
+        setActionMsg('치트시트를 복사했어요 (' + txt.split('\n').length + '줄).', 'ok');
+        toast('치트시트 복사됨');
+      }, function () {
+        setActionMsg('복사하지 못했어요. 1장 인쇄하기로 출력하거나 길게 눌러 복사해 주세요.', 'warn');
+      });
+    });
+    bPrint.addEventListener('click', function () {
+      refreshRehearsal();
+      setActionMsg('A4 흑백 1장 치트시트만 인쇄돼요. 인쇄 대화상자에서 「PDF로 저장」도 가능해요.', 'ok');
+      try { window.print(); } catch (e) { /* ignore */ }
+    });
+
     // ---- 7. 모의 면접 연습 질문 1개
     var b4 = blockEl('모의 면접 연습 질문 1개', oq.source === 'profile' ? '공개 정보 기반 참고' : 'GenRank 실측');
     b4.id = 'block-practice';
@@ -1771,6 +1854,7 @@
       '점수는 GenRank.com 주간 점수(score)를 그대로 옮긴 값입니다. AI 추천 빈도 지수이며 품질·판매 순위가 아닙니다. 측정 주 ' +
       cat.week_start + ' · 방법론 v' + cat.methodology_version + '.'));
     resultEl.appendChild(det);
+    resultEl.appendChild(buildPrintSheet(m8));
   }
 
   function setResultMsg(text, warn) {
@@ -1801,7 +1885,7 @@
       e.appendChild(ce('span', 'prephub__label', '내 면접 준비함'));
       e.appendChild(ce('span', 'prephub__hint', '결과 화면에서 [내 준비함에 저장]을 누르면 면접 D-day·체크리스트·오답이 여기에 모여요.'));
       // v6: slim first-visit hint bar — what comes back on the next visit.
-      var revisit = ce('p', 'prephub__revisit', '틀린 문제 자동 복습 · 면접 D-day · 주간 순위 변동 비교');
+      var revisit = ce('p', 'prephub__revisit', '틀린 문제 자동 복습 · 면접 D-day · 복습 일정 .ics');
       revisit.id = 'prephub-revisit';
       e.appendChild(revisit);
       hub.appendChild(e);
@@ -1903,6 +1987,331 @@
     }, function () {
       setResultMsg('복사하지 못했어요. 이 주소를 직접 복사해 주세요: ' + url, true);
     });
+  }
+
+  // ------------------------------------------------------- v8: .ics / cheatsheet
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function defaultExamDate() {
+    // Tomorrow in KST (used when the D-day input is empty).
+    var k = kstParts();
+    var d = new Date(Date.UTC(k.y, k.m, k.d) + 86400000);
+    return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
+  }
+  function chosenExamDate() {
+    var el = $('#prep-date');
+    var v = el && el.value ? String(el.value).trim() : '';
+    return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : defaultExamDate();
+  }
+  function brandPageUrl(cat, brand) {
+    var baseUrl = (CONFIG && CONFIG.baseUrl) ? String(CONFIG.baseUrl) : (location.origin + '/');
+    if (!/\/$/.test(baseUrl)) baseUrl += '/';
+    var rel = (PAGE && PAGE.brandPages && PAGE.brandPages[brand.id]) || '';
+    var parts = rel.split('?')[0].split('#')[0].split('/').filter(Boolean);
+    var slug = parts.length ? parts[parts.length - 1] : (brand.slug || '');
+    return baseUrl + 'c/' + cat.key + '/' + slug + '/';
+  }
+  function icsEscape(text) {
+    // RFC 5545 §3.3.11 TEXT escaping: backslash, newline, semicolon, comma.
+    return String(text === undefined || text === null ? '' : text)
+      .replace(/\\/g, '\\\\')
+      .replace(/\r\n|\r|\n/g, '\\n')
+      .replace(/;/g, '\\;')
+      .replace(/,/g, '\\,');
+  }
+  function utf8Len(ch) {
+    var c = ch.codePointAt(0);
+    if (c <= 0x7f) return 1;
+    if (c <= 0x7ff) return 2;
+    if (c <= 0xffff) return 3;
+    return 4;
+  }
+  function foldIcsLine(line) {
+    // RFC 5545 §3.1: fold lines longer than 75 octets with CRLF + single space.
+    var out = [], cur = '', curBytes = 0, limit = 75;
+    var chars = Array.from ? Array.from(String(line)) : String(line).split('');
+    for (var i = 0; i < chars.length; i++) {
+      var ch = chars[i];
+      var b = utf8Len(ch);
+      if (curBytes + b > limit && cur.length) {
+        var prev = cur;
+        if (prev.slice(-1) === '\\' && prev.length > 1) { prev = prev.slice(0, -1); cur = '\\'; curBytes = 1; }
+        else { cur = ''; curBytes = 0; }
+        out.push(prev);
+        limit = 74; // continuation line begins with a space (counts toward 75 octets)
+      }
+      cur += ch;
+      curBytes += b;
+    }
+    out.push(cur);
+    return out.map(function (seg, idx) { return (idx === 0 ? '' : ' ') + seg; }).join('\r\n');
+  }
+  function icsUtcStamp(date) {
+    return date.getUTCFullYear() + pad2(date.getUTCMonth() + 1) + pad2(date.getUTCDate()) + 'T' +
+      pad2(date.getUTCHours()) + pad2(date.getUTCMinutes()) + pad2(date.getUTCSeconds()) + 'Z';
+  }
+  function icsKstBlock(dateIso, hourKst, minKst, durationMin) {
+    var y = +dateIso.slice(0, 4), m = +dateIso.slice(5, 7), d = +dateIso.slice(8, 10);
+    var start = Date.UTC(y, m - 1, d, hourKst, minKst, 0) - 9 * 3600 * 1000; // KST (UTC+9) -> UTC
+    return { start: new Date(start), end: new Date(start + durationMin * 60000) };
+  }
+  function buildIcsText(cat, brand) {
+    var tr = trendInfo(brand);
+    var ins = dataInsight(cat, brand);
+    var exam = chosenExamDate();
+    var when = icsKstBlock(exam, 7, 30, 30); // 면접 당일 아침 07:30–08:00 KST (30분)
+    var url = brandPageUrl(cat, brand);
+    var rivalLine;
+    if (ins.peer && ins.relation === 'co') {
+      rivalLine = ins.peer.name + ' — 답변 ' + ins.answers + '개에서 함께 언급 · 점수 ' + ins.gapAbs + '점(' + ins.pctAbs + '%) ' +
+        (ins.gap >= 0 ? '앞섬' : '뒤짐');
+    } else if (ins.peer) {
+      rivalLine = '뚜렷한 동반 언급 상대 없음 · 순위 이웃 ' + ins.peer.name + '(' + ins.peer.rank + '위)와 ' + ins.gapAbs + '점(' + ins.pctAbs + '%) 차';
+    } else {
+      rivalLine = '뚜렷한 동반 언급 상대 없음';
+    }
+    var sdTxt = ins.sd ? sdText(ins.sd) : '—';
+    var lines = [
+      '[AI 면접 퀴즈] 면접 전날 3분 리허설 — 30초 안에 4문제를 다시 풀고 1장 치트시트를 확인하세요.',
+      'GenRank 실측: 이번 주 ' + brand.rank + '위 · ' + fmt1(brand.score) + '점 · ' + tr.long + ' (지난주 대비 ' + sdTxt + ')',
+      '함께 언급되는 경쟁사: ' + rivalLine,
+      '측정 주 ' + cat.week_start + ' · 방법론 v' + cat.methodology_version + ' · 출처: GenRank.com',
+    ];
+    if (state.profile && state.profile.summary) {
+      lines.push('핵심 1줄(공개 정보 기반): ' + state.profile.summary);
+    } else {
+      lines.push('면접 핵심 1줄(GenRank 실측): ' + ins.line);
+    }
+    lines.push('회사 페이지: ' + url);
+    lines.push('출처: GenRank.com');
+    var crlf = '\r\n';
+    var uid = 'interview-review-' + (state.profile ? state.profile.id : (cat.key + '-' + brand.id)) +
+      '-' + exam.replace(/-/g, '') + '@ahnhyojune1234.github.io';
+    var ics = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//AI Interview Quiz//30s Interview Rehearsal v8//KO',
+      'CALSCALE:GREGORIAN',
+      'METHOD:PUBLISH',
+      'BEGIN:VEVENT',
+      'UID:' + uid,
+      'DTSTAMP:' + icsUtcStamp(new Date()),
+      'DTSTART:' + icsUtcStamp(when.start),
+      'DTEND:' + icsUtcStamp(when.end),
+      foldIcsLine('SUMMARY:' + icsEscape('[면접 복습] ' + brand.name + ' 30초 리허설')),
+      foldIcsLine('DESCRIPTION:' + icsEscape(lines.join('\n'))),
+      foldIcsLine('URL:' + icsEscape(url)),
+      'SEQUENCE:0',
+      'STATUS:CONFIRMED',
+      'TRANSP:OPAQUE',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join(crlf) + crlf;
+    return { text: ics, exam: exam, when: when, url: url };
+  }
+  function wrongQuestionsOfAttempt() {
+    var out = [];
+    state.questions.forEach(function (q, i) {
+      var a = state.answers[i];
+      if (!a || a.correct) return;
+      var correct = '';
+      for (var k = 0; k < q.choices.length; k++) if (q.choices[k].correct) correct = q.choices[k].text;
+      out.push({ question: q.question, correct: correct });
+    });
+    return out;
+  }
+  function cheatsheetModel() {
+    var cat = state.cat, brand = state.brand, p = state.profile;
+    var tr = trendInfo(brand);
+    var ins = dataInsight(cat, brand);
+    var exam = chosenExamDate();
+    var dd = ddayInfo(exam);
+    var qid = companyQueryId();
+    var memo = '';
+    var taEl = $('#prep-note');
+    if (taEl) memo = taEl.value || '';
+    else if (store.notes[qid] && store.notes[qid].text) memo = store.notes[qid].text;
+    var peerTxt;
+    if (ins.peer && ins.relation === 'co') {
+      peerTxt = ins.peer.name + ' · 답변 ' + ins.answers + '개에서 함께 언급 · 점수 ' + ins.gapAbs + '점(' + ins.pctAbs + '%) ' +
+        (ins.gap >= 0 ? '앞섬' : '뒤짐') + ' · 이번 주 ' + ins.peer.rank + '위 ' + fmt1(ins.peer.score) + '점';
+    } else if (ins.peer) {
+      peerTxt = '뚜렷한 동반 언급 상대 없음 · 순위 이웃 ' + ins.peer.name + '(' + ins.peer.rank + '위)와 ' + ins.gapAbs + '점(' + ins.pctAbs + '%) 차';
+    } else {
+      peerTxt = '뚜렷한 동반 언급 상대 없음';
+    }
+    return {
+      cat: cat, brand: brand, profile: p, tr: tr, ins: ins, exam: exam, dday: dd,
+      url: brandPageUrl(cat, brand),
+      peerTxt: peerTxt,
+      coreTxt: (p && p.summary) ? p.summary : ins.line,
+      wrongs: wrongQuestionsOfAttempt(),
+      memo: memo
+    };
+  }
+  function examNoteText(m) {
+    var el = $('#prep-date');
+    var hasDate = !!(el && /^\d{4}-\d{2}-\d{2}$/.test(String(el.value || '').trim()));
+    return '일정 날짜: ' + m.exam + ' (' + m.dday.label + ')' +
+      (hasDate ? ' · 면접 날짜 입력값 그대로' : ' · 면접 날짜를 입력하면 그 날로 바뀝니다 (미입력 시 내일)') +
+      ' · 아침 07:30–08:00 KST 30분';
+  }
+  function cheatsheetText() {
+    var m = cheatsheetModel();
+    var L = [];
+    L.push('[면접 전날 1장 치트시트] ' + m.brand.name);
+    L.push('- 이번 주: ' + m.brand.rank + '위 · ' + fmt1(m.brand.score) + '점 · ' + m.tr.word + ' (' + m.tr.long + ') · 측정 주 ' + m.cat.week_start + ' · GenRank 실측');
+    L.push('- 경쟁사: ' + m.peerTxt);
+    L.push('- 핵심 1줄: ' + m.coreTxt);
+    var sp = m.ins.aiSpread;
+    if (sp) {
+      var spTxt = sp.spread === 0
+        ? 'AI ' + sp.total + '곳 모두 ' + sp.max.mentions + '회 언급 (편차 0건)'
+        : 'AI ' + sp.total + '곳 중 ' + sp.active + '곳 적극 언급 · ' + sp.low + '곳 상대적으로 낮음 (편차 ' + sp.spread + '건) · 가장 많이 ' + sp.max.label + ' ' + sp.max.mentions + '회 · 가장 적게 ' + sp.min.label + ' ' + sp.min.mentions + '회';
+      L.push('- AI ' + sp.total + '곳 언급 편차: ' + spTxt);
+    }
+    var t4 = m.ins.trend4;
+    if (t4) L.push('- 최근 4주 점수 추세: ' + fmt1(t4.first.score) + ' → ' + fmt1(t4.last.score) + '점 (' + delta4Text(t4.delta) + ')');
+    if (m.wrongs.length) {
+      L.push('- 오답 복습 질문 (' + m.wrongs.length + '개):');
+      m.wrongs.forEach(function (w, i) { L.push('  ' + (i + 1) + '. ' + w.question + ' / 정답: ' + w.correct); });
+    } else {
+      L.push('- 오답 복습 질문: 없음 (4 / 4)');
+    }
+    L.push('- 내 답변 메모: ' + (m.memo.trim() ? m.memo.trim() : '(아직 비어 있음)'));
+    L.push('- 면접 날짜: ' + m.exam + ' (' + m.dday.label + ')');
+    L.push('- 회사 페이지: ' + m.url);
+    L.push('출처: GenRank.com · 핵심 사업·연습 질문은 공개 정보 기반 참고용');
+    return L.join('\n');
+  }
+  function buildCheatsheetNode(m) {
+    var sheet = ce('div', 'cheatsheet');
+    sheet.id = 'cheatsheet';
+    var head = ce('div', 'cheatsheet__head');
+    var hleft = ce('div');
+    hleft.appendChild(ce('p', 'cheatsheet__kicker', '면접 전날 1장 치트시트'));
+    hleft.appendChild(ce('p', 'cheatsheet__co', m.brand.name));
+    head.appendChild(hleft);
+    head.appendChild(ce('p', 'cheatsheet__meta', '이번 주 ' + m.brand.rank + '위 · ' + fmt1(m.brand.score) + '점 · ' + m.tr.word + ' · 측정 주 ' + m.cat.week_start));
+    sheet.appendChild(head);
+    function row(label, valNode) {
+      var r = ce('div', 'cheatsheet__row');
+      r.appendChild(ce('span', 'cheatsheet__label', label));
+      var v = ce('div', 'cheatsheet__val');
+      if (typeof valNode === 'string') v.textContent = valNode;
+      else v.appendChild(valNode);
+      r.appendChild(v);
+      sheet.appendChild(r);
+    }
+    row('경쟁사', m.peerTxt);
+    row('핵심 1줄', m.coreTxt);
+    var wv = ce('div');
+    if (m.wrongs.length) {
+      var ol = ce('ol', 'cheatsheet__ol');
+      m.wrongs.forEach(function (w) {
+        var li = ce('li');
+        li.appendChild(document.createTextNode(w.question + ' '));
+        li.appendChild(ce('span', 'cheatsheet__ans', '정답: ' + w.correct));
+        ol.appendChild(li);
+      });
+      wv.appendChild(ol);
+    } else {
+      wv.textContent = '틀린 문제 없음 (4 / 4).';
+    }
+    row('오답 복습 질문', wv);
+    var memoNode = ce('div', null, '');
+    memoNode.id = 'cheatsheet-memo';
+    memoNode.textContent = m.memo.trim() ? m.memo.trim() : '(아직 비어 있음 — 바로 위 ③에서 입력하면 여기와 인쇄본에 바로 반영돼요)';
+    row('내 답변 메모', memoNode);
+    var foot = ce('p', 'cheatsheet__foot', '');
+    foot.id = 'cheatsheet-foot';
+    foot.textContent = '면접 날짜 ' + m.exam + ' (' + m.dday.label + ') · ' + m.url + ' · 출처: GenRank.com';
+    sheet.appendChild(foot);
+    return sheet;
+  }
+  function buildPrintSheet(m) {
+    var art = ce('article', 'print-sheet');
+    art.id = 'print-sheet';
+    var head = ce('header', 'print-sheet__head');
+    head.appendChild(ce('p', 'print-sheet__kicker', '면접 전날 1장 치트시트 · AI 면접 퀴즈'));
+    head.appendChild(ce('h2', 'print-sheet__title', m.brand.name));
+    head.appendChild(ce('p', 'print-sheet__meta', '이번 주 ' + m.brand.rank + '위 · ' + fmt1(m.brand.score) + '점 · ' + m.tr.word + ' · 측정 주 ' + m.cat.week_start + ' · GenRank 실측'));
+    art.appendChild(head);
+    var s1 = ce('section', 'print-sheet__sec');
+    s1.id = 'print-sheet-rival';
+    s1.appendChild(ce('h3', null, '경쟁사'));
+    s1.appendChild(ce('p', null, m.peerTxt));
+    art.appendChild(s1);
+    var s2 = ce('section', 'print-sheet__sec');
+    s2.id = 'print-sheet-wrong';
+    s2.appendChild(ce('h3', null, '오답 복습 질문'));
+    if (m.wrongs.length) {
+      var ol = ce('ol', 'print-sheet__list');
+      m.wrongs.forEach(function (w) {
+        var li = ce('li');
+        li.appendChild(document.createTextNode(w.question + ' '));
+        li.appendChild(ce('span', 'print-sheet__ans', '정답: ' + w.correct));
+        ol.appendChild(li);
+      });
+      s2.appendChild(ol);
+    } else {
+      s2.appendChild(ce('p', null, '이번 풀이에서 틀린 문제가 없어요 (4 / 4).'));
+    }
+    art.appendChild(s2);
+    var s3 = ce('section', 'print-sheet__sec');
+    s3.id = 'print-sheet-memo-sec';
+    s3.appendChild(ce('h3', null, '내 답변 메모'));
+    var memo = ce('p', 'print-sheet__memo', '');
+    memo.id = 'print-sheet-memo';
+    memo.textContent = m.memo.trim() ? m.memo.trim() : '(메모 없음)';
+    s3.appendChild(memo);
+    art.appendChild(s3);
+    var foot = ce('p', 'print-sheet__foot', '');
+    foot.id = 'print-sheet-foot';
+    foot.textContent = '면접 날짜 ' + m.exam + ' (' + m.dday.label + ') · ' + m.url + ' · 출처: GenRank.com · 핵심 사업·연습 질문은 공개 정보 기반 참고용';
+    art.appendChild(foot);
+    return art;
+  }
+  function syncSheetMemo(text) {
+    var t = String(text || '').trim();
+    var cm = $('#cheatsheet-memo');
+    if (cm) cm.textContent = t ? t : '(아직 비어 있음 — 바로 위 ③에서 입력하면 여기와 인쇄본에 바로 반영돼요)';
+    var pm = $('#print-sheet-memo');
+    if (pm) pm.textContent = t ? t : '(메모 없음)';
+  }
+  var lastRandomKey = '';
+  function startRandomQuiz() {
+    // Pick one of the 18 featured companies and jump straight into its 4-question quiz.
+    var tabs = PAYLOAD.tabs || {};
+    var ids = [];
+    ['company', 'tech'].forEach(function (k) { if (tabs[k] && tabs[k].ids) ids = ids.concat(tabs[k].ids); });
+    var pool = [];
+    ids.forEach(function (pid) {
+      var p = PROFILES[pid];
+      if (!p) return;
+      var cat = findCat(p.category);
+      if (!cat) return;
+      for (var i = 0; i < cat.pool.length; i++) {
+        if (cat.pool[i].name === p.name) pool.push({ cat: cat, brand: cat.pool[i], key: pid });
+      }
+    });
+    if (!pool.length) {
+      for (var c = 0; c < CATS.length && !pool.length; c++) {
+        for (var b = 0; b < CATS[c].pool.length && !pool.length; b++) {
+          if (!isBanned(CATS[c].pool[b].name)) pool.push({ cat: CATS[c], brand: CATS[c].pool[b], key: CATS[c].pool[b].id });
+        }
+      }
+    }
+    if (!pool.length) return;
+    var pick = pool[Math.floor(Math.random() * pool.length)];
+    if (pool.length > 1) {
+      var guard = 0;
+      while (pick.key === lastRandomKey && guard < 8) {
+        pick = pool[Math.floor(Math.random() * pool.length)];
+        guard += 1;
+      }
+    }
+    lastRandomKey = pick.key;
+    startQuiz(pick.cat, pick.brand);
   }
 
   // ------------------------------------------------------- canvas summary card
@@ -2384,6 +2793,8 @@
   }
 
   function initPickers() {
+    var rndBtn = $('#btn-random-quiz');
+    if (rndBtn) rndBtn.addEventListener('click', startRandomQuiz);
     // Tabs (index only)
     $$('.tab[data-tab]').forEach(function (btn) {
       btn.addEventListener('click', function () {

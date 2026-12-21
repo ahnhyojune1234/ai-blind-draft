@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
-"""Build the static site (dist/) for 「AI 면접 퀴즈」 v7
+"""Build the static site (dist/) for 「AI 면접 퀴즈」 v8
 (면접 전날, 우리 회사 30초 퀴즈) from data/snapshot.json (real GenRank.com API v2
 data, 0 API calls at build time) + src/company_profiles.json (curated public
 company summaries and practice interview prompts).
 
-v7 = v6 + 144 curated-level brand static pages (dist/c/{category}/{brand}/
-index.html, deterministic ASCII slugs, SSR facts visible without JS, JS opens the
-4-question quiz immediately) + the homepage 「이번 주 AI 반전 발견 TOP 5」 static
-cross-findings cards computed from all 144 snapshot rows at build time +
-sitemap with 163 URLs + v7 demo assets.
+v8 = v7 + homepage 「오늘 밤 3분 리허설 코스」 3-step course + random quiz button
+(replacing the v7 cross-finding dashboard cards) + result-screen practical actions
+(RFC 5545 .ics review calendar download + copy/print A4 one-page cheatsheet,
+built in src/app.js) + 144 individual brand pages + 163 static URLs.
 
 Outputs:
-    dist/index.html                    homepage: company picker + weekly twists + quiz
+    dist/index.html                    homepage: company picker + 3분 리허설 코스 + quiz
     dist/c/{key}/index.html            one quiz page per category (18)
     dist/c/{key}/{slug}/index.html     one static fact + quiz page per brand (144)
     dist/og/home.png|svg, {key}.png|svg
@@ -413,88 +412,6 @@ def brand_page_rel(cat: dict, brand: dict, slug_map: dict, root: str) -> str:
 
 
 # --------------------------------------------------------------------------- #
-# v7 homepage 「이번 주 AI 반전 발견 TOP 5」 — computed across all 144 rows
-# --------------------------------------------------------------------------- #
-def weekly_twists(snapshot: dict, slug_map: dict) -> dict:
-    rows = []
-    for ci, cat in enumerate(snapshot["categories"]):
-        for brand in cat["pool"]:
-            rows.append({"ci": ci, "cat": cat, "brand": brand,
-                         "sp": ai_spread_of(brand), "t4": trend4_of(brand)})
-    cards = []
-    used: set[str] = set()
-
-    # ① biggest AI 6-surface mention spread
-    c1 = sorted([r for r in rows if r["sp"]],
-                key=lambda r: (-r["sp"]["spread"], r["ci"], r["brand"]["rank"], r["brand"]["name"]))[0]
-    b, c, sp = c1["brand"], c1["cat"], c1["sp"]
-    used.add(b["id"])
-    cards.append({
-        "kind": "spread",
-        "tag": "① AI 6곳 편차 최대",
-        "brand": b, "cat": c, "slug": slug_map[(c["key"], b["id"])],
-        "main": f"{sp['max']['label']} {sp['max']['mentions']}회 vs {sp['min']['label']} {sp['min']['mentions']}회 — 편차 {sp['spread']}건",
-        "meta": f"{SHORT_NAMES.get(c['key'], c['name'])} · 이번 주 {b['rank']}위 · {fmt1(b['score'])}점 · AI {sp['total']}곳 중 {sp['active']}곳 적극 언급",
-    })
-
-    # ② biggest 4-week score move (main = largest absolute change, plus the top faller)
-    c2 = sorted([r for r in rows if r["t4"]],
-                key=lambda r: (-abs(r["t4"]["delta"]), r["ci"], r["brand"]["rank"], r["brand"]["name"]))[0]
-    b, c, t4 = c2["brand"], c2["cat"], c2["t4"]
-    used.add(b["id"])
-    fall = min([r for r in rows if r["t4"]], key=lambda r: (r["t4"]["delta"], r["ci"], r["brand"]["name"]))
-    fb, ft4 = fall["brand"], fall["t4"]
-    cards.append({
-        "kind": "move4",
-        "tag": "② 최근 4주 최대 변동",
-        "brand": b, "cat": c, "slug": slug_map[(c["key"], b["id"])],
-        "main": f"{fmt1(t4['first']['score'])} → {fmt1(t4['last']['score'])}점 · {t4['delta_text']} (4주)",
-        "meta": f"{SHORT_NAMES.get(c['key'], c['name'])} · 이번 주 {b['rank']}위 · 4주 최대 하락은 {fb['name']} {ft4['delta_text']}",
-    })
-
-    # ③ top-3 brand that is unusually under-mentioned on at least one AI
-    c3 = sorted([r for r in rows if r["brand"]["rank"] <= 3 and r["sp"] and r["sp"]["spread"] > 0
-                 and r["brand"]["id"] not in used],
-                key=lambda r: (r["sp"]["min"]["mentions"] / r["sp"]["avg"] if r["sp"]["avg"] else 0,
-                               -r["sp"]["spread"], r["brand"]["rank"], r["ci"], r["brand"]["name"]))[0]
-    b, c, sp = c3["brand"], c3["cat"], c3["sp"]
-    used.add(b["id"])
-    cards.append({
-        "kind": "under",
-        "tag": "③ 순위권인데 한 AI에서 덜 언급",
-        "brand": b, "cat": c, "slug": slug_map[(c["key"], b["id"])],
-        "main": f"{b['rank']}위 · {fmt1(b['score'])}점인데 {sp['min']['label']}에서 {sp['min']['mentions']}회 (자기 평균 {fmt1(sp['avg'])}회)",
-        "meta": f"{SHORT_NAMES.get(c['key'], c['name'])} · 최다 {sp['max']['label']} {sp['max']['mentions']}회 · 편차 {sp['spread']}건",
-    })
-
-    # ④ closest co-mentioned rival pair by score gap
-    pairs = []
-    for c in snapshot["categories"]:
-        by_id = {x["id"]: x for x in c["pool"]}
-        by_name = {x["name"]: x for x in c["pool"]}
-        for e in c.get("co_pairs", []):
-            a = by_id.get(e["a"]) or by_name.get(e.get("a_name"))
-            bb = by_id.get(e["b"]) or by_name.get(e.get("b_name"))
-            if not a or not bb or a["id"] == bb["id"]:
-                continue
-            hi, lo = (a, bb) if a["score"] >= bb["score"] else (bb, a)
-            pairs.append({"gap": abs(a["score"] - bb["score"]), "answers": e.get("answers", 0),
-                          "cat": c, "a": hi, "b": lo})
-    cat_order = {c["key"]: i for i, c in enumerate(snapshot["categories"])}
-    c4 = sorted(pairs, key=lambda p: (round(p["gap"], 6), -p["answers"], cat_order[p["cat"]["key"]], p["a"]["name"], p["b"]["name"]))[0]
-    a, bb, c = c4["a"], c4["b"], c4["cat"]
-    used.add(a["id"])
-    cards.append({
-        "kind": "rival",
-        "tag": "④ 가장 팽팽한 라이벌 쌍",
-        "brand": a, "rival": bb, "cat": c, "slug": slug_map[(c["key"], a["id"])],
-        "main": f"{a['name']} {fmt1(a['score'])}점 ↔ {bb['name']} {fmt1(bb['score'])}점 — {fmt1(c4['gap'])}점 차",
-        "meta": f"{SHORT_NAMES.get(c['key'], c['name'])} · 답변 {c4['answers']}개에서 함께 언급 · {a['rank']}위 vs {bb['rank']}위",
-    })
-    return {"total_brands": len(rows), "cards": cards}
-
-
-# --------------------------------------------------------------------------- #
 # Profiles
 # --------------------------------------------------------------------------- #
 def load_profiles() -> dict:
@@ -674,27 +591,40 @@ def homepage_pickers_html(snapshot: dict, profiles_data: dict, slug_map: dict) -
     return '\n'.join(panels)
 
 
-def weekly_twists_html(snapshot: dict, slug_map: dict) -> str:
-    tw = weekly_twists(snapshot, slug_map)
+def rehearsal_course_html(snapshot: dict, profiles_data: dict) -> str:
+    """v8 homepage first-screen replacement for the v7 twist cards:
+    a clean, game-like 3-step 「오늘 밤 3분 리허설 코스」 + 「랜덤 실전 질문 1개 먼저 보기」.
+    Static HTML (readable without JS); the random button is wired in src/app.js."""
+    total_brands = sum(len(c["pool"]) for c in snapshot["categories"])
+    steps = [
+        ("1", "지원 회사 고르기",
+         "위 18곳 또는 18개 주제 144곳 중 지원할 회사 하나를 고릅니다.",
+         '<a class="stepcard__link" href="#panel-company">회사 고르기 ↓</a>'),
+        ("2", "4문제 30초 퀴즈",
+         "핵심 사업·특징 → 경쟁사 → 최근 AI 언급 추세 → 면접 실전 포인트.",
+         '<button type="button" class="btn btn--sm btn--primary stepcard__btn" id="btn-random-quiz">랜덤 실전 질문 1개 먼저 보기 →</button>'),
+        ("3", ".ics 복습 일정 &amp; 1장 치트시트",
+         "결과 화면에서 면접 D-day 캘린더(.ics)와 인쇄·복사용 A4 1장 치트시트를 챙깁니다.",
+         '<span class="stepcard__tag">결과 화면에서 받기</span>'),
+    ]
     cards = []
-    for c in tw["cards"]:
-        href = brand_page_rel(c["cat"], c["brand"], slug_map, "./")
+    for num, title, desc, extra in steps:
         cards.append(
-            f'<a class="finding" href="{esc(href)}" data-finding="{esc(c["kind"])}" data-brand="{esc(c["brand"]["name"])}">'
-            f'<span class="finding__tag">{esc(c["tag"])}</span>'
-            f'<strong class="finding__brand">{esc(c["brand"]["name"])}</strong>'
-            f'<span class="finding__main">{esc(c["main"])}</span>'
-            f'<span class="finding__meta">{esc(c["meta"])}</span>'
-            f'</a>')
-    foot = (f"이 카드 {len(tw['cards'])}건은 스냅샷 {tw['total_brands']}개 브랜드 전수 계산 결과 · "
-            f"측정 주 {snapshot['week_start']} · 출처: GenRank.com")
-    return f'''<section class="findings" id="weekly-twists" aria-labelledby="weekly-twists-title">
-  <div class="findings__head">
-    <h2 id="weekly-twists-title">이번 주 AI 반전 발견 TOP 5</h2>
-    <p class="findings__note">{tw['total_brands']}개 브랜드 실측 스냅샷에서 자동 선별 · 카드를 누르면 그 회사 4문제로 이동</p>
+            f'<li class="stepcard" data-step="{num}">'
+            f'<span class="stepcard__num" aria-hidden="true">{num}</span>'
+            f'<div class="stepcard__body">'
+            f'<strong class="stepcard__title">{title}</strong>'
+            f'<span class="stepcard__desc">{desc}</span>'
+            f'{extra}'
+            f'</div></li>'
+        )
+    return f'''<section class="rehearsal" id="rehearsal-course" aria-labelledby="rehearsal-title">
+  <div class="rehearsal__head">
+    <h2 id="rehearsal-title">오늘 밤 3분 리허설 코스</h2>
+    <p class="rehearsal__note">면접 전날 3분 · 4문제 30초 · 복습 일정 <b>.ics</b> &amp; 1장 치트시트</p>
   </div>
-  <div class="findings__grid">{''.join(cards)}</div>
-  <p class="findings__foot">{esc(foot)}</p>
+  <ol class="rehearsal__steps">{''.join(cards)}</ol>
+  <p class="rehearsal__foot">스냅샷 {total_brands}개 브랜드 실측(측정 주 {esc(snapshot['week_start'])}) · 랜덤 버튼은 18곳 중 한 회사를 골라 바로 1번 문제로 들어갑니다 · 출처: GenRank.com</p>
 </section>'''
 
 
@@ -957,7 +887,7 @@ def build_index(snapshot: dict, config: dict, profiles_data: dict, slug_map: dic
                      root=root, jsonld=jsonld, site_name=config["site_name"])
     payload = page_payload(config, snapshot, profiles_data, mode="index", cats=cats, root=root, slug_map=slug_map)
     pickers = homepage_pickers_html(snapshot, profiles_data, slug_map)
-    twists = weekly_twists_html(snapshot, slug_map)
+    course = rehearsal_course_html(snapshot, profiles_data)
     tabs = tabs_html(profiles_data)
     topics = topics_section_html(snapshot, root, title="주제별 데이터 둘러보기")
     body = f'''<body data-page="index">
@@ -971,7 +901,7 @@ def build_index(snapshot: dict, config: dict, profiles_data: dict, slug_map: dic
     {tabs}
     <p class="picker__hint"><b>회사</b>를 고르면 바로 1번 문제가 시작돼요 · 4문제 · 약 30초</p>
     {pickers}
-    {twists}
+    {course}
   </section>
   <section class="quiz" id="quiz-view" hidden aria-live="polite" aria-label="30초 퀴즈"></section>
   <section class="result" id="result-view" hidden aria-live="polite" aria-label="면접 전날 요약 카드"></section>
@@ -1503,8 +1433,7 @@ def main() -> int:
     print(f"dist built: {n_files} files, {len(snapshot['categories'])} category pages, {brand_pages} brand pages "
           f"({1 + len(snapshot['categories']) + brand_pages} index pages), week {snapshot['week_start']}, base {base}")
     print("homepage featured picker:", " / ".join(picker_names))
-    tw = weekly_twists(snapshot, slug_map)
-    print("weekly twists:", " | ".join(f"{c['brand']['name']}: {c['main']}" for c in tw["cards"]))
+    print("homepage rehearsal course: 3 steps (지원 회사 고르기 → 4문제 30초 퀴즈 → .ics 복습 일정 & 1장 치트시트) + random quiz button")
     return 0
 
 

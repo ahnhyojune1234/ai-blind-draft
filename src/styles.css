@@ -1,5 +1,5 @@
 /* ==========================================================================
-   AI 면접 퀴즈 · 면접 전날, 우리 회사 30초 퀴즈 (v7)
+   AI 면접 퀴즈 · 면접 전날, 우리 회사 30초 퀴즈 (v8)
    Same ultra-clean v3 visual language — crisp #FAFAFA paper, white hairline
    cards, deep ink #111827, one warm coral accent #E05A2B, sans-serif only.
    No hard offset shadows, no double borders, no dashed boxes, no gradients.
@@ -8,8 +8,11 @@
    v6 adds: AI 6곳 언급 편차 + 최근 4주 점수 추세 인라인 SVG(1색 코랄) ·
    첫 방문 재방문 안내 바 · WCAG AA 텍스트 대비 토큰(--accent-ink) ·
    모바일 390×844 2단 비교 막대 라벨·44px 터치 영역.
-   v7 adds: 홈 「이번 주 AI 반전 발견 TOP 5」 정적 카드 · 144개 브랜드 개별
-   페이지(정적 실측 요약 · 같은 주제 8곳 · 회사 페이지 링크) 스타일.
+   v7 adds: 144개 브랜드 개별 페이지(정적 실측 요약 · 같은 주제 8곳 ·
+   회사 페이지 링크) 스타일.
+   v8 adds: 홈 「오늘 밤 3분 리허설 코스」 3단계 카드 + 랜덤 질문 버튼,
+   결과 화면 실전 액션(.ics 복습 일정 · 치트시트 복사/1장 인쇄) 스타일과
+   @media print 전용 A4 흑백 1장 치트시트 레이아웃.
    ========================================================================== */
 
 :root {
@@ -601,25 +604,29 @@ details[open] > summary::before { content: "–"; }
 .sitefoot__links a { color: var(--muted); text-decoration: none; }
 .sitefoot__links a:hover { color: var(--ink); text-decoration: underline; }
 
-/* ---------- v7: weekly AI twist findings (home, static HTML) ---------- */
-.findings { margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--line); }
-.findings__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 12px; }
-.findings__head h2 { font-size: 17px; font-weight: 800; letter-spacing: -0.03em; color: var(--ink); }
-.findings__note { font-size: 11.5px; color: var(--muted-2); letter-spacing: -0.01em; }
-.findings__grid { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 12px; }
-.finding {
-  display: flex; flex-direction: column; gap: 2px; padding: 12px 14px;
+/* ---------- v8: 홈 「오늘 밤 3분 리허설 코스」 + 랜덤 질문 버튼 ---------- */
+.rehearsal { margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--line); }
+.rehearsal__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 12px; }
+.rehearsal__head h2 { font-size: 17px; font-weight: 800; letter-spacing: -0.03em; color: var(--ink); }
+.rehearsal__note { font-size: 11.5px; color: var(--muted-2); letter-spacing: -0.01em; }
+.rehearsal__steps { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 12px; }
+.stepcard {
+  display: flex; align-items: flex-start; gap: 12px; padding: 13px 14px; min-width: 0;
   background: var(--card); border: 1px solid var(--line); border-radius: 14px;
-  text-decoration: none; color: inherit;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
 }
-.finding:hover { border-color: var(--line-2); box-shadow: 0 6px 16px rgba(17, 24, 39, 0.06); transform: translateY(-1px); }
-.finding:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
-.finding__tag { font-size: 11px; font-weight: 800; color: var(--accent-ink); letter-spacing: -0.005em; }
-.finding__brand { font-size: 15px; font-weight: 800; letter-spacing: -0.025em; color: var(--ink); line-height: 1.3; overflow-wrap: anywhere; }
-.finding__main { font-size: 13px; font-weight: 600; color: var(--ink-2); line-height: 1.45; word-break: keep-all; font-variant-numeric: tabular-nums; }
-.finding__meta { font-size: 11.5px; color: var(--muted); line-height: 1.45; word-break: keep-all; font-variant-numeric: tabular-nums; }
-.findings__foot { margin-top: 10px; font-size: 11px; color: var(--muted-2); letter-spacing: -0.005em; font-variant-numeric: tabular-nums; }
+.stepcard__num {
+  flex: none; width: 26px; height: 26px; border-radius: 8px; background: var(--ink); color: #fff;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums;
+}
+.stepcard__body { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+.stepcard__title { font-size: 14.5px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); line-height: 1.3; overflow-wrap: anywhere; }
+.stepcard__desc { font-size: 12.5px; line-height: 1.5; color: var(--muted); word-break: keep-all; }
+.stepcard__link { margin-top: 4px; font-size: 12px; font-weight: 700; color: var(--accent-ink); text-decoration: none; }
+.stepcard__link:hover { text-decoration: underline; }
+.stepcard__btn { margin-top: 6px; min-height: 44px; white-space: normal; line-height: 1.3; text-align: center; }
+.stepcard__tag { margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--muted-2); }
+.rehearsal__foot { margin-top: 10px; font-size: 11px; color: var(--muted-2); letter-spacing: -0.005em; font-variant-numeric: tabular-nums; word-break: keep-all; }
 
 /* ---------- v7: brand page static facts + quiz link ---------- */
 .pick__page {
@@ -683,8 +690,33 @@ details[open] > summary::before { content: "–"; }
 .brandmore__back { margin-top: 12px; }
 .result__linksep { color: var(--muted-2); }
 
+/* ---------- v8: 결과 실전 액션 (.ics · 치트시트 복사 / 1장 인쇄) ---------- */
+.actionrow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.action__note { margin-top: 8px; font-size: 12px; color: var(--muted); line-height: 1.5; word-break: keep-all; font-variant-numeric: tabular-nums; }
+.action__msg { min-height: 18px; margin-top: 6px; font-size: 12.5px; color: var(--muted); word-break: keep-all; }
+.action__msg.is-ok { color: var(--ok); font-weight: 700; }
+.action__msg.is-warn { color: var(--accent-dark); font-weight: 600; }
+.cheatsheet {
+  margin-top: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg);
+  padding: 13px 14px; font-size: 12.5px; line-height: 1.55; color: var(--ink-2);
+}
+.cheatsheet__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.cheatsheet__kicker { font-size: 11px; font-weight: 800; color: var(--accent-ink); letter-spacing: -0.005em; }
+.cheatsheet__co { font-size: 16px; font-weight: 800; letter-spacing: -0.03em; color: var(--ink); overflow-wrap: anywhere; }
+.cheatsheet__meta { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; word-break: keep-all; }
+.cheatsheet__row { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 4px 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.cheatsheet__row:last-child { border-bottom: 0; padding-bottom: 0; }
+.cheatsheet__label { font-size: 11.5px; font-weight: 800; color: var(--muted); letter-spacing: -0.01em; }
+.cheatsheet__val { min-width: 0; color: var(--ink-2); word-break: keep-all; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.cheatsheet__val b { color: var(--ink); font-weight: 800; }
+.cheatsheet__ol { margin: 0; padding: 0 0 0 16px; list-style: decimal; display: grid; gap: 3px; }
+.cheatsheet__ol li { padding-left: 1px; }
+.cheatsheet__ans { color: var(--accent-ink); font-weight: 700; }
+.cheatsheet__foot { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted-2); word-break: keep-all; }
+.print-sheet { display: none; }
+
 @media (min-width: 600px) {
-  .findings__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rehearsal__steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .factgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (min-width: 760px) {
@@ -693,8 +725,11 @@ details[open] > summary::before { content: "–"; }
 @media (max-width: 599px) {
   .pick__page { left: 9px; bottom: 4px; padding: 7px 2px; font-size: 10.5px; }
   .pick__ext { right: 9px; bottom: 4px; padding: 7px 2px; font-size: 11px; }
-  .finding { padding: 11px 13px; }
-  .finding__brand { font-size: 14.5px; }
+  .stepcard { padding: 11px 12px; gap: 10px; }
+  .stepcard__title { font-size: 14px; }
+  .actionrow .btn { flex: 1 1 auto; min-height: 44px; }
+  .cheatsheet__row { grid-template-columns: 1fr; gap: 1px; padding: 6px 0; }
+  .cheatsheet { padding: 11px 12px; }
   .fact { padding: 12px 13px; }
   .fact__big b { font-size: 25px; }
   .coreline { padding: 12px 13px; }
@@ -774,4 +809,31 @@ details[open] > summary::before { content: "–"; }
   .topics { margin-top: 52px; padding-top: 34px; }
   .info { margin-top: 52px; padding-top: 34px; }
   .sitefoot { margin-top: 52px; }
+}
+
+/* ---------- v8: @media print — A4 흑백 1장 치트시트 ---------- */
+@media print {
+  @page { size: A4 portrait; margin: 14mm; }
+  html, body { background: #fff !important; color: #000 !important; }
+  body { font-size: 10.5pt; line-height: 1.5; overflow: visible !important; }
+  body > *:not(main) { display: none !important; }
+  main { display: block !important; width: auto !important; max-width: none !important; margin: 0 !important; padding: 0 !important; }
+  main > *:not(#result-view) { display: none !important; }
+  #result-view { display: block !important; max-width: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: #fff !important; }
+  #result-view > *:not(#print-sheet) { display: none !important; }
+  #print-sheet { display: block !important; }
+  .print-sheet { color: #000; font-family: var(--sans); }
+  .print-sheet__head { border-bottom: 1.5px solid #000; padding-bottom: 8px; margin-bottom: 12px; }
+  .print-sheet__kicker { font-size: 9pt; font-weight: 700; letter-spacing: 0.02em; }
+  .print-sheet__title { margin: 2px 0 0; font-size: 22pt; font-weight: 800; letter-spacing: -0.03em; line-height: 1.15; }
+  .print-sheet__meta { margin-top: 4px; font-size: 10.5pt; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .print-sheet__sec { margin-top: 12px; page-break-inside: avoid; }
+  .print-sheet__sec h3 { margin: 0 0 4px; font-size: 10pt; font-weight: 800; letter-spacing: 0.01em; }
+  .print-sheet__sec p, .print-sheet__sec li { font-size: 11pt; line-height: 1.55; }
+  .print-sheet__sec b { font-weight: 800; }
+  .print-sheet__list { margin: 0; padding-left: 18px; list-style: decimal; display: grid; gap: 4px; }
+  .print-sheet__ans { font-weight: 700; }
+  .print-sheet__memo { padding: 8px 10px; border: 1px solid #000; border-radius: 4px; min-height: 44px; white-space: pre-wrap; word-break: break-word; }
+  .print-sheet__foot { margin-top: 14px; padding-top: 8px; border-top: 1px solid #000; font-size: 8.5pt; }
+  .print-sheet a { color: #000; text-decoration: none; }
 }

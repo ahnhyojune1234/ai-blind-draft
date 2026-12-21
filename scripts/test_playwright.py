@@ -24,10 +24,14 @@ Covers:
   * v6: first-visit revisit hint bar (and its swap to the saved prep card), cross-model
     insight (AI 6곳 언급 편차 + 최근 4주 점수 추세 inline SVG sparkline) matched against
     the snapshot, silent omission when data is missing, mobile 390×844 labels/touch targets
-  * v7: 「이번 주 AI 반전 발견 TOP 5」 static cards match all 144 snapshot rows, card
-    links to 144 individual brand pages (/c/{category}/{slug}/), brand-page auto quiz
+  * v7: 144 individual brand pages (/c/{category}/{slug}/), brand-page auto quiz
     start, clean brand share URL + result brand-page link, no-JS static facts, all 144
-    brand URLs open Q1, mobile 390×844 brand links/findings/result polish
+    brand URLs open Q1, mobile 390×844 brand links/result polish
+  * v8: home 「오늘 밤 3분 리허설 코스」 3 steps + 「랜덤 실전 질문 1개 먼저 보기」
+    (v7 findings removed), result 「면접 전날 실전 액션」: RFC 5545 .ics download
+    (SUMMARY/DESCRIPTION/DTSTART/escaping/folding + D-day date & tomorrow default),
+    cheatsheet copy, window.print(), emulate_media(media='print') A4 1-page sheet,
+    mobile 390×844 rehearsal course + action buttons/cheatsheet overflow 0
 """
 from __future__ import annotations
 
@@ -647,6 +651,8 @@ def main() -> int:
         run_v6_tests(browser, base, snapshot, profiles, cats)
         # ================================================== v7 feature tests
         run_v7_tests(browser, base, snapshot, profiles, cats)
+        # ================================================== v8 feature tests
+        run_v8_tests(browser, base, snapshot, profiles, cats)
         browser.close()
 
     httpd_root.shutdown()
@@ -1299,8 +1305,8 @@ def run_v6_tests(browser, base: str, snapshot: dict, profiles: dict, cats: dict)
         return { text: e.innerText.trim(), visible: !!(e.offsetWidth || e.offsetHeight),
                  insideHub: b.top >= hub.top && b.bottom <= hub.bottom, aboveTabs: b.bottom <= tabs.top + 1,
                  maxCardBottom: Math.round(Math.max(...cards)) }; }""")
-    check("v6 home fresh visit: slim 1-line revisit hint bar (틀린 문제 자동 복습 · 면접 D-day · 주간 순위 변동 비교) above the cards",
-          rev is not None and rev["visible"] and rev["text"] == "틀린 문제 자동 복습 · 면접 D-day · 주간 순위 변동 비교"
+    check("v6 home fresh visit: slim 1-line revisit hint bar (틀린 문제 자동 복습 · 면접 D-day · 복습 일정 .ics) above the cards",
+          rev is not None and rev["visible"] and rev["text"] == "틀린 문제 자동 복습 · 면접 D-day · 복습 일정 .ics"
           and rev["insideHub"] and rev["aboveTabs"] and rev["maxCardBottom"] <= 800 and not errors, (rev, errors))
     check("v6 home fresh visit: prep hub visible with the revisit line while no prep is saved",
           page.is_visible("#prep-hub") and page.locator("#btn-review-home").count() == 0 and page.locator(".prepitem").count() == 0)
@@ -1433,7 +1439,7 @@ def run_v6_tests(browser, base: str, snapshot: dict, profiles: dict, cats: dict)
         and mm["cards"][2]["t"] > mm["cards"][0]["t"]
     check("v6 mobile home: 2-column company card grid, tabs ≥44px tall, revisit bar visible in 1 line",
           cols_ok and mm["tab"]["h"] >= 44 and mm["revisit"] is not None and mm["revisit"]["h"] <= 24
-          and mm["revisitTxt"] == "틀린 문제 자동 복습 · 면접 D-day · 주간 순위 변동 비교", mm)
+          and mm["revisitTxt"] == "틀린 문제 자동 복습 · 면접 D-day · 복습 일정 .ics", mm)
     check("v6 mobile home: 'GenRank 원본 ↗' link has a comfortable hit area (≥28px) and never overlaps '시작하기 →'",
           mm["extH"] >= 28 and mm["extInCard"] and not mm["extGoOverlap"], mm)
 
@@ -1475,7 +1481,7 @@ def run_v6_tests(browser, base: str, snapshot: dict, profiles: dict, cats: dict)
 
 
 def run_v7_tests(browser, base: str, snapshot: dict, profiles: dict, cats: dict) -> None:
-    """v7: 144 individual brand pages, weekly AI twist cards, brand-page quiz auto start, mobile polish."""
+    """v7: 144 individual brand pages, brand-page quiz auto start, no-JS facts, mobile polish."""
     import build_site as bs
 
     slug_map = bs.build_slug_map(snapshot, {"profiles": profiles, "tabs": json.loads((ROOT / "src" / "company_profiles.json").read_text(encoding="utf-8"))["tabs"]})
@@ -1483,12 +1489,10 @@ def run_v7_tests(browser, base: str, snapshot: dict, profiles: dict, cats: dict)
     sk = brand_of(snapshot, "orgs-companies", "SK하이닉스")
     sam = brand_of(snapshot, "orgs-companies", "Samsung Electronics")
     trend_sk = trend_option(sk)
-    tw = bs.weekly_twists(snapshot, slug_map)
-    cards_exp = tw["cards"]
     sk_slug = slug_map[("orgs-companies", sk["id"])]
     sk_path = f"/c/orgs-companies/{sk_slug}/"
 
-    # ---------------------------------------------- A. fresh desktop home: static twist cards + 18 brand page links
+    # ---------------------------------------------- A. fresh desktop home: 18 brand page links
     ctx = browser.new_context(viewport={"width": 1280, "height": 800}, accept_downloads=True,
                               permissions=["clipboard-read", "clipboard-write"])
     page = ctx.new_page()
@@ -1497,69 +1501,14 @@ def run_v7_tests(browser, base: str, snapshot: dict, profiles: dict, cats: dict)
     page.on("console", lambda m: errors.append("console:" + m.text) if m.type == "error" else None)
     page.goto(base + "/index.html", wait_until="networkidle")
     page.wait_for_timeout(250)
-    home_info = page.evaluate("""() => {
-        const sec = document.querySelector('#weekly-twists');
-        const cards = Array.from(document.querySelectorAll('#weekly-twists .finding')).map(a => {
-            const b = a.getBoundingClientRect();
-            return { href: a.getAttribute('href'), kind: a.getAttribute('data-finding'), brand: a.getAttribute('data-brand'),
-                     tag: a.querySelector('.finding__tag').innerText.trim(), name: a.querySelector('.finding__brand').innerText.trim(),
-                     main: a.querySelector('.finding__main').innerText.trim(), meta: a.querySelector('.finding__meta').innerText.trim(),
-                     w: Math.round(b.width), h: Math.round(b.height), visible: !!(a.offsetWidth || a.offsetHeight),
-                     display: getComputedStyle(a).display, border: getComputedStyle(a).borderTopWidth, bg: getComputedStyle(a).backgroundColor };
-        });
-        const gridBottom = document.querySelector('#panel-company').getBoundingClientRect().bottom;
-        const quizEl = document.querySelector('#quiz-view');
-        const secBox = sec.getBoundingClientRect();
-        const homeView = document.querySelector('#home-view');
-        const foot = document.querySelector('.findings__foot').innerText.trim();
-        const heading = document.querySelector('#weekly-twists-title').innerText.trim();
-        const pageLinks = Array.from(document.querySelectorAll('.pick__page')).map(a => ({ href: a.getAttribute('href'), text: a.innerText.trim(), h: Math.round(a.getBoundingClientRect().height) }));
-        const inHome = homeView.contains(sec);
-        const aboveQuiz = !!(sec.compareDocumentPosition(quizEl) & Node.DOCUMENT_POSITION_FOLLOWING);
-        return { heading, foot, cards, inHome, belowGrid: secBox.top > gridBottom, aboveQuiz,
-                 pageLinks, overflow: document.documentElement.scrollWidth > window.innerWidth };
-    }""")
-    check("v7 home: 「이번 주 AI 반전 발견 TOP 5」 static section sits inside #home-view below the picker grid and above the quiz",
-          home_info["heading"] == "이번 주 AI 반전 발견 TOP 5" and home_info["inHome"] and home_info["belowGrid"] and home_info["aboveQuiz"]
-          and not home_info["overflow"], home_info["heading"])
-    check("v7 home: 4 finding cards are clean hairline white cards with the exact static snapshot content and 2×2 layout",
-          len(home_info["cards"]) == 4 and all(c["visible"] and c["display"] == "flex" and c["border"] == "1px" and c["bg"] == "rgb(255, 255, 255)" for c in home_info["cards"])
-          and len({round(c["w"]) for c in home_info["cards"]}) == 1 and home_info["cards"][0]["w"] > 400
-          and home_info["cards"][0]["kind"] == "spread" and home_info["cards"][1]["kind"] == "move4"
-          and home_info["cards"][2]["kind"] == "under" and home_info["cards"][3]["kind"] == "rival",
-          [(c["w"], c["kind"]) for c in home_info["cards"]])
-    ok_cards = []
-    for got, exp in zip(home_info["cards"], cards_exp):
-        name = exp["brand"]["name"]
-        ok_cards.append(got["brand"] == name and name in got["name"] and exp["main"] in got["main"] and exp["meta"] in got["meta"]
-                       and got["href"] == f"./c/{exp['cat']['key']}/{exp['slug']}/")
-    check("v7 home: each twist card matches the build-time calculation across all 144 snapshot rows (text + brand-page href)",
-          all(ok_cards) and cards_exp[0]["brand"]["name"] == "스포애니" and "편차 22건" in home_info["cards"][0]["main"]
-          and cards_exp[1]["brand"]["name"].startswith("Microsoft Copilot") and "+51.9점" in home_info["cards"][1]["main"]
-          and cards_exp[2]["brand"]["name"] == "Genshin Impact" and "0회" in home_info["cards"][2]["main"]
-          and cards_exp[3]["brand"]["name"] == "메가커피" and "0.2점 차" in home_info["cards"][3]["main"], (ok_cards, [c["main"] for c in home_info["cards"]]))
-    check("v7 home: findings footnote states 144-brand computation · measurement week · 출처: GenRank.com",
-          home_info["foot"] == "이 카드 4건은 스냅샷 144개 브랜드 전수 계산 결과 · 측정 주 2026-12-20 · 출처: GenRank.com", home_info["foot"])
     exp_home_pages = [f"./c/{profiles[pid]['category']}/{slug_map[(profiles[pid]['category'], next(b['id'] for b in cats[profiles[pid]['category']]['pool'] if b['name'] == profiles[pid]['name']))]}/" for pid in list(json.loads((ROOT / "src" / "company_profiles.json").read_text(encoding="utf-8"))["tabs"]["company"]["ids"]) + list(json.loads((ROOT / "src" / "company_profiles.json").read_text(encoding="utf-8"))["tabs"]["tech"]["ids"])]
+    page_links = page.eval_on_selector_all(".pick__page", "els => els.map(a => ({ href: a.getAttribute('href'), text: a.innerText.trim(), h: Math.round(a.getBoundingClientRect().height) }))")
     check("v7 home: all 18 featured picker cards carry a clean '회사 페이지' link to the individual brand URL",
-          len(home_info["pageLinks"]) == 18 and all(p["text"] == "회사 페이지" for p in home_info["pageLinks"])
-          and [p["href"] for p in home_info["pageLinks"]] == exp_home_pages and all(p["h"] >= 12 for p in home_info["pageLinks"][:6]),
-          (len(home_info["pageLinks"]), [p["href"] for p in home_info["pageLinks"][:2]]))
+          len(page_links) == 18 and all(p["text"] == "회사 페이지" for p in page_links)
+          and [p["href"] for p in page_links] == exp_home_pages and all(p["h"] >= 12 for p in page_links[:6]),
+          (len(page_links), [p["href"] for p in page_links[:2]]))
 
-    # click the ① heading card -> 스포애니 brand page auto-starts its quiz
-    with page.expect_navigation(wait_until="domcontentloaded"):
-        page.click('#weekly-twists .finding[data-finding="spread"]')
-    page.wait_for_selector("#quiz-question")
-    page.wait_for_timeout(120)
-    exp1 = cards_exp[0]
-    check("v7 home finding click: opens that company's individual URL and enters its 4-question quiz immediately",
-          page.inner_text(".quiz__co").strip() == exp1["brand"]["name"] and page.inner_text("#quiz-count").strip() == "1 / 4"
-          and f"/c/{exp1['cat']['key']}/{exp1['slug']}/" in page.url and "company=" not in page.url,
-          (page.url, page.inner_text(".quiz__co")))
-
-    # back home, click SK하이닉스 '회사 페이지' -> clean URL + auto quiz
-    page.goto(base + "/index.html", wait_until="networkidle")
-    page.wait_for_timeout(150)
+    # click SK하이닉스 '회사 페이지' -> clean URL + auto quiz
     page.click('#panel-company .pickcard[data-card="sk-hynix"] .pick__page')
     page.wait_for_selector("#quiz-question")
     page.wait_for_timeout(120)
@@ -1718,7 +1667,7 @@ def run_v7_tests(browser, base: str, snapshot: dict, profiles: dict, cats: dict)
     mp.on("pageerror", lambda e: me.append(str(e)))
     mp.goto(base + "/index.html", wait_until="networkidle")
     mp.wait_for_timeout(250)
-    assert_no_overflow(mp, "v7 mobile home (findings + brand links)")
+    assert_no_overflow(mp, "v7 mobile home (brand links)")
     mm = mp.evaluate("""() => {
         const short = Array.from(document.querySelectorAll('#panel-company .pickcard')).map(c => {
             const pb = c.querySelector('.pick__page').getBoundingClientRect();
@@ -1729,29 +1678,18 @@ def run_v7_tests(browser, base: str, snapshot: dict, profiles: dict, cats: dict)
                      gap: ex.left - pb.right, ptxt: c.querySelector('.pick__page').innerText.trim(), etxt: c.querySelector('.pick__ext').innerText.trim() };
         });
         const cards = Array.from(document.querySelectorAll('#panel-company .pick'));
-        const findings = Array.from(document.querySelectorAll('#weekly-twists .finding')).map(a => {
-            const b = a.getBoundingClientRect(); const s = a.querySelector('.finding__main').getBoundingClientRect();
-            return { t: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height), inside: s.left >= b.left && s.right <= b.right + 1 };
-        });
-        return { short, cols: { t0: Math.round(cards[0].getBoundingClientRect().top), t1: Math.round(cards[1].getBoundingClientRect().top), l0: Math.round(cards[0].getBoundingClientRect().left), l1: Math.round(cards[1].getBoundingClientRect().left) },
-                 findings, fHead: document.querySelector('#weekly-twists-title').innerText.trim() };
+        return { short, cols: { t0: Math.round(cards[0].getBoundingClientRect().top), t1: Math.round(cards[1].getBoundingClientRect().top), l0: Math.round(cards[0].getBoundingClientRect().left), l1: Math.round(cards[1].getBoundingClientRect().left) } };
     }""")
     check("v7 mobile home: '회사 페이지' + 'GenRank 원본 ↗' links both fit inside every card (≥28px tall, no overlap) and keep the 2-column grid",
           len(mm["short"]) == 6 and all((not s["overlap"]) and s["ph"] >= 28 and s["eh"] >= 28 and s["inCard"] and s["ptxt"] == "회사 페이지" and s["etxt"] == "GenRank 원본 ↗" for s in mm["short"])
           and mm["cols"]["t0"] == mm["cols"]["t1"] and mm["cols"]["l0"] != mm["cols"]["l1"], mm["short"][:2])
-    check("v7 mobile home: 4 findings cards stack cleanly inside the 390px viewport with no clipped text",
-          len(mm["findings"]) == 4 and all(f["w"] <= 354 and f["inside"] for f in mm["findings"])
-          and all(mm["findings"][i + 1]["t"] > mm["findings"][i]["t"] for i in range(3)) and mm["fHead"] == "이번 주 AI 반전 발견 TOP 5", mm["findings"])
 
-    # mobile finding click -> brand page auto quiz -> result mobile insight
-    mp.evaluate("document.querySelector('#weekly-twists').scrollIntoView({block:'start'})")
-    mp.wait_for_timeout(150)
-    with mp.expect_navigation(wait_until="domcontentloaded"):
-        mp.click('#weekly-twists .finding[data-finding="under"]')
+    # mobile non-profile brand page (Genshin Impact) opens its quiz directly
+    mp.goto(f"{base}/c/content-gaming-mobile/{gen_slug}/", wait_until="networkidle")
     mp.wait_for_selector("#quiz-question")
     mp.wait_for_timeout(120)
     assert_no_overflow(mp, "v7 mobile brand quiz")
-    check("v7 mobile finding click: Genshin Impact brand page opens its quiz (1 / 4) without horizontal overflow",
+    check("v7 mobile brand page: Genshin Impact opens its quiz (1 / 4) without horizontal overflow",
           mp.inner_text(".quiz__co").strip() == "Genshin Impact" and mp.inner_text("#quiz-count").strip() == "1 / 4" and "company=" not in mp.url, mp.url)
     mp.click("#btn-quit")
     mp.wait_for_url("**/index.html", timeout=5000)
@@ -1783,6 +1721,296 @@ def run_v7_tests(browser, base: str, snapshot: dict, profiles: dict, cats: dict)
     check("v7 mobile result: '전용 페이지' link stays inside the mobile card",
           mob_res["link"] is not None and mob_res["link"]["l"] >= mob_res["res"]["l"] and mob_res["link"]["r"] <= mob_res["res"]["r"], mob_res["link"])
     check("v7 mobile flow: no JS errors", not me, me)
+    mp.close()
+    mctx.close()
+
+
+def run_v8_tests(browser, base: str, snapshot: dict, profiles: dict, cats: dict) -> None:
+    """v8: home 3분 리허설 코스 + random quiz, result .ics / cheatsheet copy / print, mobile polish."""
+    import tempfile
+    from datetime import datetime, timedelta, timezone
+
+    sk = brand_of(snapshot, "orgs-companies", "SK하이닉스")
+    sam = brand_of(snapshot, "orgs-companies", "Samsung Electronics")
+    prof = profiles["sk-hynix"]
+    trend_sk = trend_option(sk)
+    featured_names = {p["name"] for p in profiles.values()}
+    q1_correct_text = prof["q1"]["choices"][prof["q1"]["answer"]]
+    tmpdir = Path(tempfile.mkdtemp(prefix="abd-v8-"))
+
+    # ============================================== A. fresh desktop home: rehearsal course
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, accept_downloads=True,
+                              permissions=["clipboard-read", "clipboard-write"])
+    page = ctx.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("console", lambda m: errors.append("console:" + m.text) if m.type == "error" else None)
+    page.goto(base + "/index.html", wait_until="networkidle")
+    page.wait_for_timeout(250)
+    home = page.evaluate("""() => {
+        const sec = document.querySelector('#rehearsal-course');
+        const steps = Array.from(document.querySelectorAll('#rehearsal-course .stepcard')).map(li => ({
+            step: li.getAttribute('data-step'),
+            title: li.querySelector('.stepcard__title').innerText.trim(),
+            num: li.querySelector('.stepcard__num').innerText.trim(),
+            h: Math.round(li.getBoundingClientRect().height),
+            w: Math.round(li.getBoundingClientRect().width),
+            display: getComputedStyle(li).display,
+            bg: getComputedStyle(li).backgroundColor,
+            border: getComputedStyle(li).borderTopWidth,
+        }));
+        const btn = document.querySelector('#btn-random-quiz');
+        const quizEl = document.querySelector('#quiz-view');
+        const gridBottom = document.querySelector('#panel-company').getBoundingClientRect().bottom;
+        const secBox = sec ? sec.getBoundingClientRect() : null;
+        const homeView = document.querySelector('#home-view');
+        return {
+            hasFindings: document.querySelectorAll('#weekly-twists, .finding, .findings').length,
+            heading: sec ? document.querySelector('#rehearsal-title').innerText.trim() : '',
+            steps, btnText: btn ? btn.innerText.trim() : '', btnVisible: !!(btn && (btn.offsetWidth || btn.offsetHeight)),
+            btnH: btn ? Math.round(btn.getBoundingClientRect().height) : 0,
+            btnType: btn ? btn.getAttribute('type') : '',
+            inHome: !!(sec && homeView && homeView.contains(sec)),
+            belowGrid: !!(secBox && secBox.top > gridBottom),
+            aboveQuiz: !!(sec && (sec.compareDocumentPosition(quizEl) & Node.DOCUMENT_POSITION_FOLLOWING)),
+            foot: sec ? sec.querySelector('.rehearsal__foot').innerText.trim() : '',
+            revisit: document.querySelector('#prephub-revisit') ? document.querySelector('#prephub-revisit').innerText.trim() : '',
+            overflow: document.documentElement.scrollWidth > window.innerWidth,
+        };
+    }""")
+    check("v8 home: v7 finding cards completely gone; 「오늘 밤 3분 리허설 코스」 sits inside #home-view below pickers and above quiz (no overflow)",
+          home["hasFindings"] == 0 and home["heading"] == "오늘 밤 3분 리허설 코스" and home["inHome"] and home["belowGrid"] and home["aboveQuiz"] and not home["overflow"],
+          home)
+    check("v8 home: 3 step cards render as clean hairline white cards (1 지원 회사 고르기 → 2 4문제 30초 퀴즈 → 3 .ics 복습 일정 & 1장 치트시트)",
+          len(home["steps"]) == 3 and [x["step"] for x in home["steps"]] == ["1", "2", "3"]
+          and "지원 회사 고르기" in home["steps"][0]["title"] and "4문제 30초 퀴즈" in home["steps"][1]["title"]
+          and ".ics 복습 일정" in home["steps"][2]["title"] and "1장 치트시트" in home["steps"][2]["title"]
+          and all(x["display"] == "flex" and x["bg"] == "rgb(255, 255, 255)" and x["border"] == "1px" and x["h"] >= 60 for x in home["steps"])
+          and len({x["w"] for x in home["steps"]}) == 1, home["steps"])
+    check("v8 home: 「랜덤 실전 질문 1개 먼저 보기 →」 button is visible, ≥44px tall and a real type=button",
+          home["btnText"] == "랜덤 실전 질문 1개 먼저 보기 →" and home["btnVisible"] and home["btnType"] == "button" and home["btnH"] >= 44,
+          (home["btnText"], home["btnH"]))
+    check("v8 home: footnote states 144-brand snapshot · measurement week · 출처: GenRank.com; revisit bar ends with 복습 일정 .ics",
+          "스냅샷 144개 브랜드 실측(측정 주 2026-12-20)" in home["foot"] and "출처: GenRank.com" in home["foot"]
+          and home["revisit"] == "틀린 문제 자동 복습 · 면접 D-day · 복습 일정 .ics", (home["foot"], home["revisit"]))
+
+    # click the random quiz button -> one featured company's 1 / 4 quiz starts immediately
+    page.click("#btn-random-quiz")
+    page.wait_for_selector("#quiz-question")
+    page.wait_for_timeout(150)
+    rnd_co = page.inner_text(".quiz__co").strip()
+    rnd_kick = page.inner_text("#quiz-kicker").strip()
+    rnd_cnt = page.inner_text("#quiz-count").strip()
+    check("v8 random button: jumps directly into one of the 18 featured companies' 4-question quiz at 1 / 4",
+          rnd_co in featured_names and rnd_cnt == "1 / 4" and rnd_kick.startswith("1번 · ")
+          and page.is_visible("#quiz-view") and page.is_hidden("#home-view") and "company=" in page.url and not errors,
+          (rnd_co, rnd_cnt, rnd_kick))
+
+    # ============================================== B. result screen: .ics / cheatsheet / print
+    page.goto(base + "/index.html", wait_until="networkidle")
+    page.click('button.pick[data-company-id="sk-hynix"]')
+    page.wait_for_selector("#quiz-question")
+    q1_choices = choice_texts(page)
+    wrong_text = next(t for t in q1_choices if t != q1_correct_text)
+    click_choice(page, wrong_text)
+    page.click("#btn-next"); page.wait_for_timeout(120)
+    click_choice(page, sam["name"])
+    page.click("#btn-next"); page.wait_for_timeout(120)
+    click_choice(page, trend_sk)
+    page.click("#btn-next"); page.wait_for_timeout(120)
+    click_choice(page, prof["q4"]["choices"][prof["q4"]["answer"]])
+    page.click("#btn-next")
+    page.wait_for_selector("#result-view .scorebadge")
+    page.wait_for_timeout(300)
+    check("v8 result setup: 3 / 4 with one wrong Q1 recorded for the cheatsheet",
+          page.inner_text("#result-score").strip() == "3 / 4", page.inner_text("#result-score"))
+
+    act = page.evaluate("""() => {
+        const blk = document.querySelector('#block-action');
+        const btns = ['btn-ics', 'btn-copy-cheatsheet', 'btn-print-cheatsheet'].map(id => {
+            const b = document.getElementById(id);
+            return b ? { text: b.innerText.trim(), h: Math.round(b.getBoundingClientRect().height), visible: !!(b.offsetWidth || b.offsetHeight) } : null;
+        });
+        const sheet = document.querySelector('#cheatsheet');
+        const printSheet = document.querySelector('#print-sheet');
+        return {
+            blockTitle: blk ? blk.querySelector('.block__label').innerText.trim() : '',
+            btns, sheetText: sheet ? sheet.innerText.replace(/\\s+/g, ' ').trim() : '',
+            note: document.querySelector('#action-note') ? document.querySelector('#action-note').innerText.trim() : '',
+            printDisplay: printSheet ? getComputedStyle(printSheet).display : '',
+            sheetInside: !!(blk && sheet && blk.contains(sheet)),
+        };
+    }""")
+    check("v8 result: 「면접 전날 실전 액션」 block shows 3 buttons (복습 일정 .ics 저장 · 치트시트 복사 · 1장 인쇄하기) and the on-screen cheatsheet; print sheet hidden on screen",
+          "면접 전날 실전 액션" in act["blockTitle"] and all(b and b["visible"] and b["h"] >= 38 for b in act["btns"])
+          and [b["text"] for b in act["btns"]] == ["복습 일정 .ics 저장", "치트시트 복사", "1장 인쇄하기"]
+          and act["sheetInside"] and act["printDisplay"] == "none", act["btns"])
+    check("v8 result cheatsheet: company, rank/score, rival (39 answers), wrong Q1 + correct answer, and empty memo placeholder",
+          all(x in act["sheetText"] for x in ("면접 전날 1장 치트시트", "SK하이닉스", "이번 주 1위 · 160.1점", "Samsung Electronics", "답변 39개",
+                                               "오답 복습 질문", "SK하이닉스의 핵심 주력 사업으로 가장 알맞은 것은?", q1_correct_text, "아직 비어 있음")),
+          act["sheetText"][:350])
+    check("v8 result: with D-day empty the .ics note says default tomorrow (미입력 시 내일) · 07:30–08:00 KST",
+          "미입력 시 내일" in act["note"] and "07:30–08:00 KST" in act["note"], act["note"])
+
+    # set 면접 날짜 2026-12-26 -> D-5; note + cheatsheet/print footer follow
+    page.fill("#prep-date", "2026-12-26")
+    page.dispatch_event("#prep-date", "change")
+    page.wait_for_timeout(200)
+    dates = page.evaluate("""() => ({
+        note: document.querySelector('#action-note').innerText.trim(),
+        dday: document.querySelector('#prep-dday').innerText.trim(),
+        sheetFoot: document.querySelector('#cheatsheet-foot').innerText.trim(),
+        printFoot: document.querySelector('#print-sheet-foot').innerText.trim(),
+    })""")
+    check("v8 result: choosing 면접 날짜 2026-12-26 sets 면접 D-5 and updates the .ics note, cheatsheet footer and print footer to that date",
+          "2026-12-26" in dates["note"] and "면접 D-5" in dates["note"] and dates["dday"] == "면접 D-5"
+          and "2026-12-26" in dates["sheetFoot"] and "면접 D-5" in dates["sheetFoot"]
+          and "2026-12-26" in dates["printFoot"] and "면접 D-5" in dates["printFoot"], dates)
+
+    # ① .ics download
+    with page.expect_download(timeout=15000) as dl:
+        page.click("#btn-ics")
+    ics_path = tmpdir / "v8-review.ics"
+    dl.value.save_as(str(ics_path))
+    ics_bytes = ics_path.read_bytes()
+    ics_txt = ics_bytes.decode("utf-8")
+    ics_lines = ics_txt.split("\r\n")
+    unfolded = ics_txt.replace("\r\n ", "")
+    check("v8 .ics: filename interview-review_sk-hynix_2026-12-26.ics · CRLF-only line breaks · every physical line ≤ 75 octets · folded with leading spaces",
+          dl.value.suggested_filename == "interview-review_sk-hynix_2026-12-26.ics"
+          and ics_bytes.count(b"\r\n") > 10 and b"\n" not in ics_bytes.replace(b"\r\n", b"")
+          and all(len(l.encode("utf-8")) <= 75 for l in ics_lines) and any(l.startswith(" ") for l in ics_lines),
+          (dl.value.suggested_filename, max(len(l.encode("utf-8")) for l in ics_lines)))
+    check("v8 .ics: RFC 5545 VCALENDAR/VEVENT structure + SUMMARY [면접 복습] SK하이닉스 30초 리허설 + DTSTART 2026-12-26 07:30 KST (20261225T223000Z) + DTEND",
+          all(x in ics_txt for x in ("BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:", "CALSCALE:GREGORIAN", "BEGIN:VEVENT", "UID:", "DTSTAMP:",
+                                      "DTSTART:20261225T223000Z", "DTEND:20261225T230000Z", "SEQUENCE:", "STATUS:CONFIRMED", "END:VEVENT", "END:VCALENDAR"))
+          and "SUMMARY:[면접 복습] SK하이닉스 30초 리허설" in unfolded, unfolded[:300])
+    desc = next((l for l in unfolded.split("\r\n") if l.startswith("DESCRIPTION:")), "")
+    check("v8 .ics DESCRIPTION: real GenRank summary (1위·160.1점·유지·Samsung Electronics·답변 39개·33.0점(26.0%)·측정 주 2026-12-20·방법론 v7.2) + 공개 정보 핵심 1줄 + brand URL + 출처: GenRank.com",
+          all(x in desc for x in ("GenRank 실측", "이번 주 1위", "160.1점", "유지", "Samsung Electronics", "답변 39개", "점수 33.0점(26.0%) 앞섬",
+                                  "측정 주 2026-12-20", "방법론 v7.2", "핵심 1줄(공개 정보 기반)", "D램",
+                                  "https://ahnhyojune1234.github.io/ai-blind-draft/c/orgs-companies/sk-hynix/", "출처: GenRank.com"))
+          and "URL:https://ahnhyojune1234.github.io/ai-blind-draft/c/orgs-companies/sk-hynix/" in unfolded, desc[:400])
+    check("v8 .ics: action message confirms the saved date/time",
+          "면접 복습 일정 .ics를 저장했어요 (2026-12-26 07:30 KST · [면접 복습] SK하이닉스 30초 리허설)." in page.inner_text("#action-msg"),
+          page.inner_text("#action-msg"))
+
+    # default tomorrow (KST) when the D-day input is empty
+    page.fill("#prep-date", "")
+    page.dispatch_event("#prep-date", "change")
+    page.wait_for_timeout(150)
+    tmr = (datetime.now(timezone(timedelta(hours=9))) + timedelta(days=1)).strftime("%Y-%m-%d")
+    with page.expect_download(timeout=15000) as dl2:
+        page.click("#btn-ics")
+    check("v8 .ics default date: with the D-day input empty the file uses tomorrow (KST) automatically",
+          dl2.value.suggested_filename == f"interview-review_sk-hynix_{tmr}.ics", (dl2.value.suggested_filename, tmr))
+    page.fill("#prep-date", "2026-12-26")
+    page.dispatch_event("#prep-date", "change")
+    page.wait_for_timeout(150)
+
+    # ② cheatsheet copy
+    page.click("#btn-copy-cheatsheet")
+    page.wait_for_timeout(250)
+    try:
+        sheet_txt = page.evaluate("() => navigator.clipboard.readText()")
+    except Exception:
+        sheet_txt = ""
+    check("v8 cheatsheet copy: copies clean text (title, rank/score, rival, core 1-line, AI spread, 4-week trend, wrong Q + answer, memo placeholder, date, URL, source)",
+          "[면접 전날 1장 치트시트] SK하이닉스" in sheet_txt
+          and "이번 주: 1위 · 160.1점 · 유지" in sheet_txt and "경쟁사: Samsung Electronics" in sheet_txt
+          and "핵심 1줄: D램" in sheet_txt and "AI 6곳 언급 편차:" in sheet_txt and "최근 4주 점수 추세:" in sheet_txt
+          and "오답 복습 질문 (1개):" in sheet_txt and f"정답: {q1_correct_text}" in sheet_txt
+          and "내 답변 메모: (아직 비어 있음)" in sheet_txt and "면접 날짜: 2026-12-26 (면접 D-5)" in sheet_txt
+          and "https://ahnhyojune1234.github.io/ai-blind-draft/c/orgs-companies/sk-hynix/" in sheet_txt
+          and "출처: GenRank.com" in sheet_txt
+          and "치트시트를 복사했어요" in page.inner_text("#action-msg"), sheet_txt[:500])
+
+    # memo sync into cheatsheet + print sheet
+    memo_txt = "D램·HBM에 집중하고, 종합 전자인 경쟁사와의 차별점으로 답한다"
+    page.fill("#prep-note", memo_txt)
+    page.wait_for_timeout(450)
+    check("v8 cheatsheet memo: ③ 1줄 면접 답변 메모 input syncs into the on-screen cheatsheet and the print sheet",
+          memo_txt in page.inner_text("#cheatsheet-memo") and page.inner_text("#print-sheet-memo").strip() == memo_txt,
+          (page.inner_text("#cheatsheet-memo"), page.inner_text("#print-sheet-memo")))
+
+    # ③ print button + @media print emulation
+    page.evaluate("() => { window.__printCalled = false; window.print = function () { window.__printCalled = true; }; }")
+    page.click("#btn-print-cheatsheet")
+    page.wait_for_timeout(150)
+    check("v8 print button: 1장 인쇄하기 calls window.print() and explains the A4 1-page output",
+          page.evaluate("() => window.__printCalled === true") and "A4 흑백 1장" in page.inner_text("#action-msg"),
+          page.inner_text("#action-msg"))
+    page.emulate_media(media="print")
+    page.wait_for_timeout(150)
+    pr = page.evaluate("""() => {
+        const vis = s => { const e = document.querySelector(s); if (!e) return null; const cs = getComputedStyle(e); const b = e.getBoundingClientRect(); return { display: cs.display, w: Math.round(b.width), h: Math.round(b.height) }; };
+        const sheet = document.querySelector('#print-sheet');
+        return {
+            sheet: vis('#print-sheet'),
+            sheetText: sheet ? sheet.innerText.replace(/\\s+/g, ' ').trim() : '',
+            topbar: vis('.topbar'), footer: vis('.sitefoot'), actions: vis('.result__actions'),
+            insight: vis('#block-insight'), resultHead: vis('.result__head'), actionBlock: vis('#block-action'), home: vis('#home-view'),
+            overflow: document.documentElement.scrollWidth > window.innerWidth,
+            bg: getComputedStyle(document.body).backgroundColor, color: getComputedStyle(document.body).color,
+        };
+    }""")
+    check("v8 @media print: only #print-sheet is shown; topbar/footer/actions/head/insight/action block hidden; white background + black text; no overflow",
+          pr["sheet"] and pr["sheet"]["display"] == "block" and pr["sheet"]["h"] > 300 and not pr["overflow"]
+          and pr["topbar"]["display"] == "none" and pr["footer"]["display"] == "none" and pr["actions"]["display"] == "none"
+          and pr["insight"]["display"] == "none" and pr["resultHead"]["display"] == "none" and pr["actionBlock"]["display"] == "none"
+          and pr["home"]["display"] == "none" and pr["bg"] == "rgb(255, 255, 255)" and pr["color"] == "rgb(0, 0, 0)", pr)
+    check("v8 @media print: sheet carries only company/rank/rival/wrong Q+answer/memo (+ date/source footer) — no score badge or buttons",
+          all(x in pr["sheetText"] for x in ("면접 전날 1장 치트시트", "SK하이닉스", "이번 주 1위 · 160.1점 · 유지 · 측정 주 2026-12-20 · GenRank 실측",
+                                               "Samsung Electronics", "답변 39개에서 함께 언급", "오답 복습 질문", q1_correct_text,
+                                               "내 답변 메모", memo_txt, "면접 D-5", "출처: GenRank.com"))
+          and "3 / 4" not in pr["sheetText"] and "면접 카드 이미지 저장" not in pr["sheetText"], pr["sheetText"][:350])
+    page.emulate_media(media="screen")
+    page.wait_for_timeout(100)
+    check("v8 desktop flow: no JS errors", not errors, errors)
+    page.close()
+    ctx.close()
+
+    # ============================================== C. mobile 390×844: course + result actions + cheatsheet
+    mctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True,
+                               permissions=["clipboard-read", "clipboard-write"])
+    mp = mctx.new_page()
+    me: list[str] = []
+    mp.on("pageerror", lambda e: me.append(str(e)))
+    mp.goto(base + "/index.html", wait_until="networkidle")
+    mp.wait_for_timeout(250)
+    assert_no_overflow(mp, "v8 mobile home (rehearsal course)")
+    mh = mp.evaluate("""() => {
+        const sec = document.querySelector('#rehearsal-course');
+        const steps = Array.from(document.querySelectorAll('#rehearsal-course .stepcard')).map(li => { const b = li.getBoundingClientRect(); return { w: Math.round(b.width), t: Math.round(b.top), inside: b.left >= 0 && b.right <= window.innerWidth + 1 }; });
+        const btn = document.querySelector('#btn-random-quiz').getBoundingClientRect();
+        return { steps, btnH: Math.round(btn.height), btnInside: btn.left >= 0 && btn.right <= window.innerWidth + 1,
+                 heading: document.querySelector('#rehearsal-title').innerText.trim(),
+                 hasFindings: document.querySelectorAll('#weekly-twists, .finding').length };
+    }""")
+    check("v8 mobile home: 3-step rehearsal course stacks in 1 column inside 390px (no v7 finding cards), random button ≥44px, no clipping",
+          mh["heading"] == "오늘 밤 3분 리허설 코스" and mh["hasFindings"] == 0 and len(mh["steps"]) == 3
+          and all(x["inside"] and x["w"] <= 354 for x in mh["steps"])
+          and mh["steps"][1]["t"] > mh["steps"][0]["t"] and mh["steps"][2]["t"] > mh["steps"][1]["t"]
+          and mh["btnH"] >= 44 and mh["btnInside"], mh)
+    mp.click('button.pick[data-company-id="sk-hynix"]')
+    mp.wait_for_selector("#quiz-question")
+    play_profile(mp, prof, sam["name"], trend_sk)
+    mp.click("#btn-next")
+    mp.wait_for_selector("#result-view .scorebadge")
+    mp.wait_for_timeout(350)
+    assert_no_overflow(mp, "v8 mobile result (action block + cheatsheet)")
+    mp.evaluate("() => { const el = document.querySelector('#block-action'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 8, behavior: 'instant' }); }")
+    mp.wait_for_timeout(250)
+    mr = mp.evaluate("""() => {
+        const res = document.querySelector('#result-view').getBoundingClientRect();
+        const btns = ['btn-ics', 'btn-copy-cheatsheet', 'btn-print-cheatsheet'].map(id => { const b = document.getElementById(id).getBoundingClientRect(); return { l: b.left, r: b.right, h: b.height, w: b.width }; });
+        const sheet = document.querySelector('#cheatsheet').getBoundingClientRect();
+        return { res: { l: res.left, r: res.right }, btns, sheet: { l: sheet.left, r: sheet.right, w: sheet.width } };
+    }""")
+    check("v8 mobile result: 3 action buttons are ≥44px touch targets and the cheatsheet fits inside the result card (no overflow)",
+          all(b["h"] >= 44 and b["l"] >= mr["res"]["l"] - 1 and b["r"] <= mr["res"]["r"] + 1 for b in mr["btns"])
+          and mr["sheet"]["l"] >= mr["res"]["l"] - 1 and mr["sheet"]["r"] <= mr["res"]["r"] + 1 and mr["sheet"]["w"] > 250, mr)
+    check("v8 mobile flow: no JS errors", not me, me)
     mp.close()
     mctx.close()
 

@@ -775,7 +775,7 @@ def main() -> int:
           idx_html.find('id="prep-hub"') > idx_html.find('id="hero-title"') and idx_html.find('id="prep-hub"') < idx_html.find('data-tab="company"'))
 
     readme_v5_needs = {
-        "v5 title": "(v5)",
+        "v5 title": "v5에서",
         "data insight": "데이터로 찾은 면접 포인트",
         "prep hub": "내 면접 준비함",
         "wrong review": "복습할 오답",
@@ -823,7 +823,7 @@ def main() -> int:
         "spark-weeks", "spark__line", "spark__dot", "spark__weeks", "spark__delta",
         "적극 언급", "상대적으로 낮음", "편차 ", "최근 4주 점수 추세",
         "면접 전 공식 보도·기술 블로그 요약으로 낮은 AI 언급을 보완해 두세요.",
-        "prephub-revisit", "틀린 문제 자동 복습 · 면접 D-day · 주간 순위 변동 비교",
+        "prephub-revisit", "틀린 문제 자동 복습 · 면접 D-day · 복습 일정 .ics",
     ]
     missing_v6_js = [n for n in v6_js_needs if n not in js]
     check("v6 app.js adds cross-model insight (AI 6곳 언급 편차 + 4-week sparkline SVG) and the first-visit revisit bar",
@@ -855,7 +855,7 @@ def main() -> int:
           not low_contrast, low_contrast)
 
     readme_v6_needs = {
-        "v6 title": "(v6)",
+        "v6 title": "v6에서",
         "v6 gallery heading": "v6 스크린샷 갤러리",
         "gallery home desktop": "docs/screenshots/v6-home-desktop.png",
         "gallery home mobile": "docs/screenshots/v6-home-mobile.png",
@@ -870,7 +870,7 @@ def main() -> int:
         "mobile touch": "44px", "mobile size": "390×844",
         "avoided cliches": "의도적으로 피한",
         "cross insight": "AI 6곳 언급 편차", "sparkline": "최근 4주 점수 추세",
-        "revisit bar": "틀린 문제 자동 복습 · 면접 D-day · 주간 순위 변동 비교",
+        "revisit bar": "틀린 문제 자동 복습 · 면접 D-day · 복습 일정 .ics",
     }
     missing_readme_v6 = [k for k, needle in readme_v6_needs.items() if needle not in readme]
     check("v6 README: top screenshot gallery (6 v6 images) + 디자인 시스템 table + v6 features",
@@ -880,7 +880,7 @@ def main() -> int:
     i_feat = readme.find("## 화면에서 직접 확인 가능한 기능")
     i_design = readme.find("디자인 시스템", i_gal)
     check("v6 README gallery sits right under H1 + 3초 요약, before the feature table, followed by the design system table",
-          readme.startswith("# ") and "(v6)" in readme[:120] and i_summary != -1 and i_gal > i_summary
+          readme.startswith("# ") and "v6 스크린샷 갤러리" in readme and i_summary != -1 and i_gal > i_summary
           and i_feat != -1 and i_gal < i_feat and i_design != -1 and i_gal < i_design < i_feat,
           (i_summary, i_gal, i_design, i_feat))
     v6_shots = {
@@ -1083,79 +1083,39 @@ def main() -> int:
     check("v7 every one of the 163 index pages has a unique <title>", len(all_titles_v7) == 163 and len(set(all_titles_v7)) == 163,
           [t for t, n in Counter(all_titles_v7).items() if n > 1][:4])
 
-    # -- home 「이번 주 AI 반전 발견 TOP 5」 static cards, independent snapshot recomputation
-    def _v7_spread(b):
-        lst = [s for s in (b.get("surfaces") or []) if isinstance(s.get("mentions"), (int, float)) and s.get("label")]
-        if len(lst) < 2:
-            return None
-        mx = max(s["mentions"] for s in lst)
-        mn = min(s["mentions"] for s in lst)
-        max_s = next(s for s in lst if s["mentions"] == mx)
-        min_s = next(s for s in lst if s["mentions"] == mn)
-        avg = sum(s["mentions"] for s in lst) / len(lst)
-        return {"spread": mx - mn, "max": max_s, "min": min_s, "avg": avg}
-
-    def _v7_t4(b):
-        h = [p for p in (b.get("history") or []) if isinstance(p.get("score"), (int, float))]
-        if len(h) < 2:
-            return None
-        pts = h[-4:]
-        return {"first": pts[0], "last": pts[-1], "delta": pts[-1]["score"] - pts[0]["score"]}
-
-    rows_v7 = [(ci, c, b, _v7_spread(b), _v7_t4(b)) for ci, c in enumerate(cats) for b in c["pool"]]
-    exp1 = sorted([r for r in rows_v7 if r[3]], key=lambda r: (-r[3]["spread"], r[0], r[2]["rank"], r[2]["name"]))[0]
-    exp2 = sorted([r for r in rows_v7 if r[4]], key=lambda r: (-abs(r[4]["delta"]), r[0], r[2]["rank"], r[2]["name"]))[0]
-    fall2 = min([r for r in rows_v7 if r[4]], key=lambda r: (r[4]["delta"], r[0], r[2]["name"]))
-    used_v7 = {exp1[2]["id"], exp2[2]["id"]}
-    exp3 = sorted([r for r in rows_v7 if r[2]["rank"] <= 3 and r[3] and r[3]["spread"] > 0 and r[2]["id"] not in used_v7],
-                  key=lambda r: (r[3]["min"]["mentions"] / r[3]["avg"] if r[3]["avg"] else 0, -r[3]["spread"], r[2]["rank"], r[0], r[2]["name"]))[0]
-    pair_rows = []
-    for ci, c in enumerate(cats):
-        by_id = {x["id"]: x for x in c["pool"]}
-        by_name = {x["name"]: x for x in c["pool"]}
-        for e in c.get("co_pairs", []):
-            a = by_id.get(e["a"]) or by_name.get(e.get("a_name"))
-            bb = by_id.get(e["b"]) or by_name.get(e.get("b_name"))
-            if a and bb and a["id"] != bb["id"]:
-                hi, lo = (a, bb) if a["score"] >= bb["score"] else (bb, a)
-                pair_rows.append((abs(a["score"] - bb["score"]), -e.get("answers", 0), ci, hi["name"], lo["name"], c, hi, lo, e.get("answers", 0)))
-    exp4 = sorted(pair_rows, key=lambda x: (round(x[0], 6), x[1], x[2], x[3], x[4]))[0]
-
-    tw_block = panel_slice(idx_html, 'id="weekly-twists"', '</section>')
-    finding_links = re.findall(r'<a class="finding" href="([^"]+)" data-finding="([^"]+)" data-brand="([^"]+)">(.*?)</a>', idx_html, re.S)
-    check("v7 home static section 「이번 주 AI 반전 발견 TOP 5」 exists inside #home-view below pickers (JS-free HTML) with 4 finding cards",
-          bool(tw_block) and "이번 주 AI 반전 발견 TOP 5" in tw_block and len(finding_links) == 4
-          and [x[1] for x in finding_links] == ["spread", "move4", "under", "rival"]
-          and idx_html.find('id="weekly-twists"') > idx_html.find('id="panel-tech"')
-          and idx_html.find('id="weekly-twists"') < idx_html.find('id="quiz-view"'),
-          (len(finding_links), [x[1] for x in finding_links]))
-    tw_text = re.sub(r"<[^>]+>", " ", tw_block)
-    tw_text = re.sub(r"\s+", " ", tw_text)
-    exp_checks = [
-        (exp1[2]["name"] in finding_links[0][3] and f"편차 {exp1[3]['spread']}건" in finding_links[0][3]
-         and exp1[3]["max"]["label"] in finding_links[0][3] and str(exp1[3]["max"]["mentions"]) in finding_links[0][3]
-         and exp1[3]["min"]["label"] in finding_links[0][3] and str(exp1[3]["min"]["mentions"]) in finding_links[0][3]),
-        (exp2[2]["name"] in finding_links[1][3] and f"{bs7.fmt1(exp2[4]['first']['score'])} → {bs7.fmt1(exp2[4]['last']['score'])}점" in finding_links[1][3]
-         and bs7.delta4_text(exp2[4]["delta"]) in finding_links[1][3] and fall2[2]["name"] in finding_links[1][3]
-         and bs7.delta4_text(fall2[4]["delta"]) in finding_links[1][3]),
-        (exp3[2]["name"] in finding_links[2][3] and f"{exp3[2]['rank']}위 · {bs7.fmt1(exp3[2]['score'])}점" in finding_links[2][3]
-         and f"{exp3[3]['min']['label']}에서 {exp3[3]['min']['mentions']}회" in finding_links[2][3]
-         and f"자기 평균 {bs7.fmt1(exp3[3]['avg'])}회" in finding_links[2][3]),
-        (exp4[6]["name"] in finding_links[3][3] and exp4[7]["name"] in finding_links[3][3]
-         and f"{bs7.fmt1(exp4[0])}점 차" in finding_links[3][3] and f"답변 {exp4[8]}개" in finding_links[3][3]),
-    ]
-    check("v7 home findings: all 4 cards recomputed independently from all 144 snapshot rows (max AI spread · max 4-week move + top faller · top-3 under-mentioned · closest rival pair)",
-          all(exp_checks), [i for i, ok_ in enumerate(exp_checks) if not ok_])
-    exp_tw_hrefs = [f"./c/{exp1[1]['key']}/{slug_map[(exp1[1]['key'], exp1[2]['id'])]}/",
-                    f"./c/{exp2[1]['key']}/{slug_map[(exp2[1]['key'], exp2[2]['id'])]}/",
-                    f"./c/{exp3[1]['key']}/{slug_map[(exp3[1]['key'], exp3[2]['id'])]}/",
-                    f"./c/{exp4[5]['key']}/{slug_map[(exp4[5]['key'], exp4[6]['id'])]}/"]
-    check("v7 home findings: each card links to its brand page and the footnote states 144-brand computation + measurement week + source",
-          [x[0] for x in finding_links] == exp_tw_hrefs
-          and f"이 카드 4건은 스냅샷 144개 브랜드 전수 계산 결과 · 측정 주 {ws} · 출처: GenRank.com" in tw_text,
-          ([x[0] for x in finding_links], exp_tw_hrefs))
-    broken_tw = [x[0] for x in finding_links if (resolve_internal(index_path, x[0]) is None or not resolve_internal(index_path, x[0]).exists())]
-    check("v7 home findings: all 4 card hrefs resolve to built brand pages", not broken_tw, broken_tw)
+    # -- v8 home: 「오늘 밤 3분 리허설 코스」 replaces the v7 cross-finding dashboard cards
+    check("v8 home: v7 #weekly-twists / 「이번 주 AI 반전 발견」 dashboard cards are completely removed from index.html, app.js and styles.css",
+          'weekly-twists' not in idx_html and '이번 주 AI 반전 발견' not in idx_html and 'class="finding"' not in idx_html
+          and 'weekly-twists' not in js and '이번 주 AI 반전 발견' not in js
+          and '.findings' not in css and '.finding' not in css,
+          ("weekly-twists" in idx_html, "이번 주 AI 반전 발견" in idx_html, ".findings" in css, "weekly-twists" in js))
+    course_block = panel_slice(idx_html, 'id="rehearsal-course"', '</section>')
+    course_text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", course_block))
+    steps = re.findall(r'<li class="stepcard" data-step="(\d)">(.*?)</li>', course_block, re.S)
+    step_titles = []
+    for _n, body in steps:
+        m_ = re.search(r'<strong class="stepcard__title">(.*?)</strong>', body, re.S)
+        step_titles.append(m_.group(1) if m_ else "")
+    check("v8 home: 「오늘 밤 3분 리허설 코스」 3-step section sits inside #home-view below pickers and above #quiz-view (JS-free HTML)",
+          bool(course_block) and "오늘 밤 3분 리허설 코스" in course_block and len(steps) == 3
+          and [n for n, _b in steps] == ["1", "2", "3"]
+          and idx_html.find('id="rehearsal-course"') > idx_html.find('id="panel-tech"')
+          and idx_html.find('id="rehearsal-course"') < idx_html.find('id="quiz-view"'),
+          (len(steps), [n for n, _b in steps]))
+    check("v8 home: 3 step cards are 1 지원 회사 고르기 → 2 4문제 30초 퀴즈 → 3 .ics 복습 일정 & 1장 치트시트",
+          len(step_titles) == 3 and "지원 회사 고르기" in step_titles[0] and "4문제 30초 퀴즈" in step_titles[1]
+          and ".ics 복습 일정" in step_titles[2] and "1장 치트시트" in step_titles[2]
+          and 'href="#panel-company"' in steps[0][1], step_titles)
+    check("v8 home: 「랜덤 실전 질문 1개 먼저 보기 →」 button (#btn-random-quiz) lives in the course card and is wired in app.js",
+          'id="btn-random-quiz"' in course_block and "랜덤 실전 질문 1개 먼저 보기 →" in course_text
+          and "btn-random-quiz" in js and "startRandomQuiz" in js
+          and "if (rndBtn) rndBtn.addEventListener('click', startRandomQuiz);" in js)
+    check("v8 home: course footnote states the 144-brand snapshot + measurement week + 출처: GenRank.com",
+          f"스냅샷 144개 브랜드 실측(측정 주 {ws})" in course_text and "출처: GenRank.com" in course_text,
+          course_text[:200])
+    check("v8 revisit bar: first-visit prep hub hint says 틀린 문제 자동 복습 · 면접 D-day · 복습 일정 .ics",
+          "틀린 문제 자동 복습 · 면접 D-day · 복습 일정 .ics" in js
+          and "틀린 문제 자동 복습 · 면접 D-day · 주간 순위 변동 비교" not in js)
 
     # -- home + category cards link to individual brand pages
     home_page_links = re.findall(r'<a class="pick__page" href="([^"]+)"', idx_html)
@@ -1184,75 +1144,140 @@ def main() -> int:
     check("v7 app.js still derived from snapshot only (no hardcoded brand names/numbers, fetch( count unchanged)",
           not any(x in js for x in ("33.0", "160.1", "2026-12-20", "SK하이닉스", "Samsung Electronics", "스포애니", "Genshin Impact"))
           and "api/v2" not in js and js.count("fetch(") == 1, js.count("fetch("))
-    v7_css_needs = [".findings", ".finding", ".finding__tag", ".finding__brand", ".findings__foot", ".pick__page",
+    v7_css_needs = [".pick__page",
                     ".brandhero", ".brandfacts", ".factgrid", ".fact__big", ".fact__weeks", ".src--gr", ".src--ref",
                     ".corelines", ".coreline", ".brandmore", ".brandpill"]
     missing_v7_css = [n for n in v7_css_needs if n not in css]
-    check("v7 styles.css adds findings cards, pick__page link and brand page fact/core/sibling styles (same palette, no clichés)",
+    check("v7 styles.css keeps pick__page link and brand page fact/core/sibling styles (same palette, no clichés)",
           not missing_v7_css, missing_v7_css)
+    v8_js_needs = [
+        "btn-random-quiz", "startRandomQuiz", "btn-ics", "btn-copy-cheatsheet", "btn-print-cheatsheet",
+        "buildIcsText", "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:", "BEGIN:VEVENT", "END:VEVENT", "END:VCALENDAR",
+        "DTSTAMP:", "DTSTART:", "DTEND:", "SUMMARY:", "DESCRIPTION:", "UID:", "METHOD:PUBLISH", "SEQUENCE:",
+        "STATUS:CONFIRMED", "icsEscape", "foldIcsLine", "[면접 복습] ", " 30초 리허설", "출처: GenRank.com",
+        "cheatsheetText", "cheatsheetModel", "buildCheatsheetNode", "buildPrintSheet", "syncSheetMemo",
+        "치트시트 복사", "1장 인쇄하기", "치트시트를 복사했어요", "window.print()", "print-sheet", "cheatsheet",
+        "면접 복습 일정 .ics를 저장했어요", "복습 일정 .ics 저장", "면접 전날 1장 치트시트", "오답 복습 질문", "내 답변 메모",
+        "chosenExamDate", "defaultExamDate", "icsKstBlock", "icsUtcStamp",
+    ]
+    missing_v8_js = [n for n in v8_js_needs if n not in js]
+    check("v8 app.js: random quiz jump, RFC 5545 .ics generator (VCALENDAR/VEVENT/DTSTART/DTEND/SUMMARY/DESCRIPTION/escape/fold), cheatsheet copy + print sheet",
+          not missing_v8_js, missing_v8_js)
+    check("v8 app.js .ics uses real snapshot values + D-day input (default tomorrow) + individual brand URL + 출처: GenRank.com (zero hardcoded data)",
+          "chosenExamDate()" in js and "defaultExamDate()" in js and "brandPageUrl(cat, brand)" in js
+          and "state.profile.summary" in js and "ins.line" in js and "cat.week_start" in js
+          and "cat.methodology_version" in js and "출처: GenRank.com" in js
+          and not any(x in js for x in ("2026-12-20", "SK하이닉스", "Samsung Electronics", "160.1")))
+    check("v8 app.js .ics escaping covers backslash/newline/semicolon/comma and folds lines at 75 octets with CRLF",
+          ".replace(/\\\\/g, '\\\\\\\\')" in js and ".replace(/;/g, '\\\\;')" in js
+          and ".replace(/,/g, '\\\\,')" in js and ".replace(/\\r\\n|\\r|\\n/g, '\\\\n')" in js
+          and "limit = 75" in js and "limit = 74" in js and "var crlf = '\\r\\n';" in js,
+          "escape/fold patterns")
+    check("v8 app.js print button calls window.print() and print sheet carries only company/rank/rival/wrong questions/memo",
+          "try { window.print(); } catch (e)" in js and "print-sheet-wrong" in js and "print-sheet-memo" in js
+          and "print-sheet-rival" in js and "print-sheet__title" in js)
+    v8_css_needs = [".rehearsal", ".rehearsal__steps", ".stepcard", ".stepcard__num", ".stepcard__title", ".stepcard__btn",
+                    ".actionrow", ".action__note", ".action__msg", ".cheatsheet", ".cheatsheet__row", ".cheatsheet__ol",
+                    ".print-sheet", "@media print", "@page", "size: A4", "#print-sheet", "#result-view > *:not(#print-sheet)",
+                    ".print-sheet__head", ".print-sheet__memo", ".print-sheet__foot"]
+    missing_v8_css = [n for n in v8_css_needs if n not in css]
+    check("v8 styles.css adds rehearsal course, result action row/cheatsheet and the @media print A4 1-page layout",
+          not missing_v8_css, missing_v8_css)
     css_code_v7 = re.sub(r"/\*.*?\*/", "", css, flags=re.S).lower()
     check("v7 styles.css keeps the minimal tone (no gradients / neon / glass / dashed / serif)",
           "gradient" not in css_code_v7 and "backdrop-filter" not in css_code_v7 and "dashed" not in css_code_v7
           and "noto serif" not in css_code_v7, "forbidden css found")
 
-    readme_v7_needs = {
-        "v7 title": "(v7)",
-        "v7 gallery heading": "v7 스크린샷 갤러리",
-        "v7 home": "docs/screenshots/v7-home-1280x800.png",
-        "v7 findings": "docs/screenshots/v7-home-findings-1280x800.png",
-        "v7 brand nojs": "docs/screenshots/v7-brand-sk-hynix-1280x800.png",
-        "v7 brand quiz": "docs/screenshots/v7-brand-quiz-1280x800.png",
-        "v7 result": "docs/screenshots/v7-result-insight-1280x800.png",
-        "v7 mobile home": "docs/screenshots/v7-home-mobile-390x844.png",
-        "v7 mobile result": "docs/screenshots/v7-result-mobile-390x844.png",
-        "v7 card": "docs/screenshots/v7-result-card-1080x1350.png",
-        "section 163": "## 163개 정적 페이지 및 이번 주 AI 반전 발견 (v7)",
+    readme_v8_needs = {
+        "v8 title": "(v8)",
+        "v8 gallery heading": "v8 스크린샷 갤러리",
+        "v8 home": "docs/screenshots/v8-home-1280x800.png",
+        "v8 result": "docs/screenshots/v8-result-1280x800.png",
+        "v8 result mobile": "docs/screenshots/v8-result-mobile-390x844.png",
+        "v8 print": "docs/screenshots/v8-print-a4-794x1123.png",
+        "downloads home": "downloads/v8-home-desktop.png",
+        "downloads result": "downloads/v8-result-desktop.png",
+        "downloads result mobile": "downloads/v8-result-mobile.png",
+        "section 163": "## 163개 정적 페이지와 3분 리허설 코스 (v8)",
         "163 pages": "163개 HTML",
         "163 urls": "163개 URL",
         "144 brands": "144개 브랜드",
         "brand path example": "/c/orgs-companies/sk-hynix/",
-        "findings title": "이번 주 AI 반전 발견 TOP 5",
-        "findings footnote": "이 카드 4건은 스냅샷 144개 브랜드 전수 계산 결과 · 측정 주 2026-12-20 · 출처: GenRank.com",
-        "finding1": "스포애니", "finding1 value": "편차 22건",
-        "finding2": "Microsoft Copilot", "finding2 value": "+51.9점",
-        "finding3": "Genshin Impact", "finding3 value": "네이버 AI탭 0회",
-        "finding4": "빽다방", "finding4 value": "0.2점 차",
+        "course title": "오늘 밤 3분 리허설 코스",
+        "random button": "랜덤 실전 질문 1개 먼저 보기",
+        "ics title": "[면접 복습]",
+        "ics ext": ".ics",
+        "ics fields": "DTSTART",
+        "cheatsheet copy": "치트시트 복사",
+        "print button": "1장 인쇄하기",
+        "print media": "@media print",
+        "A4": "A4",
         "card link": "회사 페이지",
-        "demo video": "ai-blind-draft-v7-demo.mp4",
+        "v7 gallery kept": "v7 스크린샷 갤러리",
+        "v6 gallery kept": "v6 스크린샷 갤러리",
         "local server": "python3 -m http.server 8000 -d dist",
         "api paths count": "API 경로 9개",
         "error 4 kinds": "오류 처리 4종",
         "AI disclosure": "Pickle",
         "attribution": "출처: GenRank.com",
+        "weekly workflow": ".github/workflows/weekly-snapshot.yml",
+        "weekly schedule": "매주 월요일 03:00 KST",
     }
-    missing_readme_v7 = [k for k, needle in readme_v7_needs.items() if needle not in readme]
-    check("v7 README: top summary + v7 gallery (8 images) + 163 pages/findings section with real values + demo video + API 9 paths + error 4 kinds",
-          not missing_readme_v7, missing_readme_v7)
+    missing_readme_v8 = [k for k, needle in readme_v8_needs.items() if needle not in readme]
+    check("v8 README: top summary + v8 gallery + 163 pages/rehearsal section + .ics/cheatsheet/A4 print + API 9 paths + weekly workflow",
+          not missing_readme_v8, missing_readme_v8)
+    top20 = "\n".join(readme.splitlines()[:20])
+    top_needs = {
+        "one-line definition": "면접 전날",
+        "3분 리허설": "3분 리허설",
+        "live url": "https://ahnhyojune1234.github.io/ai-blind-draft/",
+        "run command": "python3 -m http.server 8000 -d dist",
+        ".ics calendar": ".ics",
+        "A4 cheatsheet": "치트시트",
+        "163 urls": "163개",
+        "weekly workflow": ".github/workflows/weekly-snapshot.yml",
+        "weekly schedule": "매주 월요일 03:00 KST",
+        "api count": "API 경로 9개",
+        "api runs": "/api/v2/runs",
+        "api methodology": "/api/v2/methodology",
+        "api models": "/api/v2/models",
+        "api categories": "/api/v2/categories",
+        "api rankings": "/api/v2/categories/{key}/rankings",
+        "api history": "/api/v2/categories/{key}/history",
+        "api matrix": "/api/v2/categories/{key}/matrix",
+        "api graph": "/api/v2/categories/{key}/graph",
+        "api questions": "/api/v2/categories/{key}/questions",
+        "attribution": "출처: GenRank.com",
+    }
+    missing_top = [k for k, needle in top_needs.items() if needle not in top20]
+    check("v8 README top 20 lines: one-line definition, live URL, run command, API 9 paths one-line summary, .ics + A4 cheatsheet + 163 URLs + weekly workflow",
+          not missing_top, missing_top)
+    i_v8_gal = readme.find("docs/screenshots/v8-home-1280x800.png")
     i_v7_gal = readme.find("docs/screenshots/v7-home-1280x800.png")
     i_v6_gal = readme.find("docs/screenshots/v6-home-desktop.png")
-    i_v7_sec = readme.find("## 163개 정적 페이지 및 이번 주 AI 반전 발견 (v7)")
-    check("v7 README layout: v7 gallery sits above the v6 gallery, both above 디자인 시스템 and the feature table, with the 163-page section before v6 history",
-          readme.startswith("# ") and "(v7)" in readme[:120] and i_summary != -1
-          and i_summary < i_v7_gal < i_v6_gal < i_design < i_feat and 0 < i_v7_sec < i_feat,
-          (i_summary, i_v7_gal, i_v6_gal, i_design, i_feat, i_v7_sec))
-    v7_shots = {
-        "v7-home-1280x800.png": (1280, 800),
-        "v7-home-findings-1280x800.png": (1280, 800),
-        "v7-brand-sk-hynix-1280x800.png": (1280, 800),
-        "v7-brand-quiz-1280x800.png": (1280, 800),
-        "v7-result-insight-1280x800.png": (1280, 800),
-        "v7-home-mobile-390x844.png": (390, 844),
-        "v7-result-mobile-390x844.png": (390, 844),
-        "v7-result-card-1080x1350.png": (1080, 1350),
+    i_v8_sec = readme.find("## 163개 정적 페이지와 3분 리허설 코스 (v8)")
+    check("v8 README layout: v8 summary + v8 gallery sit above v7/v6 galleries, design system and the feature table; 163-page v8 section sits before the feature table",
+          readme.startswith("# ") and "(v8)" in readme[:120] and i_summary != -1
+          and i_summary < i_v8_gal < i_v7_gal < i_v6_gal < i_design < i_feat and 0 < i_v8_sec < i_feat,
+          (i_summary, i_v8_gal, i_v7_gal, i_v6_gal, i_design, i_feat, i_v8_sec))
+    v8_shots = {
+        "v8-home-1280x800.png": (1280, 800),
+        "v8-result-1280x800.png": (1280, 800),
+        "v8-result-mobile-390x844.png": (390, 844),
+        "v8-print-a4-794x1123.png": (794, 1123),
     }
-    v7_shot_bad = []
-    for fname, dims in v7_shots.items():
+    v8_shot_bad = []
+    for fname, dims in v8_shots.items():
         fp = ROOT / "docs" / "screenshots" / fname
         sz = png_size(fp) if fp.exists() else None
         if sz != dims:
-            v7_shot_bad.append((fname, sz))
-    check("v7 gallery screenshots exist at exact sizes (1280×800 desktop, 390×844 mobile, 1080×1350 card)",
-          not v7_shot_bad, v7_shot_bad)
+            v8_shot_bad.append((fname, sz))
+    for fname in ("v8-home-desktop.png", "v8-result-desktop.png", "v8-result-mobile.png"):
+        fp = ROOT.parents[1] / "downloads" / fname
+        if not fp.exists():
+            v8_shot_bad.append(("downloads/" + fname, None))
+    check("v8 screenshots exist at exact sizes in docs/screenshots (1280×800 desktop, 390×844 mobile) and downloads/v8-*.png",
+          not v8_shot_bad, v8_shot_bad)
     check("v7 dist has 144 brand index pages + home + 18 categories and no leftover Korean/non-ASCII slug folders",
           sum(1 for _p in (DIST / "c").glob("*/*/index.html")) == 144
           and all(p.parent.name.isascii() for p in (DIST / "c").glob("*/*/index.html")), "brand folder count/slug")

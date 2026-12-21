@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate docs/screenshots/, downloads/v5-*.png, v6-*.png and v7-*.png with a headless browser.
+"""Regenerate docs/screenshots/, downloads/v5-*.png, v6-*.png, v7-*.png and v8-* with a headless browser.
 
 Requirements (not needed to build the site):
     pip install playwright pillow
@@ -12,9 +12,16 @@ Plays a full 4-question round for SK하이닉스 with the curated answers
 (Q1 deliberately wrong once so the localStorage 「복습할 오답」 queue has one item,
 Q2-Q4 correct -> 3/4 summary card from real GenRank.com data), then saves it to
 「내 면접 준비함」 with an interview date (D-day), one checklist item and a 1-line
-memo, and captures (v7):
-    downloads/v7-home-desktop.png          1280x800  (fresh home + findings + revisit bar)
-    downloads/v7-home-findings.png         1280x800  (「이번 주 AI 반전 발견 TOP 5」 2×2 cards)
+memo, and captures (v8):
+    downloads/v8-home-desktop.png          1280x800  (home 「오늘 밤 3분 리허설 코스」 + 랜덤 질문 버튼)
+    downloads/v8-result-desktop.png        1280x800  (result 「면접 전날 실전 액션」: .ics · 치트시트)
+    downloads/v8-result-mobile.png         390x844   (mobile result 실전 액션 + 치트시트)
+    downloads/v8-cheatsheet.pdf            A4 1장   (window.print() → PDF 흑백 1장 치트시트)
+    downloads/v8-sample-review.ics         RFC 5545 (브라우저에서 생성된 복습 일정 .ics)
+    docs/screenshots/v8-*.png              (README v8 gallery)
+
+(v7):
+    downloads/v7-home-desktop.png          1280x800  (fresh home + revisit bar)
     downloads/v7-brand-sk-hynix.png        1280x800  (no-JS SSR brand page /c/orgs-companies/sk-hynix/)
     downloads/v7-brand-quiz.png            1280x800  (brand page auto-starting Q1)
     downloads/v7-result-desktop.png        1280 wide (full result: insight + prep)
@@ -115,6 +122,8 @@ def main() -> int:
     for old in DOWNLOADS.glob("v7-*.png"):
         if not old.name.startswith("v7-demo-frame-"):
             old.unlink()
+    for old in DOWNLOADS.glob("v8-*"):
+        old.unlink()
 
     httpd = Quiet(("127.0.0.1", 0), functools.partial(Handler, directory=str(DIST)))
     port = httpd.server_address[1]
@@ -150,12 +159,13 @@ def main() -> int:
         d.screenshot(path=str(OUT / "v6-home-fresh-1280x800.png"))
         d.screenshot(path=str(OUT / "v7-home-1280x800.png"))
         d.screenshot(path=str(DOWNLOADS / "v7-home-desktop.png"))
-        d.evaluate("() => { const el = document.querySelector('#weekly-twists'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 96, behavior: 'instant' }); }")
+        d.screenshot(path=str(OUT / "v8-home-top-1280x800.png"))
+        d.evaluate("() => { const el = document.querySelector('#rehearsal-course'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 150, behavior: 'instant' }); }")
         d.wait_for_timeout(250)
         d.mouse.move(1268, 12)
         d.wait_for_timeout(120)
-        d.screenshot(path=str(OUT / "v7-home-findings-1280x800.png"))
-        d.screenshot(path=str(DOWNLOADS / "v7-home-findings.png"))
+        d.screenshot(path=str(OUT / "v8-home-1280x800.png"))
+        d.screenshot(path=str(DOWNLOADS / "v8-home-desktop.png"))
         d.evaluate("window.scrollTo({ top: 0, behavior: 'instant' })")
         d.wait_for_timeout(150)
         d.mouse.move(640, 8)
@@ -223,6 +233,33 @@ def main() -> int:
         d.evaluate("document.querySelector('#block-prep').scrollIntoView({block:'start'})")
         d.wait_for_timeout(250)
         d.screenshot(path=str(OUT / "desktop-prep-1280x800.png"))
+
+        # ---- v8 result: 면접 전날 실전 액션 (.ics · 치트시트 복사 · 1장 인쇄)
+        d.evaluate("() => { const el = document.querySelector('#block-action'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 16, behavior: 'instant' }); }")
+        d.wait_for_timeout(300)
+        d.mouse.move(640, 8)
+        d.wait_for_timeout(120)
+        d.screenshot(path=str(OUT / "v8-result-1280x800.png"))
+        d.screenshot(path=str(DOWNLOADS / "v8-result-desktop.png"))
+        # .ics download from the real button
+        with d.expect_download(timeout=15000) as dl_ics:
+            d.click("#btn-ics")
+        dl_ics.value.save_as(str(DOWNLOADS / "v8-sample-review.ics"))
+        d.wait_for_timeout(400)
+        d.screenshot(path=str(OUT / "v8-result-ics-1280x800.png"))
+        # print sheet: A4 PDF (1 page) + A4-sized print-media screenshot
+        try:
+            d.pdf(path=str(DOWNLOADS / "v8-cheatsheet.pdf"), format="A4", print_background=True)
+        except Exception as e:  # pragma: no cover
+            print("PDF 생성 실패(무시):", e, file=sys.stderr)
+        d.emulate_media(media="print")
+        d.set_viewport_size({"width": 794, "height": 1123})
+        d.wait_for_timeout(250)
+        d.screenshot(path=str(OUT / "v8-print-a4-794x1123.png"))
+        d.set_viewport_size({"width": 1280, "height": 800})
+        d.emulate_media(media="screen")
+        d.wait_for_timeout(150)
+        d.mouse.move(640, 8)
 
         with d.expect_download(timeout=15000) as dl:
             d.click("#btn-png")
@@ -335,6 +372,12 @@ def main() -> int:
                 m.screenshot(path=str(OUT / "v7-result-mobile-390x844.png"))
                 m.screenshot(path=str(DOWNLOADS / "v6-result-mobile.png"))
                 m.screenshot(path=str(DOWNLOADS / "v7-result-mobile.png"))
+                m.evaluate("() => { const el = document.querySelector('#block-action'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 8, behavior: 'instant' }); }")
+                m.wait_for_timeout(300)
+                m.mouse.move(195, 6)
+                m.wait_for_timeout(120)
+                m.screenshot(path=str(OUT / "v8-result-mobile-390x844.png"))
+                m.screenshot(path=str(DOWNLOADS / "v8-result-mobile.png"))
                 m.evaluate("() => { const el = document.querySelector('#result-view'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 12, behavior: 'instant' }); }")
                 m.wait_for_timeout(300)
                 m.screenshot(path=str(OUT / "v6-result-mobile-top.png"))
@@ -354,9 +397,10 @@ def main() -> int:
     for f in sorted(OUT.glob("*.png")):
         print(f"wrote docs/screenshots/{f.name} ({f.stat().st_size // 1024} KB)")
     for name in ("v6-home-desktop.png", "v6-home-mobile.png", "v6-result-desktop.png", "v6-result-mobile.png",
-                 "v6-result-card-1080x1350.png", "v7-home-desktop.png", "v7-home-findings.png", "v7-brand-sk-hynix.png",
+                 "v6-result-card-1080x1350.png", "v7-home-desktop.png", "v7-brand-sk-hynix.png",
                  "v7-brand-quiz.png", "v7-result-desktop.png", "v7-home-mobile.png", "v7-result-mobile.png",
-                 "v7-result-card-1080x1350.png"):
+                 "v7-result-card-1080x1350.png", "v8-home-desktop.png", "v8-result-desktop.png",
+                 "v8-result-mobile.png", "v8-cheatsheet.pdf", "v8-sample-review.ics"):
         f = DOWNLOADS / name
         print(f"wrote downloads/{name} ({f.stat().st_size // 1024} KB)" if f.exists() else f"MISSING downloads/{name}")
     return 0
