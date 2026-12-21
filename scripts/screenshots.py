@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate docs/screenshots/ and downloads/v5-*.png with a headless browser (optional dev tool).
+"""Regenerate docs/screenshots/, downloads/v5-*.png and downloads/v6-*.png with a headless browser.
 
 Requirements (not needed to build the site):
     pip install playwright pillow
@@ -12,13 +12,14 @@ Plays a full 4-question round for SK하이닉스 with the curated answers
 (Q1 deliberately wrong once so the localStorage 「복습할 오답」 queue has one item,
 Q2-Q4 correct -> 3/4 summary card from real GenRank.com data), then saves it to
 「내 면접 준비함」 with an interview date (D-day), one checklist item and a 1-line
-memo, and captures:
-    downloads/v5-home-desktop.png      1280x800  (return visit: 준비함 + 복습할 오답)
-    downloads/v5-home-mobile.png       390x844
-    downloads/v5-result-desktop.png    1280 wide (full page: comparison bars, interview
-                                       point, D-day/checklist/memo, rival challenge)
-    downloads/v5-result-card-1080x1350.png
-    docs/screenshots/*.png             (README screenshots)
+memo, and captures (v6):
+    downloads/v6-home-desktop.png     1280x800  (return visit: 준비함 + 복습할 오답)
+    downloads/v6-home-mobile.png      390x844
+    downloads/v6-result-desktop.png   1280 wide (full page: comparison bars, AI 6곳 편차,
+                                                4-week sparkline, D-day/checklist/memo)
+    downloads/v6-result-mobile.png    390x844  (insight block: bars + sparkline)
+    docs/screenshots/v6-*.png         (README v6 gallery)
+    docs/screenshots/*.png            (README v5 screenshots, regenerated)
 
 On Linux boxes without /etc/fonts/fonts.conf (common in slim containers),
 Chromium falls back to Unifont — a pixel font. This script detects a missing
@@ -106,6 +107,8 @@ def main() -> int:
     DOWNLOADS.mkdir(parents=True, exist_ok=True)
     for old in OUT.glob("*.png"):
         old.unlink()
+    for old in DOWNLOADS.glob("v6-*.png"):
+        old.unlink()
 
     httpd = Quiet(("127.0.0.1", 0), functools.partial(Handler, directory=str(DIST)))
     port = httpd.server_address[1]
@@ -137,6 +140,8 @@ def main() -> int:
         d = dctx.new_page()
         d.goto(base + "/index.html", wait_until="networkidle")
         d.wait_for_timeout(300)
+        d.mouse.move(640, 8)
+        d.screenshot(path=str(OUT / "v6-home-fresh-1280x800.png"))
 
         d.click('button.pick[data-company-id="sk-hynix"]')
         d.wait_for_selector("#quiz-question")
@@ -150,6 +155,7 @@ def main() -> int:
         click_choice(d, q1_wrong)
         d.wait_for_timeout(250)
         d.screenshot(path=str(OUT / "desktop-quiz-feedback-1280x800.png"))
+        d.screenshot(path=str(OUT / "v6-quiz-feedback-1280x800.png"))
         d.click("#btn-next")
         d.wait_for_timeout(200)
         # Q2 correct
@@ -186,10 +192,12 @@ def main() -> int:
         d.screenshot(path=str(OUT / "desktop-reveal-1280x800.png"))
         d.screenshot(path=str(OUT / "desktop-reveal-full.png"), full_page=True)
         d.screenshot(path=str(DOWNLOADS / "v5-result-desktop.png"), full_page=True)
+        d.screenshot(path=str(DOWNLOADS / "v6-result-desktop.png"), full_page=True)
 
-        d.evaluate("document.querySelector('#block-insight').scrollIntoView({block:'start'})")
+        d.evaluate("() => { const el = document.querySelector('#block-insight'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 12, behavior: 'instant' }); }")
         d.wait_for_timeout(250)
         d.screenshot(path=str(OUT / "desktop-insight-1280x800.png"))
+        d.screenshot(path=str(OUT / "v6-result-insight-1280x800.png"))
         d.evaluate("document.querySelector('#block-next').scrollIntoView({block:'start'})")
         d.wait_for_timeout(250)
         d.screenshot(path=str(OUT / "desktop-next-1280x800.png"))
@@ -200,7 +208,9 @@ def main() -> int:
         with d.expect_download(timeout=15000) as dl:
             d.click("#btn-png")
         dl.value.save_as(str(OUT / "result-card-1080x1350.png"))
+        dl.value.save_as(str(OUT / "v6-result-card-1080x1350.png"))
         dl.value.save_as(str(DOWNLOADS / "v5-result-card-1080x1350.png"))
+        dl.value.save_as(str(DOWNLOADS / "v6-result-card-1080x1350.png"))
 
         store_json = d.evaluate(f"() => localStorage.getItem('{STORE_KEY}')")
 
@@ -210,7 +220,9 @@ def main() -> int:
         d.mouse.move(640, 8)
         d.wait_for_timeout(150)
         d.screenshot(path=str(OUT / "desktop-1280x800.png"))
+        d.screenshot(path=str(OUT / "v6-home-desktop.png"))
         d.screenshot(path=str(DOWNLOADS / "v5-home-desktop.png"))
+        d.screenshot(path=str(DOWNLOADS / "v6-home-desktop.png"))
 
         d.click("#tab-tech")
         d.wait_for_timeout(200)
@@ -228,42 +240,59 @@ def main() -> int:
         d2.screenshot(path=str(OUT / "desktop-category-1280x800.png"))
         dctx.close()
 
-        # ---- mobile 390x844 (docs: DPR 2; downloads/v5-home-mobile.png: exact 390x844)
+        # ---- mobile 390x844
+        # dpr 2 -> docs legacy screenshots (mobile-390x844.png ...)
+        # dpr 1 -> exact 390x844 v6 gallery + downloads (v6-home-mobile.png, v6-result-mobile.png)
         seed_js = "try{localStorage.setItem(%s, %s)}catch(e){}" % (json.dumps(STORE_KEY), json.dumps(store_json))
-        for dpr, home_name, docs_name in ((2, None, "mobile-390x844.png"), (1, "v5-home-mobile.png", None)):
+        for dpr in (2, 1):
             mctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=dpr, is_mobile=True, has_touch=True)
             mctx.add_init_script(seed_js)
             m = mctx.new_page()
             m.goto(base + "/index.html", wait_until="networkidle")
             m.wait_for_timeout(400)
-            if home_name:
-                m.screenshot(path=str(DOWNLOADS / home_name))
-            if docs_name:
-                m.screenshot(path=str(OUT / docs_name))
-                m.click('button.pick[data-company-id="sk-hynix"]')
-                m.wait_for_selector("#quiz-question")
+            if dpr == 2:
+                m.screenshot(path=str(OUT / "mobile-390x844.png"))
+            else:
                 m.mouse.move(195, 6)
-                m.wait_for_timeout(250)
+                m.wait_for_timeout(150)
+                m.screenshot(path=str(OUT / "v6-home-mobile.png"))
+                m.screenshot(path=str(DOWNLOADS / "v6-home-mobile.png"))
+            m.click('button.pick[data-company-id="sk-hynix"]')
+            m.wait_for_selector("#quiz-question")
+            m.mouse.move(195, 6)
+            m.wait_for_timeout(250)
+            if dpr == 2:
                 m.screenshot(path=str(OUT / "mobile-quiz-390x844.png"))
-                click_choice(m, q1_correct)
-                m.wait_for_timeout(150)
-                m.click("#btn-next")
-                m.wait_for_timeout(150)
-                click_choice(m, rival)
-                m.wait_for_timeout(150)
-                m.click("#btn-next")
-                m.wait_for_timeout(150)
-                click_choice(m, trend_word)
-                m.wait_for_timeout(150)
-                m.click("#btn-next")
-                m.wait_for_timeout(150)
-                click_choice(m, profile["q4"]["choices"][profile["q4"]["answer"]])
-                m.wait_for_timeout(150)
-                m.click("#btn-next")
-                m.wait_for_selector("#result-view .scorebadge")
-                m.wait_for_timeout(500)
+            click_choice(m, q1_correct)
+            m.wait_for_timeout(150)
+            m.click("#btn-next")
+            m.wait_for_timeout(150)
+            click_choice(m, rival)
+            m.wait_for_timeout(150)
+            m.click("#btn-next")
+            m.wait_for_timeout(150)
+            click_choice(m, trend_word)
+            m.wait_for_timeout(150)
+            m.click("#btn-next")
+            m.wait_for_timeout(150)
+            click_choice(m, profile["q4"]["choices"][profile["q4"]["answer"]])
+            m.wait_for_timeout(150)
+            m.click("#btn-next")
+            m.wait_for_selector("#result-view .scorebadge")
+            m.wait_for_timeout(500)
+            if dpr == 2:
                 m.screenshot(path=str(OUT / "mobile-reveal-390x844.png"))
                 m.screenshot(path=str(OUT / "mobile-reveal-full.png"), full_page=True)
+            else:
+                m.evaluate("() => { const el = document.querySelector('#block-insight'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 8, behavior: 'instant' }); }")
+                m.wait_for_timeout(300)
+                m.mouse.move(195, 6)
+                m.wait_for_timeout(120)
+                m.screenshot(path=str(OUT / "v6-result-mobile.png"))
+                m.screenshot(path=str(DOWNLOADS / "v6-result-mobile.png"))
+                m.evaluate("() => { const el = document.querySelector('#result-view'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 12, behavior: 'instant' }); }")
+                m.wait_for_timeout(300)
+                m.screenshot(path=str(OUT / "v6-result-mobile-top.png"))
             m.close()
             mctx.close()
 
@@ -279,7 +308,8 @@ def main() -> int:
 
     for f in sorted(OUT.glob("*.png")):
         print(f"wrote docs/screenshots/{f.name} ({f.stat().st_size // 1024} KB)")
-    for name in ("v5-home-desktop.png", "v5-home-mobile.png", "v5-result-desktop.png", "v5-result-card-1080x1350.png"):
+    for name in ("v6-home-desktop.png", "v6-home-mobile.png", "v6-result-desktop.png", "v6-result-mobile.png",
+                 "v6-result-card-1080x1350.png"):
         f = DOWNLOADS / name
         print(f"wrote downloads/{name} ({f.stat().st_size // 1024} KB)" if f.exists() else f"MISSING downloads/{name}")
     return 0

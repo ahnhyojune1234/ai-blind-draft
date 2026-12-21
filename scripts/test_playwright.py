@@ -21,6 +21,9 @@ Covers:
     localStorage 내 면접 준비함 (save / D-day / checklist / memo / previous record),
     복습할 오답 queue + 틀린 문제 다시 풀기 + 경쟁사 바로 도전, home GenRank 원본 ↗ links,
     loading skeleton / error states / localStorage-disabled state, mobile overflow 0
+  * v6: first-visit revisit hint bar (and its swap to the saved prep card), cross-model
+    insight (AI 6곳 언급 편차 + 최근 4주 점수 추세 inline SVG sparkline) matched against
+    the snapshot, silent omission when data is missing, mobile 390×844 labels/touch targets
 """
 from __future__ import annotations
 
@@ -34,6 +37,7 @@ import tempfile
 import threading
 from pathlib import Path
 from struct import unpack
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
@@ -635,6 +639,8 @@ def main() -> int:
 
         # ================================================== v5 feature tests
         run_v5_tests(browser, base, snapshot, profiles, cats)
+        # ================================================== v6 feature tests
+        run_v6_tests(browser, base, snapshot, profiles, cats)
         browser.close()
 
     httpd_root.shutdown()
@@ -1209,6 +1215,255 @@ def run_v5_tests(browser, base: str, snapshot: dict, profiles: dict, cats: dict)
           mp.is_visible("#prep-hub") and "SK하이닉스" in mp.inner_text("#prep-hub") and "면접 D-5" in mp.inner_text("#prep-hub")
           and "체크 1/3" in mp.inner_text("#prep-hub") and mp.is_visible("#btn-prep-open-sk-hynix")
           and not me, me)
+    mp.close()
+    mctx.close()
+
+def expected_cross(snapshot: dict, cat_key: str, brand_name: str) -> dict:
+    """Recompute the v6 cross insights (AI 6곳 언급 편차 + 최근 4주 점수 추세) from the snapshot."""
+    cats = {c["key"]: c for c in snapshot["categories"]}
+    brand = next(b for b in cats[cat_key]["pool"] if b["name"] == brand_name)
+    out: dict = {}
+    surfs = [s for s in brand.get("surfaces", []) if s.get("label") and isinstance(s.get("mentions"), (int, float))]
+    if len(surfs) >= 2:
+        total = sum(s["mentions"] for s in surfs)
+        avg = total / len(surfs)
+        mx, mn = surfs[0], surfs[0]
+        for s in surfs:
+            if s["mentions"] > mx["mentions"]:
+                mx = s
+            if s["mentions"] < mn["mentions"]:
+                mn = s
+        active = sum(1 for s in surfs if s["mentions"] >= avg)
+        spread = mx["mentions"] - mn["mentions"]
+        out["ai"] = {
+            "total": len(surfs), "active": active, "low": len(surfs) - active, "spread": spread, "max": mx, "min": mn,
+            "line": (f"AI {len(surfs)}곳 중 {active}곳은 적극 언급, {len(surfs) - active}곳은 상대적으로 낮음 (편차 {spread}건)"
+                     if spread else f"AI {len(surfs)}곳 모두 {mx['mentions']}회 언급 (편차 0건)"),
+            "detail": (f"가장 많이 {mx['label']} {mx['mentions']}회 · 가장 적게 {mn['label']} {mn['mentions']}회"
+                       if spread else "AI별 언급 횟수가 같아 편차가 없어요."),
+        }
+    hist = [p for p in brand.get("history", []) if p.get("week_start") and isinstance(p.get("score"), (int, float))]
+    if len(hist) >= 2:
+        pts = hist[-4:]
+        first, last = pts[0], pts[-1]
+        delta = last["score"] - first["score"]
+        delta_txt = f"+{delta:.1f}점" if delta > 0.05 else (f"-{abs(delta):.1f}점" if delta < -0.05 else "0.0점")
+
+        def mmdd(ws: str) -> str:
+            parts = ws.split("-")
+            d = int(parts[2])
+            return f"{int(parts[1])}.{d:02d}"
+
+        scores = [p["score"] for p in pts]
+        lo, hi = min(scores), max(scores)
+        span = hi - lo
+        coords = []
+        for i, s in enumerate(scores):
+            x = 10 + (240 * i) / (len(pts) - 1)
+            y = 12 + 32 * (1 - (s - lo) / span) if span > 0.0001 else 12 + 16
+            coords.append((round(x * 10) / 10, round(y * 10) / 10))
+        weeks = [mmdd(p["week_start"]) for p in pts]
+        out["trend4"] = {
+            "points": pts, "first": first, "last": last, "delta": delta, "delta_text": delta_txt,
+            "range": f"{first['score']:.1f} → {last['score']:.1f}", "weeks": weeks, "coords": coords,
+            "aria": "최근 4주 점수 추세: " + " → ".join(f"{w} {p['score']:.1f}점" for w, p in zip(weeks, pts)) + f" ({delta_txt})",
+        }
+    return out
+
+
+def run_v6_tests(browser, base: str, snapshot: dict, profiles: dict, cats: dict) -> None:
+    """v6: first-visit revisit bar, AI 6곳 언급 편차, 4-week sparkline SVG, silent omission, mobile polish."""
+    STORE_KEY = "ai-interview-quiz:v5:store"
+    sk = brand_of(snapshot, "orgs-companies", "SK하이닉스")
+    sam = brand_of(snapshot, "orgs-companies", "Samsung Electronics")
+    cross = expected_cross(snapshot, "orgs-companies", "SK하이닉스")
+    ai, t4 = cross["ai"], cross["trend4"]
+
+    # ---------------------------------------------- A. fresh home: revisit hint bar -> saved prep card
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = ctx.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(base + "/index.html", wait_until="networkidle")
+    page.wait_for_timeout(250)
+    rev = page.evaluate("""() => { const e = document.querySelector('#prephub-revisit'); if (!e) return null;
+        const b = e.getBoundingClientRect(); const hub = document.querySelector('#prep-hub').getBoundingClientRect();
+        const tabs = document.querySelector('.tabs').getBoundingClientRect();
+        const cards = Array.from(document.querySelectorAll('#panel-company .pick')).map(c => c.getBoundingClientRect().bottom);
+        return { text: e.innerText.trim(), visible: !!(e.offsetWidth || e.offsetHeight),
+                 insideHub: b.top >= hub.top && b.bottom <= hub.bottom, aboveTabs: b.bottom <= tabs.top + 1,
+                 maxCardBottom: Math.round(Math.max(...cards)) }; }""")
+    check("v6 home fresh visit: slim 1-line revisit hint bar (틀린 문제 자동 복습 · 면접 D-day · 주간 순위 변동 비교) above the cards",
+          rev is not None and rev["visible"] and rev["text"] == "틀린 문제 자동 복습 · 면접 D-day · 주간 순위 변동 비교"
+          and rev["insideHub"] and rev["aboveTabs"] and rev["maxCardBottom"] <= 800 and not errors, (rev, errors))
+    check("v6 home fresh visit: prep hub visible with the revisit line while no prep is saved",
+          page.is_visible("#prep-hub") and page.locator("#btn-review-home").count() == 0 and page.locator(".prepitem").count() == 0)
+
+    page.click('button.pick[data-company-id="sk-hynix"]')
+    page.wait_for_selector("#quiz-question")
+    play_profile(page, profiles["sk-hynix"], sam["name"], trend_option(sk))
+    page.click("#btn-next")
+    page.wait_for_selector("#result-view .scorebadge")
+    page.wait_for_timeout(350)
+
+    # ---------------------------------------------- B. cross-model insight
+    ai_txt = norm(page.inner_text("#insight-ai-spread"))
+    check("v6 result: AI 6곳 언급 편차 card matches snapshot (active/low/spread + max/min AI) and adds the interview tip",
+          page.inner_text("#ai-spread-line").strip() == ai["line"] and page.inner_text("#ai-spread-detail").strip() == ai["detail"]
+          and "면접 전 공식 보도·기술 블로그 요약으로 낮은 AI 언급을 보완해 두세요." in ai_txt,
+          (page.inner_text("#ai-spread-line"), page.inner_text("#ai-spread-detail")))
+    tr_txt = norm(page.inner_text("#insight-trend4"))
+    check("v6 result: 최근 4주 점수 추세 card shows exact range + delta from brand.history[] (last 4 weeks)",
+          "최근 4주 점수 추세" in tr_txt and t4["range"] in tr_txt and t4["delta_text"] in tr_txt, tr_txt)
+    spark = page.evaluate("""() => { const wrap = document.querySelector('#insight-spark'); if (!wrap) return null;
+        const svg = wrap.querySelector('svg'); if (!svg) return null;
+        const line = svg.querySelector('polyline.spark__line');
+        const dots = Array.from(svg.querySelectorAll('circle.spark__dot'));
+        const cs = line ? getComputedStyle(line) : null;
+        return { vb: svg.getAttribute('viewBox'), role: svg.getAttribute('role'), aria: svg.getAttribute('aria-label'),
+                 pts: line ? line.getAttribute('points') : '', stroke: cs ? cs.stroke : '', fill: cs ? cs.fill : '',
+                 dots: dots.length, lastDot: dots.length ? dots[dots.length - 1].classList.contains('is-last') : false,
+                 weeks: Array.from(document.querySelectorAll('#spark-weeks span')).map(s => s.innerText.trim()) }; }""")
+    got_pts = [tuple(float(v) for v in pair.split(",")) for pair in spark["pts"].split()]
+    pts_ok = len(got_pts) == len(t4["coords"]) and all(
+        abs(g[0] - e[0]) <= 0.15 and abs(g[1] - e[1]) <= 0.15 for g, e in zip(got_pts, t4["coords"]))
+    check("v6 result: inline SVG sparkline is 1-color coral, 4 plotted history points at the exact scaled positions, last dot filled",
+          spark is not None and spark["vb"] == "0 0 260 54" and spark["role"] == "img" and pts_ok
+          and spark["stroke"] == "rgb(224, 90, 43)" and spark["fill"] == "none" and spark["dots"] == len(t4["points"])
+          and spark["lastDot"] and spark["weeks"] == t4["weeks"], (spark, t4["coords"]))
+    check("v6 result: sparkline has an accessible aria-label with all 4 weeks + scores + delta",
+          spark is not None and spark["aria"] == t4["aria"], spark["aria"] if spark else None)
+    order = page.evaluate("""() => { const ins = document.querySelector('#block-insight');
+        const cross = document.querySelector('#insight-cross'); const ev = document.querySelector('#insight-evidence');
+        return { crossInInsight: !!cross && ins.contains(cross), beforeEv: !!(cross && ev && (cross.compareDocumentPosition(ev) & Node.DOCUMENT_POSITION_FOLLOWING)),
+                 inCards: Array.from(document.querySelectorAll('#insight-cross .crosscard')).map(c => c.id) }; }""")
+    check("v6 result: both cross cards sit inside 「데이터로 찾은 면접 포인트」 between the bars and the evidence chips",
+          order["crossInInsight"] and order["beforeEv"] and order["inCards"] == ["insight-ai-spread", "insight-trend4"], order)
+
+    # saving swaps the revisit bar for the prep card
+    page.click("#btn-save-prep")
+    page.wait_for_timeout(200)
+    page.click("#btn-other")
+    page.wait_for_timeout(250)
+    check("v6 home after save: revisit hint bar gives way to the saved 내 면접 준비함 card",
+          page.locator("#prephub-revisit").count() == 0 and page.locator("#prephub-empty").count() == 0
+          and "SK하이닉스" in page.inner_text("#prep-hub") and page.is_visible("#btn-prep-open-sk-hynix"), page.inner_text("#prep-hub")[:120])
+    check("v6 desktop flow: no JS errors", not errors, errors)
+    page.close()
+    ctx.close()
+
+    # ---------------------------------------------- C. different brand (no hardcoding) + silent omission
+    ctx2 = browser.new_context(viewport={"width": 1280, "height": 800})
+    p2 = ctx2.new_page()
+    e2: list[str] = []
+    p2.on("pageerror", lambda e: e2.append(str(e)))
+    salad = brand_of(snapshot, "services-restaurant-brands", "샐러디")
+    s_cross = expected_cross(snapshot, "services-restaurant-brands", "샐러디")
+    p2.goto(base + "/c/services-restaurant-brands/?company=" + salad["id"], wait_until="networkidle")
+    p2.wait_for_selector("#quiz-question")
+    for _ in range(4):
+        p2.locator("#quiz-choices .choice").first.click()
+        p2.wait_for_timeout(70)
+        p2.click("#btn-next")
+        p2.wait_for_timeout(100)
+    p2.wait_for_selector("#result-view .scorebadge")
+    p2.wait_for_timeout(250)
+    s_ai, s_t4 = s_cross.get("ai"), s_cross.get("trend4")
+    check("v6 generic brand (샐러디): cross insights recompute from its own snapshot row (not hardcoded SK하이닉스 numbers)",
+          (s_ai is None or p2.inner_text("#ai-spread-line").strip() == s_ai["line"])
+          and (s_t4 is None or (s_t4["range"] in p2.inner_text("#insight-trend4") and s_t4["delta_text"] in p2.inner_text("#insight-trend4")))
+          and p2.locator("#insight-ai-spread").count() == (1 if s_ai else 0)
+          and p2.locator("#insight-trend4").count() == (1 if s_t4 else 0) and not e2,
+          (p2.inner_text("#block-insight")[:200], s_cross))
+    p2.close()
+    ctx2.close()
+
+    ctx3 = browser.new_context(viewport={"width": 1280, "height": 800})
+    p3 = ctx3.new_page()
+    e3: list[str] = []
+    p3.on("pageerror", lambda e: e3.append(str(e)))
+    routed = json.loads(json.dumps(snapshot))
+    for c in routed["categories"]:
+        for b in c["pool"]:
+            if b["name"] == "버거킹":
+                b["surfaces"] = []
+                b["history"] = []
+    p3.route("**/data/snapshot.json", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(routed, ensure_ascii=False)))
+    p3.goto(base + "/index.html?company=" + quote("버거킹"), wait_until="domcontentloaded")
+    p3.wait_for_selector("#quiz-question", timeout=6000)
+    for _ in range(4):
+        p3.locator("#quiz-choices .choice").first.click()
+        p3.wait_for_timeout(70)
+        p3.click("#btn-next")
+        p3.wait_for_timeout(100)
+    p3.wait_for_selector("#result-view .scorebadge", timeout=6000)
+    p3.wait_for_timeout(250)
+    check("v6 missing data: brand without surfaces/history quietly omits both cross cards (insight line still renders, no errors)",
+          p3.locator("#insight-cross").count() == 0 and p3.locator("#insight-ai-spread").count() == 0
+          and p3.locator("#insight-trend4").count() == 0 and p3.is_visible("#insight-line") and not e3,
+          (p3.locator("#insight-cross").count(), e3))
+    p3.close()
+    ctx3.close()
+
+    # ---------------------------------------------- D. mobile 390x844 polish
+    mctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+    mp = mctx.new_page()
+    me: list[str] = []
+    mp.on("pageerror", lambda e: me.append(str(e)))
+    mp.goto(base + "/index.html", wait_until="networkidle")
+    mp.wait_for_timeout(300)
+    assert_no_overflow(mp, "v6 mobile home (fresh)")
+    mm = mp.evaluate("""() => {
+        const box = s => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return {t: Math.round(b.top), b: Math.round(b.bottom), l: Math.round(b.left), r: Math.round(b.right), w: Math.round(b.width), h: Math.round(b.height)}; };
+        const cards = Array.from(document.querySelectorAll('#panel-company .pick'));
+        const ext = document.querySelector('#panel-company .pick__ext').getBoundingClientRect();
+        const card = document.querySelector('#panel-company .pickcard').getBoundingClientRect();
+        const go = document.querySelector('#panel-company .pick__go').getBoundingClientRect();
+        const overlap = !(ext.right <= go.left || ext.left >= go.right || ext.bottom <= go.top || ext.top >= go.bottom);
+        return { cards: cards.map(c => { const b = c.getBoundingClientRect(); return {t: Math.round(b.top), l: Math.round(b.left), w: Math.round(b.width)}; }),
+                 tab: box('.tab'), revisit: box('#prephub-revisit'), extH: Math.round(ext.height), extInCard: ext.left >= card.left && ext.right <= card.right + 1 && ext.bottom <= card.bottom + 1 && ext.top >= card.top,
+                 extGoOverlap: overlap, revisitTxt: document.querySelector('#prephub-revisit').innerText.trim() }; }""")
+    cols_ok = len(mm["cards"]) == 6 and mm["cards"][0]["t"] == mm["cards"][1]["t"] and mm["cards"][0]["l"] != mm["cards"][1]["l"] \
+        and mm["cards"][2]["t"] > mm["cards"][0]["t"]
+    check("v6 mobile home: 2-column company card grid, tabs ≥44px tall, revisit bar visible in 1 line",
+          cols_ok and mm["tab"]["h"] >= 44 and mm["revisit"] is not None and mm["revisit"]["h"] <= 24
+          and mm["revisitTxt"] == "틀린 문제 자동 복습 · 면접 D-day · 주간 순위 변동 비교", mm)
+    check("v6 mobile home: 'GenRank 원본 ↗' link has a comfortable hit area (≥28px) and never overlaps '시작하기 →'",
+          mm["extH"] >= 28 and mm["extInCard"] and not mm["extGoOverlap"], mm)
+
+    mp.click('button.pick[data-company-id="sk-hynix"]')
+    mp.wait_for_selector("#quiz-question")
+    mp.wait_for_timeout(150)
+    quiz_m = mp.evaluate("""() => ({ choice: Math.min(...Array.from(document.querySelectorAll('#quiz-choices .choice')).map(e => e.getBoundingClientRect().height)),
+        cta: document.querySelector('#btn-next').getBoundingClientRect().height,
+        quit: document.querySelector('#btn-quit').getBoundingClientRect().height }) """)
+    check("v6 mobile quiz: every choice button is a ≥44px tall touch target (plus CTA and quit links)",
+          quiz_m["choice"] >= 44 and quiz_m["cta"] >= 44 and quiz_m["quit"] >= 44, quiz_m)
+    play_profile(mp, profiles["sk-hynix"], sam["name"], trend_option(sk))
+    mp.click("#btn-next")
+    mp.wait_for_selector("#result-view .scorebadge")
+    mp.wait_for_timeout(400)
+    assert_no_overflow(mp, "v6 mobile result (cross insight + sparkline)")
+    mp.evaluate("document.querySelector('#block-insight').scrollIntoView({block:'start'})")
+    mp.wait_for_timeout(250)
+    mob = mp.evaluate("""() => {
+        const names = Array.from(document.querySelectorAll('#insight-bars .cmpbar__name')).map(e => ({ t: e.innerText.trim(), clipped: e.scrollWidth > e.clientWidth + 1, wrap: getComputedStyle(e).whiteSpace }));
+        const svg = document.querySelector('#insight-spark svg'); const sb = svg ? svg.getBoundingClientRect() : null;
+        const cards = Array.from(document.querySelectorAll('#insight-cross .crosscard')).map(c => { const b = c.getBoundingClientRect(); return { id: c.id, l: Math.round(b.left), r: Math.round(b.right), t: Math.round(b.top), b: Math.round(b.bottom) }; });
+        const res = document.querySelector('#result-view').getBoundingClientRect();
+        return { names, svg: sb ? { l: Math.round(sb.left), r: Math.round(sb.right), w: Math.round(sb.width), h: Math.round(sb.height) } : null,
+                 cards, res: { l: Math.round(res.left), r: Math.round(res.right) },
+                 weeks: Array.from(document.querySelectorAll('#spark-weeks span')).map(e => ({ t: e.innerText.trim(), r: Math.round(e.getBoundingClientRect().right) })) }; }""")
+    check("v6 mobile result: comparison bar labels are fully shown (no ellipsis clipping) with value on the right",
+          [n["t"] for n in mob["names"]] == ["SK하이닉스 (내 지원)", "애플", "Samsung Electronics"]
+          and not any(n["clipped"] for n in mob["names"]) and all(n["wrap"] == "normal" for n in mob["names"]), mob["names"])
+    check("v6 mobile result: sparkline SVG + both cross cards stay inside the result card and viewport",
+          mob["svg"] is not None and mob["svg"]["l"] >= mob["res"]["l"] and mob["svg"]["r"] <= mob["res"]["r"] and mob["svg"]["w"] > 240
+          and len(mob["cards"]) == 2 and all(c["l"] >= mob["res"]["l"] and c["r"] <= mob["res"]["r"] for c in mob["cards"])
+          and mob["cards"][1]["t"] > mob["cards"][0]["b"]
+          and [w["t"] for w in mob["weeks"]] == t4["weeks"] and all(w["r"] <= mob["res"]["r"] for w in mob["weeks"]),
+          (mob["svg"], mob["cards"], mob["weeks"]))
+    check("v6 mobile flow: no JS errors", not me, me)
     mp.close()
     mctx.close()
 

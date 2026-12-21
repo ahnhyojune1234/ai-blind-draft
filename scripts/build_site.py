@@ -272,6 +272,7 @@ def head_html(*, title: str, desc: str, canonical: str, og_image: str, og_title:
 <meta name="twitter:description" content="{esc(og_desc)}">
 <meta name="twitter:image" content="{esc(og_image)}">
 <meta name="theme-color" content="#fafafa">
+<meta name="color-scheme" content="light">
 <link rel="icon" href="{root}favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="{root}assets/styles.css">
 <script type="application/ld+json">{ld}</script>
@@ -279,7 +280,7 @@ def head_html(*, title: str, desc: str, canonical: str, og_image: str, og_title:
 
 
 def topbar_html(root: str, snapshot: dict) -> str:
-    """One tiny clean line: wordmark left, 출처 GenRank · 12.20 right."""
+    """One tiny clean line: wordmark left, 출처 GenRank · 12.20 right (v6)."""
     return f'''<header class="topbar">
   <div class="wrap topbar__inner">
     <a class="wordmark" href="{root}index.html">AI 면접 퀴즈</a>
@@ -421,8 +422,8 @@ def howto_section() -> str:
       <li><span><b>회사 고르기.</b> 지원할 회사를 고르면 바로 첫 문제가 열려요. 홈에서는 기업 6곳·AI·테크 12곳, 주제 페이지에서는 그 카테고리의 실제 GenRank 순위 8곳 중 아무 곳이나 고를 수 있어요.</span></li>
       <li><span><b>4문제 풀기.</b> ① 핵심 사업·특징 ② 함께 언급되는 경쟁사 ③ 최근 AI 언급 추세 ④ 면접 실전 포인트. 보기를 누르면 바로 정답과 한 줄 해설이 뜨고, 「다음 문제」로 넘어가요.</span></li>
       <li><span><b>면접 전날 요약 카드.</b> 4문제를 마치면 점수와 함께 핵심 사업·키워드, 함께 언급되는 경쟁사, 이번 주 AI 언급 현황, 모의 면접 연습 질문 1개가 카드 한 장으로 정리돼요.</span></li>
-      <li><span><b>저장·이어하기.</b> 「면접 카드 이미지 저장」으로 1080×1350 PNG를 받거나 「공유」로 링크를 복사할 수 있어요. 결과 화면의 「내 면접 준비함에 저장」을 누르면 면접 날짜(D-day)·체크리스트·1줄 메모·틀린 문제가 이 브라우저에만 저장되어, 첫 화면 상단 「내 면접 준비함」에서 바로 이어서 볼 수 있어요.</span></li>
-      <li><span><b>데이터로 찾은 면접 포인트.</b> 결과 화면에서 경쟁사와의 점수 격차(점·%), 함께 언급된 답변 수, AI 6곳 중 두 회사가 모두 언급된 곳 수, 지난주 대비 변동을 비교 막대와 한 줄 면접 포인트로 보여 줘요. 모두 이미 받아 둔 스냅샷에서 계산하며 새 API 호출은 0회예요.</span></li>
+      <li><span><b>저장·이어하기.</b> 「면접 카드 이미지 저장」으로 1080×1350 PNG를 받거나 「공유」로 링크를 복사할 수 있어요. 결과 화면의 「내 면접 준비함에 저장」을 누르면 면접 날짜(D-day)·체크리스트·1줄 메모·틀린 문제가 이 브라우저에만 저장되어, 첫 화면 상단 「내 면접 준비함」에서 바로 이어서 볼 수 있어요. 첫 방문에는 그 자리에 「틀린 문제 자동 복습 · 면접 D-day · 주간 순위 변동 비교」 한 줄 안내가 작게 보여요.</span></li>
+      <li><span><b>데이터로 찾은 면접 포인트.</b> 결과 화면에서 경쟁사와의 점수 격차(점·%), 함께 언급된 답변 수, AI 6곳 중 두 회사가 모두 언급된 곳 수, 지난주 대비 변동을 비교 막대와 한 줄 면접 포인트로 보여 줘요. 이어서 <b>AI 6곳 언급 편차</b>(가장 많이·가장 적게 언급한 AI와 편차)와 <b>최근 4주 점수 추세</b> 1색 코랄 스파크라인을 함께 보여 줘요. 모두 이미 받아 둔 스냅샷에서 계산하며 새 API 호출은 0회예요.</span></li>
     </ol>
     <div>
       <h3 class="directory__sub" style="margin-top:0">무엇이 실측이고 무엇이 참고용인가요?</h3>

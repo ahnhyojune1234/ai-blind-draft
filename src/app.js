@@ -1,4 +1,4 @@
-/* AI 면접 퀴즈 · 면접 전날, 우리 회사 30초 퀴즈 (v5) — client quiz logic (vanilla JS, no dependencies)
+/* AI 면접 퀴즈 · 면접 전날, 우리 회사 30초 퀴즈 (v6) — client quiz logic (vanilla JS, no dependencies)
  *
  * Flow: pick a company -> 4 questions (1 핵심 사업·특징 / 2 함께 언급되는 경쟁사 /
  * 3 최근 AI 언급 추세 / 4 면접 실전 포인트) -> 면접 전날 요약 카드 + 1080x1350 PNG
@@ -20,6 +20,14 @@
  *     interview D-day + 3-item checklist, previous-attempt comparison, 1-line memo.
  *   - Result next steps: retry wrong answers / challenge co-mentioned rival / memo.
  *   - Friendly loading, error and localStorage-disabled states.
+ *
+ * v6 adds:
+ *   - Cross-model insight inside 「데이터로 찾은 면접 포인트」: AI 6곳 언급 편차
+ *     (brand.surfaces[] max/min + how many AIs are above/below the brand's own average)
+ *     and a 4-week score trend inline SVG sparkline from brand.history[] (last 4 weeks).
+ *     Both are omitted silently when the snapshot lacks the needed values.
+ *   - First-visit revisit hint bar (틀린 문제 자동 복습 · 면접 D-day · 주간 순위 변동 비교)
+ *     in the empty prep hub; it gives way to the saved prep card after saving.
  *
  * Never renders cited source domains on the result cards, and never uses
  * misleading recommendation-frequency copy.
@@ -52,7 +60,9 @@
   function fmt1(x) { return (Math.round((Number(x) + Number.EPSILON) * 10) / 10).toFixed(1); }
   function mmdd(ws) {
     var p = String(ws || '').split('-');
-    return p.length === 3 ? parseInt(p[1], 10) + '.' + parseInt(p[2], 10) : String(ws || '');
+    if (p.length !== 3) return String(ws || '');
+    var d = parseInt(p[2], 10);
+    return parseInt(p[1], 10) + '.' + (d < 10 ? '0' + d : String(d));
   }
   function hhmm() {
     var d = new Date(Date.now() + 9 * 3600 * 1000);
@@ -185,6 +195,48 @@
     if (sd.delta < -0.05) return '▼ ' + fmt1(Math.abs(sd.delta)) + '점';
     return '유지 0.0점';
   }
+  // v6: AI 6곳 언급 편차 — how the brand's mentions spread across the 6 AI surfaces
+  // (brand.surfaces[] is the cached matrix row for this brand). Returns null when <2 rows.
+  function aiSpreadOf(brand) {
+    var list = (brand.surfaces || []).filter(function (s) {
+      return s && typeof s.mentions === 'number' && isFinite(s.mentions) && s.label;
+    });
+    if (list.length < 2) return null;
+    var total = 0;
+    list.forEach(function (s) { total += s.mentions; });
+    var avg = total / list.length;
+    var maxS = list[0], minS = list[0];
+    list.forEach(function (s) {
+      if (s.mentions > maxS.mentions) maxS = s;
+      if (s.mentions < minS.mentions) minS = s;
+    });
+    var active = list.filter(function (s) { return s.mentions >= avg; }).length;
+    return {
+      total: list.length,
+      active: active,
+      low: list.length - active,
+      spread: maxS.mentions - minS.mentions,
+      max: maxS,
+      min: minS,
+      avg: avg,
+      list: list
+    };
+  }
+  // v6: last 4 measured weeks of brand.history[] with valid scores -> sparkline points.
+  function trend4Of(brand) {
+    var h = (brand.history || []).filter(function (p) {
+      return p && typeof p.score === 'number' && isFinite(p.score) && p.week_start;
+    });
+    if (h.length < 2) return null;
+    var pts = h.slice(-4);
+    var first = pts[0], last = pts[pts.length - 1];
+    return { points: pts, first: first, last: last, delta: last.score - first.score };
+  }
+  function delta4Text(d) {
+    if (d > 0.05) return '+' + fmt1(d) + '점';
+    if (d < -0.05) return '-' + fmt1(Math.abs(d)) + '점';
+    return '0.0점';
+  }
   // How many of the AI surfaces (6) mention BOTH brands (from the cached matrix cells).
   function bothSurfaces(a, b) {
     var total = 0, both = 0;
@@ -251,8 +303,54 @@
     }
     return {
       peer: peer, relation: relation, answers: answers, gap: gap, pct: pct, gapAbs: gapAbs, pctAbs: pctAbs,
-      both: both, sd: sd, tr: tr, rows: rows, line: line, maxScore: maxScore, extra: extra
+      both: both, sd: sd, tr: tr, rows: rows, line: line, maxScore: maxScore, extra: extra,
+      aiSpread: aiSpreadOf(brand), trend4: trend4Of(brand)
     };
+  }
+  // v6: inline 4-week sparkline (1-color coral SVG path, values straight from trend4Of).
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+  function svgNode(tag, attrs) {
+    var n = document.createElementNS(SVG_NS, tag);
+    Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, String(attrs[k])); });
+    return n;
+  }
+  function sparkGeometry(pts) {
+    var W = 260, H = 54, padX = 10, padTop = 12, padBottom = 10;
+    var scores = pts.map(function (p) { return p.score; });
+    var min = Math.min.apply(null, scores), max = Math.max.apply(null, scores);
+    var span = max - min;
+    var innerW = W - padX * 2, innerH = H - padTop - padBottom;
+    var coords = pts.map(function (p, i) {
+      var x = pts.length <= 1 ? padX + innerW / 2 : padX + (innerW * i) / (pts.length - 1);
+      var y = span > 0.0001 ? padTop + innerH * (1 - (p.score - min) / span) : padTop + innerH / 2;
+      return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, score: p.score, week: p.week_start };
+    });
+    return { W: W, H: H, padX: padX, coords: coords, min: min, max: max };
+  }
+  function sparkSvg(pts) {
+    var g = sparkGeometry(pts);
+    var svg = svgNode('svg', {
+      viewBox: '0 0 ' + g.W + ' ' + g.H,
+      role: 'img',
+      focusable: 'false',
+      'aria-label': '최근 4주 점수 추세: ' + pts.map(function (p) {
+        return mmdd(p.week_start) + ' ' + fmt1(p.score) + '점';
+      }).join(' → ') + ' (' + delta4Text(pts[pts.length - 1].score - pts[0].score) + ')'
+    });
+    svg.appendChild(svgNode('line', {
+      class: 'spark__base', x1: g.padX, x2: g.W - g.padX, y1: g.H - 6, y2: g.H - 6, 'stroke-width': 1
+    }));
+    svg.appendChild(svgNode('polyline', {
+      class: 'spark__line', fill: 'none', 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+      points: g.coords.map(function (c) { return c.x + ',' + c.y; }).join(' ')
+    }));
+    g.coords.forEach(function (c, i) {
+      svg.appendChild(svgNode('circle', {
+        class: 'spark__dot' + (i === g.coords.length - 1 ? ' is-last' : ''),
+        cx: c.x, cy: c.y, r: i === g.coords.length - 1 ? 3.8 : 3, 'stroke-width': 2
+      }));
+    });
+    return svg;
   }
   function rivalChallengeList(cat, brand, rivals) {
     var out = [], seen = {};
@@ -1283,9 +1381,55 @@
       var exGap = Math.abs(brand.score - ins.extra.score).toFixed(1);
       ev.appendChild(ce('span', 'evchip', ins.extra.rank + '위 ‘' + ins.extra.name + '’와 ' + exGap + '점 차'));
     }
+    // ---- v6 cross-model insight: AI 6곳 언급 편차 + 최근 4주 점수 추세 (inline SVG)
+    var sp = ins.aiSpread, t4 = ins.trend4;
+    if (sp || t4) {
+      var cross = ce('div', 'crossgrid');
+      cross.id = 'insight-cross';
+      if (sp) {
+        var cAi = ce('div', 'crosscard');
+        cAi.id = 'insight-ai-spread';
+        cAi.appendChild(ce('p', 'crosscard__label', 'AI ' + sp.total + '곳 언급 편차'));
+        var aiMain = sp.spread === 0
+          ? 'AI ' + sp.total + '곳 모두 ' + sp.max.mentions + '회 언급 (편차 0건)'
+          : 'AI ' + sp.total + '곳 중 ' + sp.active + '곳은 적극 언급, ' + sp.low + '곳은 상대적으로 낮음 (편차 ' + sp.spread + '건)';
+        var aiLine = ce('p', 'crosscard__main', aiMain);
+        aiLine.id = 'ai-spread-line';
+        cAi.appendChild(aiLine);
+        var aiDetail = sp.spread === 0
+          ? 'AI별 언급 횟수가 같아 편차가 없어요.'
+          : '가장 많이 ' + sp.max.label + ' ' + sp.max.mentions + '회 · 가장 적게 ' + sp.min.label + ' ' + sp.min.mentions + '회';
+        var aiSub = ce('p', 'crosscard__sub', aiDetail);
+        aiSub.id = 'ai-spread-detail';
+        cAi.appendChild(aiSub);
+        if (sp.spread > 0) {
+          cAi.appendChild(ce('p', 'crosscard__tip', '면접 전 공식 보도·기술 블로그 요약으로 낮은 AI 언급을 보완해 두세요.'));
+        }
+        cross.appendChild(cAi);
+      }
+      if (t4) {
+        var cTr = ce('div', 'crosscard');
+        cTr.id = 'insight-trend4';
+        cTr.appendChild(ce('p', 'crosscard__label', '최근 4주 점수 추세'));
+        var trMain = ce('p', 'crosscard__main');
+        trMain.appendChild(ce('span', null, fmt1(t4.first.score) + ' → ' + fmt1(t4.last.score)));
+        trMain.appendChild(ce('span', 'spark__delta' + (t4.delta > 0.05 ? ' is-up' : t4.delta < -0.05 ? ' is-down' : ''), ' · ' + delta4Text(t4.delta)));
+        cTr.appendChild(trMain);
+        var sparkWrap = ce('div', 'spark');
+        sparkWrap.id = 'insight-spark';
+        sparkWrap.appendChild(sparkSvg(t4.points));
+        cTr.appendChild(sparkWrap);
+        var weeks = ce('div', 'spark__weeks');
+        weeks.id = 'spark-weeks';
+        t4.points.forEach(function (p) { weeks.appendChild(ce('span', null, mmdd(p.week_start))); });
+        cTr.appendChild(weeks);
+        cross.appendChild(cTr);
+      }
+      bIns.appendChild(cross);
+    }
     bIns.appendChild(ev);
     bIns.appendChild(ce('p', 'insight__sub',
-      'GenRank.com API v2 실측(측정 주 ' + cat.week_start + ')에서 자동 계산 · 기준: 점수(score), 동반 언급 답변 수, 최근 4주 AI별 언급 횟수 · 새 API 호출 없음'));
+      'GenRank.com API v2 실측(측정 주 ' + cat.week_start + ')에서 자동 계산 · 기준: 점수(score), 동반 언급 답변 수, 최근 4주 AI별 언급 횟수 · 최근 4주 점수 추세 · 새 API 호출 없음'));
     resultEl.appendChild(bIns);
 
     // ---- 5. v5 바로 이어서 할 일 (3가지)
@@ -1637,6 +1781,10 @@
       e.id = 'prephub-empty';
       e.appendChild(ce('span', 'prephub__label', '내 면접 준비함'));
       e.appendChild(ce('span', 'prephub__hint', '결과 화면에서 [내 준비함에 저장]을 누르면 면접 D-day·체크리스트·오답이 여기에 모여요.'));
+      // v6: slim first-visit hint bar — what comes back on the next visit.
+      var revisit = ce('p', 'prephub__revisit', '틀린 문제 자동 복습 · 면접 D-day · 주간 순위 변동 비교');
+      revisit.id = 'prephub-revisit';
+      e.appendChild(revisit);
       hub.appendChild(e);
       return;
     }

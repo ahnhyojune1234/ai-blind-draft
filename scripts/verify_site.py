@@ -174,6 +174,22 @@ def png_size(path: Path) -> tuple[int, int] | None:
         return None
 
 
+def _rel_lum(hex_color: str) -> float:
+    h = hex_color.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+    def lin(c: float) -> float:
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+
+
+def contrast_ratio(a: str, b: str) -> float:
+    la, lb = _rel_lum(a), _rel_lum(b)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
 def is_external(href: str) -> bool:
     h = href.strip()
     return (h.startswith(("http://", "https://", "//", "mailto:", "tel:", "prompt:", "data:", "javascript:"))
@@ -793,6 +809,90 @@ def main() -> int:
     for shot in ("desktop-insight-1280x800.png", "desktop-next-1280x800.png", "desktop-prep-1280x800.png",
                  "desktop-quiz-q4-feedback-1280x800.png"):
         check(f"docs/screenshots/{shot} exists", (ROOT / "docs" / "screenshots" / shot).exists())
+
+    # ------------------------------------------------------------------ v6 checks
+    v6_js_needs = [
+        "aiSpreadOf", "trend4Of", "delta4Text", "sparkSvg", "sparkGeometry", "insight-cross",
+        "insight-ai-spread", "insight-trend4", "insight-spark", "ai-spread-line", "ai-spread-detail",
+        "spark-weeks", "spark__line", "spark__dot", "spark__weeks", "spark__delta",
+        "적극 언급", "상대적으로 낮음", "편차 ", "최근 4주 점수 추세",
+        "면접 전 공식 보도·기술 블로그 요약으로 낮은 AI 언급을 보완해 두세요.",
+        "prephub-revisit", "틀린 문제 자동 복습 · 면접 D-day · 주간 순위 변동 비교",
+    ]
+    missing_v6_js = [n for n in v6_js_needs if n not in js]
+    check("v6 app.js adds cross-model insight (AI 6곳 언급 편차 + 4-week sparkline SVG) and the first-visit revisit bar",
+          not missing_v6_js, missing_v6_js)
+    check("v6 app.js cross-insight values are derived from the snapshot only (no hardcoded numbers/brands, zero new API calls)",
+          not any(x in js for x in ("152.4", "160.1", "+7.7", "구글 AI 개요 11회", "네이버 AI 브리핑 5회",
+                                    "SK하이닉스", "Samsung Electronics", "2026-12-20"))
+          and "api/v2" not in js and js.count("fetch(") == 1, js.count("fetch("))
+    check("v6 app.js omits each cross-insight card silently when the brand lacks surfaces/history data",
+          "if (list.length < 2) return null;" in js and "if (h.length < 2) return null;" in js
+          and "if (sp || t4) {" in js and "if (sp) {" in js and "if (t4) {" in js, "guards missing")
+
+    v6_css_needs = ["--accent-ink: #b8431b", "--ink-3: #4b5563", "--muted: #5f6775", "--muted-2: #6b7280",
+                    ".spark", ".spark__line", ".spark__dot", ".spark__weeks", ".spark__delta",
+                    ".crossgrid", ".crosscard", ".prephub__revisit", "grid-template-areas",
+                    "tabular-nums", "@media (max-width: 599px)", "min-height: 44px"]
+    missing_v6_css = [n for n in v6_css_needs if n not in css]
+    check("v6 styles.css adds sparkline/cross cards, revisit bar, accessible coral ink token and 44px mobile touch targets",
+          not missing_v6_css, missing_v6_css)
+
+    contrasts = [
+        ("ok feedback text", "#15803d", "#ecfdf5"), ("bad feedback text", "#b91c1c", "#fef2f2"),
+        ("accent ink on white", "#b8431b", "#ffffff"), ("accent ink on paper", "#b8431b", "#fafafa"),
+        ("white on accent ink", "#ffffff", "#b8431b"), ("muted on paper", "#5f6775", "#fafafa"),
+        ("muted-2 on paper", "#6b7280", "#fafafa"),
+    ]
+    low_contrast = [(n, round(contrast_ratio(a, b), 2)) for n, a, b in contrasts if contrast_ratio(a, b) < 4.5]
+    check("v6 WCAG AA text contrast (>=4.5:1): correct/wrong feedback, coral text/buttons, muted text",
+          not low_contrast, low_contrast)
+
+    readme_v6_needs = {
+        "v6 title": "(v6)",
+        "v6 gallery heading": "v6 스크린샷 갤러리",
+        "gallery home desktop": "docs/screenshots/v6-home-desktop.png",
+        "gallery home mobile": "docs/screenshots/v6-home-mobile.png",
+        "gallery quiz feedback": "docs/screenshots/v6-quiz-feedback-1280x800.png",
+        "gallery result insight": "docs/screenshots/v6-result-insight-1280x800.png",
+        "gallery result mobile": "docs/screenshots/v6-result-mobile.png",
+        "gallery result card": "docs/screenshots/v6-result-card-1080x1350.png",
+        "design system heading": "디자인 시스템",
+        "token bg": "#FAFAFA", "token card": "#FFFFFF", "token line": "#E5E7EB", "token ink": "#111827",
+        "token ink3": "#4B5563", "token accent": "#E05A2B",
+        "font pretendard": "Pretendard", "font noto": "Noto Sans KR",
+        "mobile touch": "44px", "mobile size": "390×844",
+        "avoided cliches": "의도적으로 피한",
+        "cross insight": "AI 6곳 언급 편차", "sparkline": "최근 4주 점수 추세",
+        "revisit bar": "틀린 문제 자동 복습 · 면접 D-day · 주간 순위 변동 비교",
+    }
+    missing_readme_v6 = [k for k, needle in readme_v6_needs.items() if needle not in readme]
+    check("v6 README: top screenshot gallery (6 v6 images) + 디자인 시스템 table + v6 features",
+          not missing_readme_v6, missing_readme_v6)
+    i_summary = readme.find("## 3초 요약")
+    i_gal = readme.find("docs/screenshots/v6-home-desktop.png")
+    i_feat = readme.find("## 화면에서 직접 확인 가능한 기능")
+    i_design = readme.find("디자인 시스템", i_gal)
+    check("v6 README gallery sits right under H1 + 3초 요약, before the feature table, followed by the design system table",
+          readme.startswith("# ") and "(v6)" in readme[:120] and i_summary != -1 and i_gal > i_summary
+          and i_feat != -1 and i_gal < i_feat and i_design != -1 and i_gal < i_design < i_feat,
+          (i_summary, i_gal, i_design, i_feat))
+    v6_shots = {
+        "v6-home-desktop.png": (1280, 800),
+        "v6-home-mobile.png": (390, 844),
+        "v6-quiz-feedback-1280x800.png": (1280, 800),
+        "v6-result-insight-1280x800.png": (1280, 800),
+        "v6-result-mobile.png": (390, 844),
+        "v6-result-card-1080x1350.png": (1080, 1350),
+    }
+    shot_bad = []
+    for fname, dims in v6_shots.items():
+        fp = ROOT / "docs" / "screenshots" / fname
+        sz = png_size(fp) if fp.exists() else None
+        if sz != dims:
+            shot_bad.append((fname, sz))
+    check("v6 gallery screenshots exist at exact sizes (1280×800 desktop, 390×844 mobile, 1080×1350 card)",
+          not shot_bad, shot_bad)
 
     return print_report()
 
