@@ -6,8 +6,8 @@ GenRank.com 주간 데이터를 회사별 4문제 퀴즈 + 「면접 전날 요�
 > **출처: GenRank.com** · 측정 주 `2026-12-20` (제2026-52주) · 방법론 `v7.2`  
 > 점수는 GenRank.com 주간 점수(score)입니다. **AI 추천 빈도 지수이며 품질·판매 순위가 아닙니다.**
 
-- 배포 예정 주소: **https://ahnhyojune1234.github.io/ai-blind-draft/** (GitHub Pages, `/ai-blind-draft/` 하위 경로)
-- 저장소: https://github.com/ahnhyojune1234/ai-blind-draft (아직 공개 저장소로 올리지 않은 로컬 빌드입니다)
+- 라이브 서비스: **https://ahnhyojune1234.github.io/ai-blind-draft/** (GitHub Pages 배포 완료, `/ai-blind-draft/` 하위 경로)
+- 공개 저장소: https://github.com/ahnhyojune1234/ai-blind-draft (`main` 브랜치에 푸시하면 GitHub Actions가 `dist/`를 빌드·검증해 GitHub Pages에 자동 배포)
 - 공모전: **GenRank.com 개발·영상 공모전 2027 — 개발 트랙, 참가 번호 0249, 안효준**
 - 하는 일: 회사 고르기 → 4문제 즉시 피드백 → 면접 전날 요약 카드 → 1080×1350 PNG 저장 · 가입 없음 · 18개 주제 144곳 · 모바일 우선 · **0 API 호출로 빌드**
 
@@ -176,8 +176,8 @@ python3 scripts/verify_site.py   # 비밀값·JSON·프로필·메타·링크·v
 
 - `scripts/weekly-snapshot.yml` — GitHub Actions 템플릿. **매주 월요일 03:00 KST**(= 일요일 18:00 UTC, cron `0 18 * * 0`)에 `secrets.GENRANK_API_KEY`로 스냅샷을 받아 `data/snapshot.json`과 `dist/`를 다시 만들고 커밋합니다.
   - 일요일(KST)은 측정일이라 API 키 한도가 기본값(10/분·100/일)으로 내려가고, 이 작업은 94회를 호출하므로 **일요일을 피해 월요일 새벽**(주간 측정 완료 약 01:30 KST 이후)에 돌립니다.
-  - 공개 저장소를 만들 때 `.github/workflows/weekly-snapshot.yml`로 복사하고 저장소 Secret에 `GENRANK_API_KEY`를 넣으면 됩니다.
-- `scripts/deploy-pages.yml` — GitHub Pages 배포 템플릿(`.github/workflows/deploy-pages.yml`로 복사, Pages Source를 GitHub Actions로 설정). 빌드 시 키는 필요 없습니다.
+  - 워크플로는 이미 `.github/workflows/weekly-snapshot.yml`에 올라가 있습니다. **처음 한 번만** 저장소에서 `Settings → Secrets and variables → Actions → New repository secret`로 이름 `GENRANK_API_KEY`, 값에 본인 API 키를 직접 등록하면 다음 월요일 03:00 KST부터 자동으로 갱신됩니다(또는 Actions 탭에서 `weekly-genrank-snapshot`을 수동 실행). 키는 GitHub Secrets에만 저장하고 파일·커밋·이슈 어디에도 적지 마세요.
+- `.github/workflows/deploy-pages.yml` — `main` 브랜치 푸시 시 `build_site.py`·`verify_site.py`를 돌려 `dist/`를 GitHub Pages에 배포(Pages Source: GitHub Actions로 설정됨). 빌드 시 키는 필요 없습니다.
 - **새 주 알림**: 앱은 `data/snapshot.json`을 6초 타임아웃으로 다시 읽어 ① 파일의 `week_start`가 더 최신이면 「새 판 열기」 배너 ② 달력이 새 GenRank 주(일요일 시작)로 넘어갔으면 「GenRank.com 최신 순위 보기」 배너를 띄웁니다.
 
 ---
@@ -259,8 +259,8 @@ projects/ai-blind-draft/
 │   ├── verify_site.py          # 비밀값·JSON·프로필·메타·링크·v4 요구사항 검증
 │   ├── screenshots.py          # docs/screenshots 재생성 (Playwright)
 │   ├── test_playwright.py      # 4문제 흐름·PNG·하위 경로·모바일 테스트 (Playwright)
-│   ├── weekly-snapshot.yml     # 주간 자동 갱신 워크플로 템플릿
-│   └── deploy-pages.yml        # GitHub Pages 배포 워크플로 템플릿
+│   ├── weekly-snapshot.yml     # 주간 자동 갱신 워크플로 템플릿 (.github/workflows/에 배포됨)
+│   └── deploy-pages.yml        # GitHub Pages 배포 워크플로 템플릿 (.github/workflows/에 배포됨)
 ├── src/
 │   ├── company_profiles.json   # 공개 정보 기반 회사 18곳 (핵심 사업·키워드·Q1·Q4)
 │   ├── styles.css              # v4 minimal UI (v3 팔레트 유지)
@@ -276,7 +276,7 @@ projects/ai-blind-draft/
 
 ## AI 도구 사용 고지
 
-- 이 작품은 **Pickle(AI 개인 비서)** 의 코딩 지원과 AI 코드 생성 도구로 **안효준(참가 번호 0249)** 이 기획·제작했습니다. 아이디어(면접 전날 회사별 30초 퀴즈로 바꾸기), 회사 선정, 4문제 구성, v4 문구·디자인 방향은 참가자가 정했고, 코드 작성·데이터 파이프라인·검증은 Pickle과 함께 만들었습니다.
+- 이 작품은 **안효준(참가 번호 0249)** 이 기획·제작했으며, **Pickle(AI 어시스턴트)** 을 코드 작성·빌드·테스트·UI 구성 보조 도구로 사용했습니다. 아이디어(면접 전날 회사별 30초 퀴즈로 바꾸기), 회사 선정, 4문제 구성, v4 문구·디자인 방향은 참가자가 정했고, 코드 작성·데이터 파이프라인·빌드·테스트·UI 구성은 Pickle의 도움을 받았습니다. 데이터는 GenRank API v2 실측 데이터와 공개 정보 기반으로 제작했습니다.
 - 외부 코드·이미지·음악은 쓰지 않았습니다(폰트는 시스템의 Noto Sans CJK, 아이콘은 전부 CSS/인라인 SVG). OG 이미지·면접 카드 PNG는 모두 코드가 그립니다.
 - 데이터는 GenRank.com API v2를 대회 규정에 맞게 출처를 밝혀 사용합니다. **GenRank.com은 이 퀴즈를 운영·보증하지 않는 공식 서비스가 아닙니다.** 브랜드 순위는 GenRank.com의 측정 결과이며 이 퀴즈의 평가가 아닙니다. 핵심 사업·연습 질문은 공개 정보 기반 참고용입니다.
 - API 키는 저장소·화면·산출물 어디에도 들어 있지 않으며, 주간 갱신은 GitHub Actions Secret으로만 전달됩니다.
@@ -285,9 +285,9 @@ projects/ai-blind-draft/
 
 ## 알려진 한계 / 다음 단계
 
-- 스냅샷 갱신은 주간 워크플로가 담당합니다. 이 로컬 빌드는 `2026-12-20` 측정 주 기준이며, 새 주가 시작되면 화면 배너로 안내합니다.
+- 스냅샷 갱신은 주간 워크플로가 담당합니다. 현재 배포된 빌드는 `2026-12-20` 측정 주 기준이며, 새 주가 시작되면 화면 배너로 안내합니다. 주간 자동 갱신을 켜려면 저장소 Secret `GENRANK_API_KEY`를 한 번 등록해야 합니다.
 - `src/company_profiles.json`의 Q4 문제는 2026-12-20 스냅샷의 실제 1순위 동반 언급 경쟁사(`co_top`)를 기준으로 썼습니다. 이후 주간 갱신에서 `co_top`이 바뀌면 빌드가 경고 없이 그 회사의 Q4를 GenRank 실측 기반 일반 문제로 자동 대체합니다(맞춤 질문을 유지하려면 `q4.rival`과 보기를 새 경쟁사에 맞게 손보면 됩니다).
 - 홈 `기업` 탭은 `orgs-companies` 상위 6곳(담배 브랜드 제외)으로 고정되어 있습니다. 다음 갱신 때 상위 8곳 구성이 크게 바뀌면 `src/company_profiles.json`의 `tabs.company.ids`도 함께 확인하는 것이 좋습니다.
 - 면접 카드 PNG는 브라우저 폰트로 그리므로 기기에 따라 굵기 표현이 조금 다를 수 있습니다.
-- 공개 저장소 생성·GitHub Pages 배포·공모전 제출은 **아직 하지 않았습니다.** 다음 단계: ① GitHub에 `ahnhyojune1234/ai-blind-draft` 공개 저장소 생성 후 이 폴더 커밋·푸시 ② `scripts/weekly-snapshot.yml`·`deploy-pages.yml`을 `.github/workflows/`로 복사 ③ 저장소 Secret `GENRANK_API_KEY` 등록, Pages Source를 GitHub Actions로 설정 ④ 배포 주소에서 한 판 시연 확인 후 시연 영상·작품 설명 작성 ⑤ 공모전 개발 트랙 제출(배포 주소·커밋 주소·영상 주소).
+- 공개 저장소(`https://github.com/ahnhyojune1234/ai-blind-draft`)와 GitHub Pages 라이브 배포(`https://ahnhyojune1234.github.io/ai-blind-draft/`)는 완료되었습니다. 남은 일(사람이 직접): ① 저장소 Secret `GENRANK_API_KEY` 등록(주간 자동 갱신용, 선택) ② 시연 영상 YouTube 업로드 ③ 공모전 개발 트랙 최종 제출(배포 주소·커밋 주소·영상 주소).
 - 스크린샷·Playwright 테스트를 다시 돌리려면 `pip install playwright pillow`와 `python3 -m playwright install chromium`이 필요합니다(사이트 빌드에는 불필요).
