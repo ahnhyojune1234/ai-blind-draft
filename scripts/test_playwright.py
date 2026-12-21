@@ -32,6 +32,10 @@ Covers:
     (SUMMARY/DESCRIPTION/DTSTART/escaping/folding + D-day date & tomorrow default),
     cheatsheet copy, window.print(), emulate_media(media='print') A4 1-page sheet,
     mobile 390×844 rehearsal course + action buttons/cheatsheet overflow 0
+  * v9: first-fold home on desktop 1280×800 & mobile 390×844 (1-line subtitle,
+    all 6 company cards inside the first viewport, rehearsal course below the grid),
+    result top 「이 회사에서 확인한 GenRank 실측 요약」 3-cell strip (snapshot-derived,
+    recomputed for another brand), ?company=unknown error-state screenshot capture
 """
 from __future__ import annotations
 
@@ -178,8 +182,8 @@ def main() -> int:
               and "12.20" in page.inner_text(".topbar__meta"), page.inner_text(".topbar"))
         check("desktop index: headline is 면접 전날, 우리 회사 30초 퀴즈",
               page.inner_text("#hero-title").strip() == "면접 전날, 우리 회사 30초 퀴즈", page.inner_text("#hero-title"))
-        check("desktop index: subtitle is 지원할 회사를 고르면 4문제로 핵심 특징·경쟁사·면접 질문을 외울 수 있어요.",
-              page.inner_text("#hero-sub").strip() == "지원할 회사를 고르면 4문제로 핵심 특징·경쟁사·면접 질문을 외울 수 있어요.",
+        check("desktop index: subtitle is the v9 one-line sentence 회사를 고르면 4문제 30초 — 핵심 사업·경쟁사·면접 포인트.",
+              page.inner_text("#hero-sub").strip() == "회사를 고르면 4문제 30초 — 핵심 사업·경쟁사·면접 포인트.",
               page.inner_text("#hero-sub"))
         check("desktop index: tabs are 기업 / AI·테크 / 전체 18개 주제",
               [t.strip() for t in page.locator(".tabs .tab").all_inner_texts()] == ["기업", "AI·테크", "전체 18개 주제 ↓"],
@@ -653,6 +657,8 @@ def main() -> int:
         run_v7_tests(browser, base, snapshot, profiles, cats)
         # ================================================== v8 feature tests
         run_v8_tests(browser, base, snapshot, profiles, cats)
+        # ================================================== v9 feature tests
+        run_v9_tests(browser, base, snapshot, profiles, cats)
         browser.close()
 
     httpd_root.shutdown()
@@ -2013,6 +2019,209 @@ def run_v8_tests(browser, base: str, snapshot: dict, profiles: dict, cats: dict)
     check("v8 mobile flow: no JS errors", not me, me)
     mp.close()
     mctx.close()
+
+
+def run_v9_tests(browser, base: str, snapshot: dict, profiles: dict, cats: dict) -> None:
+    """v9: crisp first-fold home (1-line subtitle + 6 company cards above the fold on
+    desktop & mobile), result top 3-cell GenRank summary (snapshot-derived, not hardcoded),
+    and the ?company=unknown error-state screenshot capture."""
+    from struct import unpack
+
+    sk = brand_of(snapshot, "orgs-companies", "SK하이닉스")
+    sam = brand_of(snapshot, "orgs-companies", "Samsung Electronics")
+    apple = brand_of(snapshot, "orgs-companies", "애플")
+    prof = profiles["sk-hynix"]
+    trend_sk = trend_option(sk)
+    q1_correct_text = prof["q1"]["choices"][prof["q1"]["answer"]]
+    new_sub = "회사를 고르면 4문제 30초 — 핵심 사업·경쟁사·면접 포인트."
+    tmpdir = Path(tempfile.mkdtemp(prefix="abd-v9-"))
+
+    # ============================================== A. desktop 1280×800 fresh home first fold
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, accept_downloads=True)
+    page = ctx.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(base + "/index.html", wait_until="networkidle")
+    page.wait_for_timeout(250)
+    fold = page.evaluate("""() => {
+        const box = el => { const r = el.getBoundingClientRect(); return {t: Math.round(r.top), b: Math.round(r.bottom), h: Math.round(r.height)}; };
+        const sub = document.querySelector('#hero-sub');
+        const cards = [...document.querySelectorAll('#panel-company .pick')].map(box);
+        return {
+            subText: sub.innerText.trim(),
+            subLines: Math.round(sub.getBoundingClientRect().height / parseFloat(getComputedStyle(sub).lineHeight)),
+            cards, grid: box(document.querySelector('#panel-company')),
+            rehearsal: box(document.querySelector('#rehearsal-course')),
+            overflow: document.documentElement.scrollWidth > window.innerWidth,
+        };
+    }""")
+    check("v9 desktop first fold: hero subtitle is the 1-line compressed sentence",
+          fold["subText"] == new_sub and fold["subLines"] == 1, (fold["subText"], fold["subLines"]))
+    check("v9 desktop first fold: all 6 company cards sit in the top part of 1280×800 (bottom <= 620) and the 3-step rehearsal course stays cleanly below the grid",
+          len(fold["cards"]) == 6 and max(c["b"] for c in fold["cards"]) <= 620
+          and fold["rehearsal"]["t"] > fold["grid"]["b"] and not fold["overflow"], (fold["cards"], fold["rehearsal"], fold["overflow"]))
+
+    # SK하이닉스 3/4 flow -> result top 3-cell summary
+    page.click('button.pick[data-company-id="sk-hynix"]')
+    page.wait_for_selector("#quiz-question")
+    wrong_text = next(t for t in choice_texts(page) if t != q1_correct_text)
+    click_choice(page, wrong_text)
+    page.click("#btn-next"); page.wait_for_timeout(100)
+    click_choice(page, sam["name"])
+    page.click("#btn-next"); page.wait_for_timeout(100)
+    click_choice(page, trend_sk)
+    page.click("#btn-next"); page.wait_for_timeout(100)
+    click_choice(page, prof["q4"]["choices"][prof["q4"]["answer"]])
+    page.click("#btn-next")
+    page.wait_for_selector("#result-view .scorebadge")
+    page.wait_for_timeout(300)
+    s = page.evaluate("""() => {
+        const box = el => { const r = el.getBoundingClientRect(); return {t: Math.round(r.top), b: Math.round(r.bottom), h: Math.round(r.height), l: Math.round(r.left), r: Math.round(r.right), w: Math.round(r.width)}; };
+        const sum = document.querySelector('#result-summary');
+        const cells = [...document.querySelectorAll('#result-summary .sumcell')].map(c => ({
+            id: c.id, ...box(c),
+            label: c.querySelector('.sumcell__label').innerText.trim(),
+            main: c.querySelector('.sumcell__main').innerText.trim(),
+            sub: c.querySelector('.sumcell__sub').innerText.trim(),
+        }));
+        const res = box(document.querySelector('#result-view'));
+        const head = document.querySelector('.result__head');
+        const core = document.querySelector('#block-core');
+        return {
+            present: !!sum,
+            title: sum ? sum.querySelector('.summary3__title').innerText.trim() : '',
+            aria: sum ? sum.getAttribute('aria-label') : '',
+            order: !!(head && sum && core && (head.compareDocumentPosition(sum) & Node.DOCUMENT_POSITION_FOLLOWING) && (sum.compareDocumentPosition(core) & Node.DOCUMENT_POSITION_FOLLOWING)),
+            cells, res, sumBox: sum ? box(sum) : null,
+            overflow: document.documentElement.scrollWidth > window.innerWidth,
+        };
+    }""")
+    check("v9 result top: 「이 회사에서 확인한 GenRank 실측 요약」 3-cell strip sits right below .result__head and before #block-core (single row on desktop, no overflow)",
+          s["present"] and s["title"] == "이 회사에서 확인한 GenRank 실측 요약"
+          and s["aria"] == "이 회사에서 확인한 GenRank 실측 요약" and s["order"]
+          and len(s["cells"]) == 3 and len({c["t"] for c in s["cells"]}) == 1
+          and s["sumBox"]["l"] >= s["res"]["l"] - 1 and s["sumBox"]["r"] <= s["res"]["r"] + 1
+          and not s["overflow"], (s["title"], s["order"], s["cells"]))
+    c1, c2, c3 = s["cells"]
+    check("v9 result summary cell 1 — 이번 주 순위·점수 = snapshot (1위 · 160.1점 · AI 6곳 모두 언급)",
+          c1["id"] == "summary-rank" and c1["label"] == "이번 주 순위·점수"
+          and c1["main"] == "1위 · 160.1점" and c1["sub"] == "AI 6곳 모두 언급", c1)
+    check("v9 result summary cell 2 — 1위 경쟁사 · 동반 언급 = Samsung Electronics · 답변 39개에서 함께 언급",
+          c2["id"] == "summary-rival" and c2["label"] == "1위 경쟁사 · 동반 언급"
+          and c2["main"] == "Samsung Electronics" and c2["sub"] == "답변 39개에서 함께 언급", c2)
+    check("v9 result summary cell 3 — 지난주 대비 변동 = ▼ 3.3점 · 지난주와 같은 1위 유지",
+          c3["id"] == "summary-delta" and c3["label"] == "지난주 대비 변동"
+          and c3["main"] == "▼ 3.3점" and c3["sub"] == "지난주와 같은 1위 유지", c3)
+    check("v9 desktop result flow: no JS errors", not errors, errors)
+
+    # ============================================== D. another brand (애플): summary recomputes from its own snapshot row
+    page.goto(base + "/index.html?company=apple", wait_until="networkidle")
+    page.wait_for_selector("#quiz-question")
+    play_profile(page, profiles["apple"], apple["co_top"]["name"], trend_option(apple))
+    page.click("#btn-next")
+    page.wait_for_selector("#result-view .scorebadge")
+    page.wait_for_timeout(250)
+    ap = page.evaluate("""() => ({
+        rank: document.querySelector('#summary-rank .sumcell__main').innerText.trim(),
+        rival: document.querySelector('#summary-rival .sumcell__main').innerText.trim(),
+        rivalSub: document.querySelector('#summary-rival .sumcell__sub').innerText.trim(),
+        delta: document.querySelector('#summary-delta .sumcell__main').innerText.trim(),
+    })""")
+    a_ins = expected_insight(snapshot, "orgs-companies", "애플")
+    check("v9 result summary recomputes for 애플 from snapshot (rank/score · co_top rival & answers · weekly delta — zero hardcoding)",
+          ap["rank"] == f"{apple['rank']}위 · {apple['score']:.1f}점"
+          and ap["rival"] == apple["co_top"]["name"]
+          and ap["rivalSub"] == f"답변 {apple['co_top']['answers']}개에서 함께 언급"
+          and ap["delta"] == a_ins["sd_text"], (ap, a_ins["sd_text"]))
+    page.close()
+    ctx.close()
+
+    # ============================================== B. mobile 390×844 fresh home first fold
+    mctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+    mp = mctx.new_page()
+    me: list[str] = []
+    mp.on("pageerror", lambda e: me.append(str(e)))
+    mp.goto(base + "/index.html", wait_until="networkidle")
+    mp.wait_for_timeout(300)
+    assert_no_overflow(mp, "v9 mobile fresh home first fold")
+    mf = mp.evaluate("""() => {
+        const box = el => { const r = el.getBoundingClientRect(); return {t: Math.round(r.top), b: Math.round(r.bottom), h: Math.round(r.height), l: Math.round(r.left), r: Math.round(r.right)}; };
+        const sub = document.querySelector('#hero-sub');
+        const h1 = document.querySelector('#hero-title');
+        const cards = [...document.querySelectorAll('#panel-company .pick')].map(box);
+        const rev = document.querySelector('#prephub-revisit').getBoundingClientRect();
+        return {
+            subText: sub.innerText.trim(),
+            subLines: Math.round(sub.getBoundingClientRect().height / parseFloat(getComputedStyle(sub).lineHeight)),
+            h1Lines: Math.round(h1.getBoundingClientRect().height / parseFloat(getComputedStyle(h1).lineHeight)),
+            cards, revH: Math.round(rev.height),
+            overflow: document.documentElement.scrollWidth > window.innerWidth,
+        };
+    }""")
+    check("v9 mobile 390×844 first fold: 1-line subtitle + 1-line headline, all 6 company cards fully inside the first viewport (bottom <= 844) in a 2-column grid",
+          mf["subText"] == new_sub and mf["subLines"] == 1 and mf["h1Lines"] == 1
+          and len(mf["cards"]) == 6 and max(c["b"] for c in mf["cards"]) <= 844
+          and mf["cards"][0]["t"] == mf["cards"][1]["t"] and mf["cards"][0]["l"] != mf["cards"][1]["l"]
+          and mf["cards"][2]["t"] > mf["cards"][0]["t"] and mf["revH"] <= 24 and not mf["overflow"], mf)
+    # mobile result top summary fits inside the result card (1 + 2 layout)
+    mp.click('button.pick[data-company-id="sk-hynix"]')
+    mp.wait_for_selector("#quiz-question")
+    play_profile(mp, prof, sam["name"], trend_sk)
+    mp.click("#btn-next")
+    mp.wait_for_selector("#result-view .scorebadge")
+    mp.wait_for_timeout(300)
+    assert_no_overflow(mp, "v9 mobile result (summary strip)")
+    ms = mp.evaluate("""() => {
+        const res = document.querySelector('#result-view').getBoundingClientRect();
+        const sum = document.querySelector('#result-summary').getBoundingClientRect();
+        const cells = [...document.querySelectorAll('#result-summary .sumcell')].map(c => { const r = c.getBoundingClientRect(); return {id: c.id, l: r.left, r: r.right, t: r.top, b: r.bottom}; });
+        return { res: {l: res.left, r: res.right}, sum: {l: sum.left, r: sum.right, t: sum.top, b: sum.bottom}, cells };
+    }""")
+    check("v9 mobile result top: 3-cell summary stacks as 1+2 inside the result card (rank full width, rival + delta side by side), no overflow",
+          ms["sum"]["l"] >= ms["res"]["l"] - 1 and ms["sum"]["r"] <= ms["res"]["r"] + 1
+          and len(ms["cells"]) == 3 and ms["cells"][0]["r"] > ms["cells"][1]["r"] - 1
+          and ms["cells"][2]["t"] > ms["cells"][0]["t"] and abs(ms["cells"][2]["t"] - ms["cells"][1]["t"]) <= 1
+          and all(c["l"] >= ms["res"]["l"] - 1 and c["r"] <= ms["res"]["r"] + 1 for c in ms["cells"]), ms)
+    check("v9 mobile flow: no JS errors", not me, me)
+    mp.close()
+    mctx.close()
+
+    # ============================================== E. error state capture: ?company=unknown
+    ectx = browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1)
+    ep = ectx.new_page()
+    ee: list[str] = []
+    ep.on("pageerror", lambda e: ee.append(str(e)))
+    ep.goto(base + "/index.html?company=unknown", wait_until="networkidle")
+    ep.wait_for_selector("#picker-state.statepanel--error", timeout=6000)
+    ep.wait_for_timeout(250)
+    err_txt = ep.inner_text("#picker-state")
+    ep.mouse.move(640, 8)
+    cap = tmpdir / "v9-error-state.png"
+    ep.screenshot(path=str(cap))
+    cap_bytes = cap.read_bytes()
+    cap_w, cap_h = unpack(">II", cap_bytes[16:24])
+    geo = ep.evaluate("""() => {
+        const box = el => { const r = el.getBoundingClientRect(); return {t: Math.round(r.top), b: Math.round(r.bottom), h: Math.round(r.height)}; };
+        return { panel: box(document.querySelector('#picker-state')), hero: box(document.querySelector('.hero')),
+                 tabs: box(document.querySelector('.tabs')), retry: document.querySelector('#picker-retry').innerText.trim(),
+                 home: document.querySelector('#picker-home').innerText.trim(),
+                 overflow: document.documentElement.scrollWidth > window.innerWidth };
+    }""")
+    check("v9 error state (?company=unknown): error panel appears right under the hero (above the tabs) with 회사를 찾지 못했어요. + unknown + [다시 시도] / [홈으로], no JS errors, no overflow",
+          "회사를 찾지 못했어요." in err_txt and "unknown" in err_txt
+          and geo["retry"] == "다시 시도" and geo["home"] == "홈으로"
+          and geo["panel"]["t"] >= geo["hero"]["b"] - 1 and geo["panel"]["b"] <= geo["tabs"]["t"] + 1
+          and not geo["overflow"] and not ee, (err_txt[:120], geo, ee))
+    docs_err = ROOT / "docs" / "screenshots" / "v9-error-state.png"
+    check("v9 error state capture: v9-error-state.png captured at 1280×800; docs/screenshots/v9-error-state.png exists at the same size",
+          (cap_w, cap_h) == (1280, 800) and docs_err.exists()
+          and unpack(">II", docs_err.read_bytes()[16:24]) == (1280, 800), (cap_w, cap_h))
+    ep.click("#picker-home")
+    ep.wait_for_timeout(200)
+    check("v9 error state [홈으로]: clears the error panel and returns to the clean home URL",
+          ep.locator("#picker-state").count() == 0 and "company=" not in ep.url and not ee, ep.url)
+    ectx.close()
+    shutil.rmtree(tmpdir, ignore_errors=True)
 
 
 if __name__ == "__main__":

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Build the static site (dist/) for 「AI 면접 퀴즈」 v8
+"""Build the static site (dist/) for 「AI 면접 퀴즈」 v9
 (면접 전날, 우리 회사 30초 퀴즈) from data/snapshot.json (real GenRank.com API v2
 data, 0 API calls at build time) + src/company_profiles.json (curated public
 company summaries and practice interview prompts).
 
-v8 = v7 + homepage 「오늘 밤 3분 리허설 코스」 3-step course + random quiz button
-(replacing the v7 cross-finding dashboard cards) + result-screen practical actions
-(RFC 5545 .ics review calendar download + copy/print A4 one-page cheatsheet,
-built in src/app.js) + 144 individual brand pages + 163 static URLs.
+v9 = v8 + crisp first-fold home (1-line hero subtitle, compact top spacing so the 6
+company cards sit right at the top of the first viewport while the 3-step rehearsal
+course stays cleanly below the grid) + result top 3-cell GenRank summary strip
+(built in src/app.js) + dedicated error/empty-state handlers (src/app.js).
+163 static pages and sitemap.xml 163 URLs are unchanged.
 
 Outputs:
     dist/index.html                    homepage: company picker + 3분 리허설 코스 + quiz
@@ -629,9 +630,10 @@ def rehearsal_course_html(snapshot: dict, profiles_data: dict) -> str:
 
 
 def hero_html_index() -> str:
+    # v9: one-line explanation — the 6 company cards sit right at the top of the first viewport.
     return '''<section class="hero">
     <h1 id="hero-title">면접 전날, 우리 회사 30초 퀴즈</h1>
-    <p class="hero__sub" id="hero-sub">지원할 회사를 고르면 4문제로 핵심 특징·경쟁사·면접 질문을 외울 수 있어요.</p>
+    <p class="hero__sub" id="hero-sub">회사를 고르면 4문제 30초 — 핵심 사업·경쟁사·면접 포인트.</p>
   </section>'''
 
 

@@ -1,4 +1,4 @@
-/* AI 면접 퀴즈 · 면접 전날, 우리 회사 30초 퀴즈 (v8) — client quiz logic (vanilla JS, no dependencies)
+/* AI 면접 퀴즈 · 면접 전날, 우리 회사 30초 퀴즈 (v9) — client quiz logic (vanilla JS, no dependencies)
  *
  * Flow: pick a company -> 4 questions (1 핵심 사업·특징 / 2 함께 언급되는 경쟁사 /
  * 3 최근 AI 언급 추세 / 4 면접 실전 포인트) -> 면접 전날 요약 카드 + 1080x1350 PNG
@@ -43,6 +43,18 @@
  *     the browser from real snapshot values + the D-day input (default tomorrow),
  *     a clean text cheatsheet copy, and a print-only A4 black-and-white 1-page
  *     cheatsheet (@media print) with company, rank, rival, wrong questions, memo.
+ *
+ * v9 adds (no new API calls):
+ *   - Error/empty-state proof: four dedicated handlers, grouped in one section
+ *     (오류·빈 상태 전용 핸들러) — showLoadingNotice / showCompanyLoadingPanel (로딩 중 안내),
+ *     showCompanyNotFoundPanel (?company=unknown), showSnapshotFailureNotice +
+ *     showSnapshotFormatErrorNotice (스냅샷 fetch 실패), showStorageDisabledPanel
+ *     (localStorage 저장 불가), plus showEmptyRivalsBlock (동반 언급 0 빈 상태).
+ *   - Result top 3-cell strip 「이 회사에서 확인한 GenRank 실측 요약」 (#result-summary):
+ *     이번 주 순위·점수 / 1위 경쟁사 & 동반 언급 수 / 지난주 대비 변동 — all from
+ *     dataInsight(cat, brand) so every number is the cached snapshot value.
+ *   - First-visit prep hub hint shortened so the home first viewport shows the 6 company
+ *     cards immediately (the 3-step rehearsal course stays cleanly below the grid).
  *
  * Never renders cited source domains on the result cards, and never uses
  * misleading recommendation-frequency copy.
@@ -1139,18 +1151,12 @@
     if (!q) return;
     var hit = resolveCompany(q);
     if (hit) { setPickerState(null); startQuiz(hit.cat, hit.brand); return; }
-    setPickerState({ kind: 'loading', title: '‘' + q + '’ 회사를 찾는 중이에요…' });
+    // v9 ① 로딩 중 안내 → 스냅샷에서 회사를 찾는 동안 스켈레톤 패널
+    showCompanyLoadingPanel(q);
     resolveCompanyFromSnapshot(q).then(function (hit2) {
       if (hit2) { setPickerState(null); startQuiz(hit2.cat, hit2.brand); return; }
-      setPickerState({
-        kind: 'error',
-        title: '회사를 찾지 못했어요.',
-        text: '‘' + q + '’에 해당하는 회사를 목록에서 찾지 못했습니다. 주소를 확인하거나 아래에서 회사를 다시 골라 주세요.',
-        buttons: [
-          { label: '다시 시도', id: 'picker-retry', onClick: function () { openCompanyByQuery(q); } },
-          { label: '홈으로', id: 'picker-home', primary: true, onClick: goHomeAction }
-        ]
-      });
+      // v9 ② 없는 회사 주소 (?company=unknown) → 전용 오류 패널
+      showCompanyNotFoundPanel(q);
     });
   }
 
@@ -1302,6 +1308,51 @@
     head.appendChild(hl);
     resultEl.appendChild(head);
 
+    // ---- v9: 결과 최상단 「이 회사에서 확인한 GenRank 실측 요약」 3칸
+    //  ① 이번 주 순위·점수  ② 1위 경쟁사 & 동반 언급 수  ③ 지난주 대비 변동
+    //  세 칸 모두 dataInsight(cat, brand)가 캐시된 스냅샷에서 계산한 값만 쓴다(새 API 호출 0).
+    var sum = ce('section', 'summary3');
+    sum.id = 'result-summary';
+    sum.setAttribute('aria-label', '이 회사에서 확인한 GenRank 실측 요약');
+    var sumHead = ce('div', 'summary3__head');
+    sumHead.appendChild(ce('p', 'summary3__title', '이 회사에서 확인한 GenRank 실측 요약'));
+    sumHead.appendChild(ce('span', 'block__tag', 'GenRank 실측 · 측정 주 ' + cat.week_start));
+    sum.appendChild(sumHead);
+    var sumGrid = ce('div', 'summary3__grid');
+
+    var sm1 = ce('div', 'sumcell');
+    sm1.id = 'summary-rank';
+    sm1.appendChild(ce('p', 'sumcell__label', '이번 주 순위·점수'));
+    sm1.appendChild(ce('p', 'sumcell__main', brand.rank + '위 · ' + fmt1(brand.score) + '점'));
+    sm1.appendChild(ce('p', 'sumcell__sub', surfsText(brand)));
+    sumGrid.appendChild(sm1);
+
+    var sm2 = ce('div', 'sumcell');
+    sm2.id = 'summary-rival';
+    sm2.appendChild(ce('p', 'sumcell__label', '1위 경쟁사 · 동반 언급'));
+    if (ins.peer && ins.relation === 'co') {
+      sm2.appendChild(ce('p', 'sumcell__main', ins.peer.name));
+      sm2.appendChild(ce('p', 'sumcell__sub', '답변 ' + ins.answers + '개에서 함께 언급'));
+    } else if (ins.peer) {
+      sm2.appendChild(ce('p', 'sumcell__main', ins.peer.name));
+      sm2.appendChild(ce('p', 'sumcell__sub', '동반 언급 없음 · 순위 이웃과 ' + ins.gapAbs + '점 차'));
+    } else {
+      sm2.appendChild(ce('p', 'sumcell__main', '—'));
+      sm2.appendChild(ce('p', 'sumcell__sub', '뚜렷한 동반 언급 상대 없음'));
+    }
+    sumGrid.appendChild(sm2);
+
+    var sm3 = ce('div', 'sumcell');
+    sm3.id = 'summary-delta';
+    sm3.appendChild(ce('p', 'sumcell__label', '지난주 대비 변동'));
+    var sdCls = (ins.sd && ins.sd.delta > 0.05) ? ' is-up' : (ins.sd && ins.sd.delta < -0.05) ? ' is-down' : '';
+    sm3.appendChild(ce('p', 'sumcell__main' + sdCls, ins.sd ? sdText(ins.sd) : '—'));
+    sm3.appendChild(ce('p', 'sumcell__sub', tr.short));
+    sumGrid.appendChild(sm3);
+
+    sum.appendChild(sumGrid);
+    resultEl.appendChild(sum);
+
     // ---- 1. 핵심 사업·키워드 (curated) or GenRank 실측 요약
     if (p) {
       var b1 = blockEl('핵심 사업·키워드', '공개 정보 기반');
@@ -1341,7 +1392,8 @@
         b2.appendChild(row);
       });
     } else {
-      b2.appendChild(ce('p', 'block__sub', '이번 주에는 뚜렷한 동반 언급 상대가 없어요.'));
+      // v9 ⑤ 빈 상태 — 동반 언급 상대 0곳
+      showEmptyRivalsBlock(b2);
     }
     grid.appendChild(b2);
 
@@ -1883,7 +1935,8 @@
       var e = ce('div', 'prephub__empty');
       e.id = 'prephub-empty';
       e.appendChild(ce('span', 'prephub__label', '내 면접 준비함'));
-      e.appendChild(ce('span', 'prephub__hint', '결과 화면에서 [내 준비함에 저장]을 누르면 면접 D-day·체크리스트·오답이 여기에 모여요.'));
+      // v9: shorter first-visit hint so the home first viewport reaches the company cards sooner.
+      e.appendChild(ce('span', 'prephub__hint', '저장하면 면접 D-day·체크리스트·오답이 여기 모여요.'));
       // v6: slim first-visit hint bar — what comes back on the next visit.
       var revisit = ce('p', 'prephub__revisit', '틀린 문제 자동 복습 · 면접 D-day · 복습 일정 .ics');
       revisit.id = 'prephub-revisit';
@@ -2666,15 +2719,14 @@
   function checkSnapshot() {
     var settled = false;
     var loadingTimer = setTimeout(function () {
-      if (!settled) showNotice('loading', '최신 스냅샷을 확인하는 중이에요…', []);
+      // v9 ① 로딩 중 안내 — 140ms 넘게 걸리면 스피너 공지
+      if (!settled) showLoadingNotice();
     }, 140);
     fetchJsonWithTimeout(PAGE.dataPath, FETCH_TIMEOUT_MS).then(function (snap) {
       settled = true; clearTimeout(loadingTimer);
       if (!snap || snap.schema !== 'ai-blind-draft/snapshot/v1' || !Array.isArray(snap.categories) || !snap.week_start) {
-        showNotice('error', '스냅샷 형식이 예상과 달라 최신 주를 확인하지 못했습니다. 이 화면은 들어 있는 ' + SNAP.weekStart + ' 데이터로 그대로 진행됩니다.', [
-          { label: '다시 시도', onClick: checkSnapshot },
-          { label: '홈으로', onClick: goHomeAction }
-        ]);
+        // v9 ③ 스냅샷 형식 불일치 — 내장 데이터로 계속 진행 안내
+        showSnapshotFormatErrorNotice();
         return;
       }
       if (snap.week_start > SNAP.weekStart) {
@@ -2703,11 +2755,8 @@
       clear(noticeEl);
     }, function (err) {
       settled = true; clearTimeout(loadingTimer);
-      var msg = (err && err.message) ? err.message : '알 수 없는 오류';
-      showNotice('error', '최신 스냅샷 확인 실패 — ' + msg + ' 화면에 들어 있는 ' + SNAP.weekStart + ' 데이터로 퀴즈는 그대로 진행됩니다.', [
-        { label: '다시 시도', onClick: checkSnapshot },
-        { label: '홈으로', onClick: goHomeAction }
-      ]);
+      // v9 ③ 스냅샷 fetch 실패 — 내장 스냅샷으로 퀴즈는 그대로 진행
+      showSnapshotFailureNotice((err && err.message) ? err.message : '알 수 없는 오류');
     });
   }
 
@@ -2755,7 +2804,57 @@
     else host.insertBefore(panel, hero ? hero.nextSibling : host.firstChild);
   }
 
-  function showStoragePanel() {
+  // =====================================================================
+  // v9: 오류·빈 상태 전용 핸들러 (실제 코드 위치 — README 「오류·빈 상태 처리」 표와 1:1)
+  //  ① 로딩 중 안내        showLoadingNotice()          → #notice-root .notice--loading (스피너)
+  //                        showCompanyLoadingPanel(q)    → #picker-state.statepanel--loading (스켈레톤)
+  //  ② 없는 회사 주소      showCompanyNotFoundPanel(q)  → #picker-state.statepanel--error (?company=unknown)
+  //  ③ 스냅샷 fetch 실패   showSnapshotFailureNotice()  → #notice-root .notice--error (내장 데이터로 계속)
+  //                        showSnapshotFormatErrorNotice() → #notice-root .notice--error (형식·JSON 오류)
+  //  ④ localStorage 불가   showStorageDisabledPanel()   → #storage-state.statepanel--error
+  //  ⑤ 빈 상태             showEmptyRivalsBlock(b)      → #block-rivals 동반 언급 0 한 줄 안내
+  // =====================================================================
+  function showLoadingNotice() {
+    // ① 로딩 중 안내 — 스냅샷 확인이 140ms를 넘기면 스피너 공지를 띄운다.
+    return showNotice('loading', '최신 스냅샷을 확인하는 중이에요…', []);
+  }
+  function showCompanyLoadingPanel(q) {
+    // ① 로딩 중 안내 (딥링크) — 페이지에 없는 회사를 스냅샷에서 찾는 동안 스켈레톤 패널.
+    setPickerState({ kind: 'loading', title: '‘' + q + '’ 회사를 찾는 중이에요…' });
+  }
+  function showCompanyNotFoundPanel(q) {
+    // ② 없는 회사 주소 (?company=unknown) — 오류 패널 + [다시 시도] / [홈으로].
+    setPickerState({
+      kind: 'error',
+      title: '회사를 찾지 못했어요.',
+      text: '‘' + q + '’에 해당하는 회사를 목록에서 찾지 못했습니다. 주소를 확인하거나 아래에서 회사를 다시 골라 주세요.',
+      buttons: [
+        { label: '다시 시도', id: 'picker-retry', onClick: function () { openCompanyByQuery(q); } },
+        { label: '홈으로', id: 'picker-home', primary: true, onClick: goHomeAction }
+      ]
+    });
+  }
+  function showSnapshotFailureNotice(message) {
+    // ③ 스냅샷 fetch 실패 — 페이지에 내장된 스냅샷으로 퀴즈는 그대로 진행된다.
+    return showNotice('error', '최신 스냅샷 확인 실패 — ' + (message || '알 수 없는 오류') +
+      ' 화면에 들어 있는 ' + SNAP.weekStart + ' 데이터로 퀴즈는 그대로 진행됩니다.', [
+      { label: '다시 시도', onClick: checkSnapshot },
+      { label: '홈으로', onClick: goHomeAction }
+    ]);
+  }
+  function showSnapshotFormatErrorNotice() {
+    // ③ 스냅샷 형식이 예상과 다를 때(또는 JSON 오류) — 같은 오류 공지로 안내.
+    return showNotice('error', '스냅샷 형식이 예상과 달라 최신 주를 확인하지 못했습니다. 이 화면은 들어 있는 ' + SNAP.weekStart + ' 데이터로 그대로 진행됩니다.', [
+      { label: '다시 시도', onClick: checkSnapshot },
+      { label: '홈으로', onClick: goHomeAction }
+    ]);
+  }
+  function showEmptyRivalsBlock(block) {
+    // ⑤ 빈 상태 — 동반 언급 상대가 없는 회사는 지어낸 경쟁사 없이 한 줄로 안내.
+    block.appendChild(ce('p', 'block__sub', '이번 주에는 뚜렷한 동반 언급 상대가 없어요.'));
+  }
+  function showStorageDisabledPanel() {
+    // ④ localStorage 저장 불가 — 오류 패널 + [다시 시도] / [홈으로]. 퀴즈·결과는 그대로 동작.
     var old = $('#storage-state');
     if (old) old.parentNode.removeChild(old);
     var host = pickerStateHost();
@@ -2778,7 +2877,7 @@
         renderPrepHub();
         toast('저장 기능이 켜졌어요');
       } else {
-        showStoragePanel();
+        showStorageDisabledPanel();
       }
     });
     var home = ce('button', 'btn btn--sm btn--primary', '홈으로');
@@ -2828,7 +2927,8 @@
   try {
     initPickers();
     renderPrepHub();
-    if (!STORE_OK) showStoragePanel();
+    // v9 ④ localStorage 저장 불가 → 전용 오류 패널
+    if (!STORE_OK) showStorageDisabledPanel();
 
     if (PAGE.mode === 'brand') {
       // v7: brand page — resolve this page's brand from the embedded category and

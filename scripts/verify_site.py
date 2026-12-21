@@ -618,8 +618,8 @@ def main() -> int:
     # ------------------------------------------------------------------ v4 checks
     idx_vt = idx.visible_text
     check("v4 homepage headline: 면접 전날, 우리 회사 30초 퀴즈", "면접 전날, 우리 회사 30초 퀴즈" in idx_vt)
-    check("v4 homepage subtitle: 지원할 회사를 고르면 4문제로 핵심 특징·경쟁사·면접 질문을 외울 수 있어요.",
-          "지원할 회사를 고르면 4문제로 핵심 특징·경쟁사·면접 질문을 외울 수 있어요." in idx_vt)
+    check("v4/v9 homepage subtitle: one-line compressed sentence 회사를 고르면 4문제 30초 — 핵심 사업·경쟁사·면접 포인트.",
+          "회사를 고르면 4문제 30초 — 핵심 사업·경쟁사·면접 포인트." in idx_vt)
     check("v4 top bar is one tiny line (AI 면접 퀴즈 + 출처 GenRank · 12.20)",
           'class="topbar"' in idx_html and "AI 면접 퀴즈" in idx_vt and "출처" in idx_vt and "GenRank" in idx_vt and "12.20" in idx_vt)
     check("v4 homepage data-page=index", 'data-page="index"' in idx_html)
@@ -1284,6 +1284,136 @@ def main() -> int:
     check("v7 dist has 144 brand index pages + home + 18 categories and no leftover Korean/non-ASCII slug folders",
           sum(1 for _p in (DIST / "c").glob("*/*/index.html")) == 144
           and all(p.parent.name.isascii() for p in (DIST / "c").glob("*/*/index.html")), "brand folder count/slug")
+
+    # ------------------------------------------------------------------ v9 checks
+    # v9 ①: error / empty states are dedicated functions grouped in one clearly-commented
+    # section of src/app.js — the README 「오류·빈 상태 처리 (실제 코드 위치)」 table maps 1:1.
+    v9_js_handlers = [
+        "v9: 오류·빈 상태 전용 핸들러",
+        "function showLoadingNotice()",
+        "function showCompanyLoadingPanel(q)",
+        "function showCompanyNotFoundPanel(q)",
+        "function showSnapshotFailureNotice(message)",
+        "function showSnapshotFormatErrorNotice()",
+        "function showStorageDisabledPanel()",
+        "function showEmptyRivalsBlock(block)",
+        "최신 스냅샷을 확인하는 중이에요…",
+        "회사를 찾지 못했어요.",
+        "최신 스냅샷 확인 실패 — ",
+        "저장 기능을 쓸 수 없어요.",
+        "이번 주에는 뚜렷한 동반 언급 상대가 없어요.",
+        "if (!STORE_OK) showStorageDisabledPanel();",
+        "showCompanyLoadingPanel(q);",
+        "showCompanyNotFoundPanel(q);",
+        "showLoadingNotice();",
+        "showSnapshotFailureNotice((err && err.message)",
+        "showSnapshotFormatErrorNotice();",
+        "showEmptyRivalsBlock(b2);",
+    ]
+    missing_v9_handlers = [n for n in v9_js_handlers if n not in js]
+    check("v9 app.js: 4 error/empty-state handlers are dedicated commented functions (로딩 showLoadingNotice/showCompanyLoadingPanel · 없는 회사 showCompanyNotFoundPanel · 스냅샷 실패 showSnapshotFailureNotice/showSnapshotFormatErrorNotice · localStorage showStorageDisabledPanel · 빈 상태 showEmptyRivalsBlock)",
+          not missing_v9_handlers, missing_v9_handlers)
+    check("v9 app.js error handlers stay snapshot-derived (no hardcoded data, fetch() still 1 PAGE.dataPath call)",
+          not any(x in js for x in ("2026-12-20", "SK하이닉스", "Samsung Electronics", "160.1"))
+          and js.count("fetch(") == 1 and "PAGE.dataPath" in js, js.count("fetch("))
+    # v9 ②: result top 3-cell GenRank summary strip
+    v9_summary_needs = [
+        "result-summary", "summary3", "이 회사에서 확인한 GenRank 실측 요약",
+        "이번 주 순위·점수", "1위 경쟁사 · 동반 언급", "지난주 대비 변동",
+        "summary-rank", "summary-rival", "summary-delta", "sumcell__main",
+        "dataInsight(cat, brand)", "sdText(ins.sd)", "tr.short", "resultEl.appendChild(sum)",
+    ]
+    missing_v9_sum = [n for n in v9_summary_needs if n not in js]
+    i_sum_append = js.find("resultEl.appendChild(sum);")
+    i_core = js.find("b1.id = 'block-core'")
+    check("v9 app.js: result top 3-cell strip 「이 회사에서 확인한 GenRank 실측 요약」 (#result-summary: 이번 주 순위·점수 / 1위 경쟁사 · 동반 언급 / 지난주 대비 변동) from dataInsight + sdText + trendInfo, placed right after .result__head before #block-core",
+          not missing_v9_sum and 0 < i_sum_append < i_core, (missing_v9_sum, i_sum_append, i_core))
+    v9_css_needs = [".summary3", ".summary3__head", ".summary3__grid", ".sumcell", ".sumcell__label", ".sumcell__main", ".sumcell__sub", "#summary-rank"]
+    missing_v9_css = [n for n in v9_css_needs if n not in css]
+    check("v9 styles.css adds the 3-cell result summary (.summary3/.sumcell) with mobile 1+2 layout",
+          not missing_v9_css, missing_v9_css)
+    # v9 ③: crisp first-fold home (1-line subtitle, compact top spacing, cards stay above the rehearsal course)
+    check("v9 home first fold: hero subtitle is the compressed 1-line sentence and the old long sentence is gone",
+          "회사를 고르면 4문제 30초 — 핵심 사업·경쟁사·면접 포인트." in idx_vt
+          and "지원할 회사를 고르면 4문제로 핵심 특징·경쟁사·면접 질문을 외울 수 있어요." not in idx_vt)
+    check("v9 home first fold: compact top spacing CSS (topbar 12px · hero 18/12 · prep hub 10px · picker 8px) keeps the 6 company cards at the top of the first viewport; rehearsal course stays below the grid",
+          ".topbar { padding-top: 12px; }" in css and ".hero { padding: 18px 0 12px; }" in css
+          and "margin: 0 0 10px; padding: 9px 14px;" in css
+          and idx_html.find('id="panel-company"') < idx_html.find('id="rehearsal-course"')
+          and idx_html.find('id="rehearsal-course"') < idx_html.find('id="quiz-view"'))
+    sitemap_v9 = (DIST / "sitemap.xml").read_text(encoding="utf-8")
+    check("v9 build keeps 163 static HTML pages (home 1 + topics 18 + brands 144) + sitemap.xml 163 URLs",
+          sum(1 for _p in DIST.rglob("index.html")) == 163 and sitemap_v9.count("<loc>") == 163,
+          (sum(1 for _p in DIST.rglob("index.html")), sitemap_v9.count("<loc>")))
+
+    # v9 README: error table with real code locations, .ics sample + print screenshot, v9 gallery
+    readme_v9_needs = {
+        "v9 version": "(v9)",
+        "v9 gallery heading": "v9 스크린샷 갤러리",
+        "v9 home": "docs/screenshots/v9-home-desktop.png",
+        "v9 result desktop": "docs/screenshots/v9-result-desktop.png",
+        "v9 result mobile": "docs/screenshots/v9-result-mobile.png",
+        "v9 error state": "docs/screenshots/v9-error-state.png",
+        "downloads v9 home": "downloads/v9-home-desktop.png",
+        "downloads v9 result": "downloads/v9-result-desktop.png",
+        "downloads v9 result mobile": "downloads/v9-result-mobile.png",
+        "downloads v9 error state": "downloads/v9-error-state.png",
+        "v9 error table heading": "## v9 오류·빈 상태 처리 (실제 코드 위치)",
+        "fn loading": "showLoadingNotice()",
+        "fn company loading": "showCompanyLoadingPanel(q)",
+        "fn not found": "showCompanyNotFoundPanel(q)",
+        "fn snapshot failure": "showSnapshotFailureNotice(message)",
+        "fn snapshot format": "showSnapshotFormatErrorNotice()",
+        "fn storage": "showStorageDisabledPanel()",
+        "fn empty rivals": "showEmptyRivalsBlock(block)",
+        "code file": "`src/app.js`",
+        "loading text": "최신 스냅샷을 확인하는 중이에요…",
+        "not found text": "회사를 찾지 못했어요.",
+        "snapshot fail text": "최신 스냅샷 확인 실패",
+        "storage text": "저장 기능을 쓸 수 없어요.",
+        "playwright evidence": "test_playwright.py",
+        "ics sample begin": "BEGIN:VCALENDAR",
+        "ics sample summary": "SUMMARY:[면접 복습] SK하이닉스 30초 리허설",
+        "ics sample dtstart": "DTSTART:20261225T223000Z",
+        "ics sample desc": "DESCRIPTION:",
+        "ics sample file": "downloads/v9-sample-review.ics",
+        "print screenshot": "docs/screenshots/v8-print-a4-794x1123.png",
+        "v9 summary title": "이 회사에서 확인한 GenRank 실측 요약",
+        "v9 summary cell1": "이번 주 순위·점수",
+        "v9 summary cell2": "1위 경쟁사 · 동반 언급",
+        "v9 summary cell3": "지난주 대비 변동",
+        "v9 first fold": "첫 뷰포트",
+        "v9 section": "## v9에서 바꾼 것",
+    }
+    missing_readme_v9 = [k for k, needle in readme_v9_needs.items() if needle not in readme]
+    check("v9 README: error/empty-state table (src/app.js function names + screen copy + Playwright evidence), real .ics 10-line sample + A4 print screenshot, v9 gallery + v9 changes",
+          not missing_readme_v9, missing_readme_v9)
+    i_v9_gal = readme.find("docs/screenshots/v9-home-desktop.png")
+    i_v9_sec = readme.find("## v9 오류·빈 상태 처리 (실제 코드 위치)")
+    i_v9_chg = readme.find("## v9에서 바꾼 것")
+    check("v9 README layout: v9 gallery sits above the v8 gallery; v9 changes/error-table sections sit before the feature table",
+          readme.startswith("# ") and "(v9)" in readme[:120] and i_summary < i_v9_gal < i_v8_gal
+          and 0 < i_v9_chg < i_feat and 0 < i_v9_sec < i_feat,
+          (i_summary, i_v9_gal, i_v8_gal, i_v9_chg, i_v9_sec, i_feat))
+    v9_shots = {
+        "v9-home-desktop.png": (1280, 800),
+        "v9-result-desktop.png": (1280, 800),
+        "v9-result-mobile.png": (390, 844),
+        "v9-error-state.png": (1280, 800),
+    }
+    v9_shot_bad = []
+    for fname, dims in v9_shots.items():
+        fp = ROOT / "docs" / "screenshots" / fname
+        sz = png_size(fp) if fp.exists() else None
+        if sz != dims:
+            v9_shot_bad.append((fname, sz))
+    if ws_downloads.is_dir():
+        for fname in ("v9-home-desktop.png", "v9-result-desktop.png", "v9-result-mobile.png", "v9-error-state.png"):
+            fp = ws_downloads / fname
+            if not fp.exists():
+                v9_shot_bad.append(("downloads/" + fname, None))
+    check("v9 screenshots exist at exact sizes in docs/screenshots (home 1280×800 · result desktop 1280×800 · result mobile 390×844 · error state 1280×800) + downloads/v9-*.png when in workspace",
+          not v9_shot_bad, v9_shot_bad)
 
     return print_report()
 

@@ -1,6 +1,6 @@
-# AI 면접 퀴즈 · 면접 전날, 우리 회사 30초 퀴즈 (v8)
+# AI 면접 퀴즈 · 면접 전날, 우리 회사 30초 퀴즈 (v9)
 
-> **한 줄 정의** — 지원할 회사를 고르면 4문제 30초 퀴즈 → 실제 GenRank 스냅샷으로 만든 **면접 D-day 복습 일정(`.ics`)** 과 **인쇄·복사용 A4 1장 치트시트**를 챙기는 면접 전날 3분 실전 리허설 도구. **163개 정적 URL**(홈 1 + 주제 18 + 브랜드 144).
+> **한 줄 정의** — (v8)의 3분 리허설 코스·`.ics` 복습 일정·A4 1장 치트시트 위에, v9는 **결과 최상단 3칸 GenRank 실측 요약**·**1줄 설명 홈 첫 화면**·**오류/빈 상태 전용 핸들러**로 60점대 마무리. **163개 정적 URL**(홈 1 + 주제 18 + 브랜드 144).
 
 > **라이브 서비스** — https://ahnhyojune1234.github.io/ai-blind-draft/ (GitHub Pages) · **저장소** — https://github.com/ahnhyojune1234/ai-blind-draft
 
@@ -8,7 +8,7 @@
 
 > **실제 호출 API 경로 9개** (`scripts/build_data.py`, 모두 GET, 키는 환경변수만) — `/api/v2/runs` · `/api/v2/methodology` · `/api/v2/models` · `/api/v2/categories` · `/api/v2/categories/{key}/rankings` · `/api/v2/categories/{key}/history` · `/api/v2/categories/{key}/matrix` · `/api/v2/categories/{key}/graph` · `/api/v2/categories/{key}/questions` (문서 https://www.genrank.com/api/v2/docs.md)
 
-> **v8 새 기능** — 홈 「오늘 밤 3분 리허설 코스」 3단계 카드 + 「랜덤 실전 질문 1개 먼저 보기」 · 결과 화면 **`.ics` 캘린더 다운로드**(RFC 5545, Google/Apple/Android) · **「치트시트 복사」** · **「1장 인쇄하기」**(`@media print` A4 흑백 1장)
+> **v9 새 기능** — 결과 최상단 「이 회사에서 확인한 GenRank 실측 요약」 3칸(이번 주 순위·점수 / 1위 경쟁사 · 동반 언급 / 지난주 대비 변동) · 홈 첫 화면 1줄 설명 + 회사 카드 6개 즉시 노출 · 오류·빈 상태 전용 핸들러 4종 + 실제 오류 화면 캡처 (`docs/screenshots/v9-error-state.png`) (v8 기능 유지: 3분 리허설 코스 · `.ics` 캘린더 · 치트시트 복사 · 1장 인쇄)
 
 > **데이터·주간 갱신** — 측정 주 `2026-12-20` (제2026-52주) · 방법론 `v7.2` · **출처: GenRank.com** · `.github/workflows/weekly-snapshot.yml` **매주 월요일 03:00 KST** 자동 갱신 · 빌드·브라우저 API 호출 0회
 
@@ -24,9 +24,24 @@
 | **정적 페이지** | **총 163개 HTML** = 홈 1 + 주제 18 + **브랜드 144** (`dist/c/{category_key}/{brand_slug}/index.html`, 안전한 ASCII 슬러그 — SK하이닉스는 `sk-hynix`). `sitemap.xml`에 **163개 URL** 전부 수록. |
 | **라이브 서비스** | **https://ahnhyojune1234.github.io/ai-blind-draft/** (GitHub Pages, `/ai-blind-draft/` 하위 경로) |
 | **데이터 기준일** | GenRank.com 주간 스냅샷 측정 주 `2026-12-20` (제2026-52주) · 방법론 `v7.2` · **출처: GenRank.com** |
+| **v9 새 파일** | `downloads/v9-home-desktop.png` · `downloads/v9-result-desktop.png` · `downloads/v9-result-mobile.png` · `downloads/v9-error-state.png` · `downloads/v9-sample-review.ics` |
 | **v8 새 파일** | `downloads/v8-home-desktop.png` · `downloads/v8-result-desktop.png` · `downloads/v8-result-mobile.png` · `downloads/v8-cheatsheet.pdf`(A4 1장) · `downloads/v8-sample-review.ics`(브라우저 생성 예시) |
 | **AI 도구 사용 범위** | Pickle AI 어시스턴트를 코드 작성·빌드·테스트·UI 구성 보조에 사용했습니다. 기획·회사 선정·4문제 구성·문구·디자인 방향은 참가자 안효준(참가 번호 0249)이 정했습니다. 데이터는 GenRank API v2 실측 데이터와 공개 정보 기반으로 제작했습니다. |
 | **공모전** | GenRank.com 개발·영상 공모전 2027 — 개발 트랙, 참가 번호 0249, 안효준 |
+
+## v9 스크린샷 갤러리
+
+실제 v9 빌드(`dist/`)를 데스크톱 `1280×800`, 모바일 `390×844`로 캡처한 화면입니다. `scripts/screenshots.py`와 `scripts/test_playwright.py`가 매번 새로 만듭니다.
+
+| 홈 첫 화면 `1280×800` — 1줄 설명 + 회사 카드 6개 즉시 노출, 리허설 코스는 그리드 아래 | 결과 최상단 `1280×800` — 「이 회사에서 확인한 GenRank 실측 요약」 3칸 |
+| --- | --- |
+| ![v9 홈 첫 화면](docs/screenshots/v9-home-desktop.png) | ![v9 결과 최상단 실측 요약](docs/screenshots/v9-result-desktop.png) |
+
+| 모바일 결과 최상단 `390×844` — 3칸 요약(1+2 배치) | 없는 회사 주소 `?company=unknown` 오류 화면 `1280×800` |
+| --- | --- |
+| ![v9 모바일 결과 최상단](docs/screenshots/v9-result-mobile.png) | ![v9 오류 화면](docs/screenshots/v9-error-state.png) |
+
+다운로드 사본: `downloads/v9-home-desktop.png`, `downloads/v9-result-desktop.png`, `downloads/v9-result-mobile.png`, `downloads/v9-error-state.png`, `downloads/v9-sample-review.ics`.
 
 ## v8 스크린샷 갤러리
 
@@ -74,7 +89,7 @@ v6 공개 당시의 화면입니다. `docs/screenshots/v6-*.png`로 저장소에
 | --- | --- |
 | ![v6 모바일 결과](docs/screenshots/v6-result-mobile.png) | ![v6 면접 카드 PNG](docs/screenshots/v6-result-card-1080x1350.png) |
 
-## 디자인 시스템 (v8 · v6 계승)
+## 디자인 시스템 (v9 · v8 · v6 계승)
 
 | 구분 | 값 | 쓰임 |
 | --- | --- | --- |
@@ -91,6 +106,55 @@ v6 공개 당시의 화면입니다. `docs/screenshots/v6-*.png`로 저장소에
 | 모바일 `390×844` 기준 | 최소 터치 영역 **44px** (보기 58px · 탭 44px · 버튼 44px), 가로 넘침 0, 비교 막대 라벨 2단 배치, 카드 2열, 카드 아래 `회사 페이지`·`GenRank 원본 ↗` 링크 겹침 0 | 손가락으로 누르기 편하고 라벨이 잘리지 않게 |
 | 인쇄 (`@media print`) | A4 세로 `14mm` 여백 · 흑백 1장 · 페이지의 나머지는 숨기고 `#print-sheet`만 표시 | 면접 전날 들고 들어갈 1장 치트시트 |
 | 의도적으로 피한 AI 클리셰 | 보라/파란 그라데이션, 네온, 빛나는 유리 효과(glassmorphism), 과한 이모지 장식, 하드 오프셋 그림자, 점선 상자, 이중 테두리, **AI 편차·순위 대시보드 카드** | “AI 티 없이” 차분한 종이·잉크·코랄 한 색 |
+
+## v9에서 바꾼 것 — v8 5/6회차 `54.8 / 80` 심사평 정조준
+
+| # | v8 심사평에서 감점된 문장 | v9에서 실제로 바꾼 것 | 수정 파일 |
+| --- | --- | --- | --- |
+| 1 | **안정성** — *“오류 안내가 있다는 설명은 있으나, 오류별 화면 처리 코드는 확인되지 않습니다.”* (`0.5/3`) | `src/app.js`에 **「v9: 오류·빈 상태 전용 핸들러」** 섹션을 만들고 4종을 전부 전용 함수로 분리: `showLoadingNotice()` / `showCompanyLoadingPanel(q)`(로딩 중 안내) · `showCompanyNotFoundPanel(q)`(없는 회사 주소 `?company=unknown`) · `showSnapshotFailureNotice(message)` / `showSnapshotFormatErrorNotice()`(스냅샷 fetch 실패) · `showStorageDisabledPanel()`(localStorage 저장 불가) · `showEmptyRivalsBlock(block)`(동반 언급 0 빈 상태). `openCompanyByQuery`·`checkSnapshot`·`startup`이 이 함수들을 호출합니다. 실제 `?company=unknown` 오류 화면 캡처 `docs/screenshots/v9-error-state.png`(+ `downloads/v9-error-state.png`)를 생성하고, 아래 **「v9 오류·빈 상태 처리 (실제 코드 위치)」** 표에 함수명·파일명·화면 문구·Playwright 검증 결과를 1:1로 적었습니다 | `src/app.js`, `scripts/screenshots.py`, `scripts/test_playwright.py`, `README.md` |
+| 2 | **핵심 기능** — *“일정 저장과 인쇄 기능은 설명에 있지만, 실제 결과와 이어지는 동작은 확인되지 않습니다.”* & *“핵심 퀴즈 답은 큐레이션된 공개 정보가 많고, GenRank 결과는 순위 목록 중심 화면의 일부다.”* | 결과 화면 **최상단(`.result__head` 바로 아래·`#block-core` 위)**에 실측 데이터 기반 **「이 회사에서 확인한 GenRank 실측 요약」 3칸**(`#result-summary`) — ① 이번 주 순위·점수 ② 1위 경쟁사 · 동반 언급 수 ③ 지난주 대비 변동. 세 칸 모두 `dataInsight(cat, brand)`가 캐시된 스냅샷에서 계산한 값만 씁니다(새 API 호출 0). 아래 「실제 결과물」에 버튼 클릭으로 생성된 **실제 `.ics` 파일 앞 11줄**과 **`@media print` A4 1장 치트시트 스크린샷**을 나란히 연결했습니다 | `src/app.js` (`renderResult` · `#result-summary`), `src/styles.css` (`.summary3`, `.sumcell`), `README.md` |
+| 3 | **사용자와 문제·디자인과 만듦새** — *“첫 화면이 리허설 코스 설명으로 시작하고…”* | 홈 첫 화면 상단 설명을 **1줄**(`회사를 고르면 4문제 30초 — 핵심 사업·경쟁사·면접 포인트.`)로 압축하고, `topbar`·`.hero`·`#prep-hub`·`.picker` 상단 여백을 줄여 **첫 뷰포트(데스크톱 `1280×800` / 모바일 `390×844`)에 바로 회사 카드 6개가 통째로** 보이게 했습니다(실측: 데스크톱 카드 bottom `559px`, 모바일 카드 bottom `727px`). 리허설 코스는 그리드 아래 그대로 유지되고, 첫 방문 안내 문구도 `저장하면 면접 D-day·체크리스트·오답이 여기 모여요.`로 짧아졌습니다 | `scripts/build_site.py` (`hero_html_index`), `src/styles.css`, `src/app.js` (`renderPrepHub`), `scripts/test_playwright.py` |
+
+## v9 오류·빈 상태 처리 (실제 코드 위치)
+
+심사평 *“오류 안내가 있다는 설명은 있으나, 오류별 화면 처리 코드는 확인되지 않습니다.”* 를 대응해 `src/app.js`의 오류·빈 상태를 전부 전용 함수로 묶고 하나의 섹션(`// v9: 오류·빈 상태 전용 핸들러`)에 모았습니다. 모든 함수는 캐시된 스냅샷만 쓰고 새 API를 호출하지 않습니다(`fetch(`는 `PAGE.dataPath` 1곳뿐).
+
+| # | 오류·빈 상태 | 실제 코드 위치 (`src/app.js`) | 화면 표시 (요소 · 문구) | 동작 | `scripts/test_playwright.py` 검증 결과 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | **로딩 중 안내** — 스냅샷 확인 지연 | `showLoadingNotice()` ← `checkSnapshot()` 140ms 타이머 | `#notice-root .notice--loading` 스피너 + `최신 스냅샷을 확인하는 중이에요…` | 140ms를 넘기면 표시하고, 응답이 오면 자동으로 지움 | `PASS v5 loading state: slow snapshot shows a clean '확인하는 중' spinner notice, then clears once loaded` |
+| 1-2 | **로딩 중 안내** — 페이지에 없는 회사 딥링크 | `showCompanyLoadingPanel(q)` ← `openCompanyByQuery(q)` | `#picker-state.statepanel--loading` 스켈레톤 바 2줄 + `‘{q}’ 회사를 찾는 중이에요…` | 스냅샷에서 찾으면 바로 그 회사 1번 문제 시작(`?company=버거킹`) | `PASS v5 loading skeleton: ?company=버거킹 (not embedded on home) shows skeleton, then resolves from snapshot and starts quiz` |
+| 2 | **없는 회사 주소** (`?company=unknown`) | `showCompanyNotFoundPanel(q)` ← `openCompanyByQuery(q)` | `#picker-state.statepanel--error` **`회사를 찾지 못했어요.`** + `‘{q}’에 해당하는 회사를 목록에서 찾지 못했습니다. 주소를 확인하거나 아래에서 회사를 다시 골라 주세요.` + **`다시 시도`**(`#picker-retry`) / **`홈으로`**(`#picker-home`) | `다시 시도`는 같은 주소로 재조회, `홈으로`는 오류 패널과 `?company=`를 지우고 홈으로 복귀 | `PASS v9 error state (?company=unknown): …` · `PASS v5 invalid company: friendly error panel with [다시 시도] / [홈으로] buttons` · 캡처 `docs/screenshots/v9-error-state.png` (1280×800) |
+| 3 | **스냅샷 fetch 실패** — 네트워크 끊김·6초 타임아웃·HTTP 오류·JSON 오류 | `showSnapshotFailureNotice(message)` ← `checkSnapshot()` 실패 콜백 | `#notice-root .notice--error` **`최신 스냅샷 확인 실패 — {사유} 화면에 들어 있는 2026-12-20 데이터로 퀴즈는 그대로 진행됩니다.`** + `다시 시도` / `홈으로` | 오류 공지가 떠도 페이지에 내장된 2026-12-20 스냅샷으로 4문제 퀴즈는 그대로 시작 | `PASS v5 snapshot fetch failure: …` · `PASS v5 snapshot parse error: friendly JSON-error notice with [다시 시도] / [홈으로]` · `PASS network failure: notice shown, embedded 2026-12-20 quiz still starts offline` |
+| 3-2 | **스냅샷 형식 불일치** | `showSnapshotFormatErrorNotice()` ← `checkSnapshot()` | `#notice-root .notice--error` `스냅샷 형식이 예상과 달라 최신 주를 확인하지 못했습니다. 이 화면은 들어 있는 2026-12-20 데이터로 그대로 진행됩니다.` + `다시 시도` / `홈으로` | 내장 데이터로 계속 진행 | 위 `verify_site.py` 정적 검사 + `checkSnapshot()` 분기 |
+| 4 | **localStorage 저장 불가** | `showStorageDisabledPanel()` ← 시작 시 `if (!STORE_OK) showStorageDisabledPanel();` · `다시 시도` 재검사 | `#storage-state.statepanel--error` **`저장 기능을 쓸 수 없어요.`** + `이 브라우저에서는 localStorage가 꺼져 있어 오답 복습·내 면접 준비함·메모가 저장되지 않습니다. 퀴즈·결과 카드·PNG 저장은 그대로 쓸 수 있어요.` + `다시 시도` / `홈으로` | 저장 시도 시 `저장하지 못했어요 (브라우저 저장소를 쓸 수 없어요).`만 표시하고, 퀴즈·결과·PNG·`.ics`·치트시트는 정상 동작 | `PASS v5 localStorage disabled: friendly error panel with [다시 시도] / [홈으로], no JS errors` · `PASS v5 localStorage disabled: quiz → result → insight/next/prep blocks still render; save explains it could not persist` |
+| 5 | **빈 상태** — 동반 언급 0곳 | `showEmptyRivalsBlock(block)` ← `renderResult()` `#block-rivals` | `이번 주에는 뚜렷한 동반 언급 상대가 없어요.` (지어낸 경쟁사 0) | Q2는 `AI 6곳 중 몇 곳이 언급했나요?`로, 인사이트는 순위 이웃 기준으로 자동 대체 | `PASS desktop no_co_top entity Q2: graceful 'AI 언급 범위' fallback instead of a fabricated rival` · `PASS v5 generic no_co_top entity (샐러디): insight falls back to 순위 이웃 with real numbers` |
+| + | **페이지 데이터 손상 · 앱 시작 실패 · 404** | `#payload-state` 인라인 가드 · `try/catch` 부팅 가드 · `dist/404.html` | `페이지 데이터를 읽지 못했어요.` · `앱을 시작하지 못했어요.` · 404 요청 경로 + 18개 주제 링크 | `다시 시도`(새로고침) / `홈으로` | `PASS 404.html lists all 18 category links, brand AI 면접 퀴즈 and shows requested path` |
+
+## 실제 결과물 — `.ics` 복습 일정 샘플과 A4 1장 치트시트
+
+결과 화면에서 **`복습 일정 .ics 저장`**(`#btn-ics`)을 누르면 브라우저가 그 자리에서 만든 실제 파일입니다(`scripts/screenshots.py`가 실제 다운로드 이벤트로 저장). 아래는 `downloads/v9-sample-review.ics`(= `downloads/v8-sample-review.ics`)의 앞 11줄입니다 — CRLF 줄바꿈과 75옥텟 폴딩이 적용된 원문 그대로입니다.
+
+```ics
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//AI Interview Quiz//30s Interview Rehearsal v8//KO
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+BEGIN:VEVENT
+UID:interview-review-sk-hynix-20261226@ahnhyojune1234.github.io
+DTSTAMP:20261221T134936Z
+DTSTART:20261225T223000Z
+DTEND:20261225T230000Z
+SUMMARY:[면접 복습] SK하이닉스 30초 리허설
+```
+
+- `DTSTART:20261225T223000Z` = 면접 날짜 2026-12-26(D-5) 아침 `07:30 KST` 30분 일정. 이어지는 `DESCRIPTION:`에는 `GenRank 실측: 이번 주 1위 · 160.1점 · 지난주와 같은 1위 유지 (지난주 대비 ▼ 3.3점)` · `함께 언급되는 경쟁사: Samsung Electronics — 답변 39개에서 함께 언급 · 점수 33.0점(26.0%) 앞섬` · `측정 주 2026-12-20 · 방법론 v7.2 · 출처: GenRank.com` · `핵심 1줄(공개 정보 기반): D램·HBM…` · 회사 페이지 URL이 줄바꿈 이스케이프(`\n`)와 폴딩으로 들어갑니다.
+- 같은 결과 화면의 **`1장 인쇄하기`**(`#btn-print-cheatsheet`)가 `window.print()`로 여는 `@media print` A4 흑백 1장 치트시트가 바로 아래 스크린샷입니다(`docs/screenshots/v8-print-a4-794x1123.png`, 794×1123 — 같은 SK하이닉스 3/4 풀이).
+- Playwright 검증: `PASS v8 .ics: filename interview-review_sk-hynix_2026-12-26.ics · CRLF-only line breaks · every physical line ≤ 75 octets · folded with leading spaces`, `PASS v8 .ics DESCRIPTION: real GenRank summary …`, `PASS v8 print button: 1장 인쇄하기 calls window.print() …`, `PASS v8 @media print: only #print-sheet is shown …`.
+
+| ① 브라우저가 만든 실제 `.ics` 일정 (위 코드 블록) | ② `@media print` A4 흑백 1장 치트시트 (`docs/screenshots/v8-print-a4-794x1123.png`) |
+| --- | --- |
+| `SUMMARY:[면접 복습] SK하이닉스 30초 리허설` · `DTSTART:20261225T223000Z` · `DESCRIPTION` 실측 요약 + 회사 페이지 URL | ![v8 A4 치트시트 인쇄](docs/screenshots/v8-print-a4-794x1123.png) |
 
 ## v8에서 바꾼 것 — v7 4/6회차 `50.4 / 80`(평균 `37.0`) 심사 반영
 
@@ -249,7 +313,7 @@ projects/ai-blind-draft/
 ├── site.config.json            # base_url / repo_url / 참가 정보 (0249)
 ├── data/snapshot.json          # GenRank API v2 실측 캐시 (커밋 대상, 18주제 × 8곳 × 5주 × AI 6곳)
 ├── src/
-│   ├── app.js                  # 퀴즈 엔진 · 데이터 인사이트 · 준비함/오답 · Canvas PNG · v8 .ics/치트시트/인쇄
+│   ├── app.js                  # 퀴즈 엔진 · 데이터 인사이트 · 준비함/오답 · Canvas PNG · v8 .ics/치트시트/인쇄 · v9 오류 핸들러/상단 3칸 요약
 │   ├── styles.css              # v8 최소 UI (#FAFAFA · 흰 헤어라인 카드 · 코랄 #E05A2B) + @media print A4
 │   └── company_profiles.json   # 공개 정보 기반 18개 회사 프로필 (핵심 사업 · Q1 · Q4)
 ├── scripts/
@@ -361,8 +425,9 @@ GenRank.com 주간 데이터를 회사별 4문제 퀴즈 + 「면접 전날 요�
 ## 첫 화면 — 회사 고르기 (바로 시작)
 
 - 작은 상단바: 왼쪽 `AI 면접 퀴즈`, 오른쪽 `출처 GenRank · 12.20`.
-- 두 줄 히어로: **`면접 전날, 우리 회사 30초 퀴즈`** / `지원할 회사를 고르면 4문제로 핵심 특징·경쟁사·면접 질문을 외울 수 있어요.`
-- 히어로 바로 아래 **`내 면접 준비함`** 한 줄: 첫 방문에는 `결과 화면에서 [내 준비함에 저장]을 누르면 면접 D-day·체크리스트·오답이 여기에 모여요.` + `틀린 문제 자동 복습 · 면접 D-day · 복습 일정 .ics` · 저장 후에는 회사명·D-day 칩·`체크 1/3`·`지난 기록 3/4 (12.20)`·`메모 있음` + `이어서 준비` / `퀴즈 다시 풀기`, 오답이 있으면 `복습할 오답 N개 →`.
+- 히어로: **`면접 전날, 우리 회사 30초 퀴즈`** / 1줄 설명 `회사를 고르면 4문제 30초 — 핵심 사업·경쟁사·면접 포인트.` (v9 — 데스크톱·모바일 390px 모두 1줄)
+- 히어로 바로 아래 **`내 면접 준비함`** 한 줄: 첫 방문에는 `저장하면 면접 D-day·체크리스트·오답이 여기 모여요.` + `틀린 문제 자동 복습 · 면접 D-day · 복습 일정 .ics` · 저장 후에는 회사명·D-day 칩·`체크 1/3`·`지난 기록 3/4 (12.20)`·`메모 있음` + `이어서 준비` / `퀴즈 다시 풀기`, 오답이 있으면 `복습할 오답 N개 →`.
+- **첫 뷰포트(v9)**: 상단 여백을 압축해 데스크톱 `1280×800`에서는 회사 카드 6개(3×2)가 바로 위쪽(y≈`295–559px`)에, 모바일 `390×844`에서는 2열 3행 6개가 통째로(y≈`316–727px`) 들어오고, 「오늘 밤 3분 리허설 코스」는 그리드 아래에 그대로 이어집니다.
 - 탭: **`기업`** / **`AI·테크`** / **`전체 18개 주제 ↓`**.
 - 회사 카드: **이름 + 한 줄 분야 + `시작하기 →` + `회사 페이지` + `GenRank 원본 ↗`**. `GenRank 원본 ↗`는 버튼 밖의 작은 링크라 퀴즈를 시작하지 않고 원본 페이지만 새 탭으로 엽니다.
 - 회사 카드 아래 **「오늘 밤 3분 리허설 코스」** 3단계 카드 + **「랜덤 실전 질문 1개 먼저 보기 →」**.
@@ -409,10 +474,11 @@ GenRank.com 주간 데이터를 회사별 4문제 퀴즈 + 「면접 전날 요�
 
 ---
 
-## 결과 화면 = 「{회사} 면접 전날 요약 카드」 (v5 + v6 + v8)
+## 결과 화면 = 「{회사} 면접 전날 요약 카드」 (v5 + v6 + v8 + v9)
 
 1. 점수 배지(`3 / 4`, `4 / 4` …) + 한 줄 응원 멘트
-2. **핵심 사업·키워드** (`공개 정보 기반` 라벨) — 한 줄 요약 + 키워드 칩
+2. **이 회사에서 확인한 GenRank 실측 요약 (v9)** — 결과 최상단 `#result-summary` 3칸: ① **이번 주 순위·점수**(`1위 · 160.1점` + `AI 6곳 모두 언급`) ② **1위 경쟁사 · 동반 언급**(`Samsung Electronics` + `답변 39개에서 함께 언급`) ③ **지난주 대비 변동**(`▼ 3.3점` + `지난주와 같은 1위 유지`). 세 칸 모두 `dataInsight(cat, brand)`가 캐시된 스냅샷에서 계산한 값만 씁니다(하드코딩 0). `co_top`이 없는 회사는 순위 이웃 기준으로 대체합니다.
+3. **핵심 사업·키워드** (`공개 정보 기반` 라벨) — 한 줄 요약 + 키워드 칩
 3. **함께 언급되는 경쟁사** (`GenRank 실측`) + **이번 주 AI 언급 현황** (`GenRank 실측`) — `1위 · 160.1점 · 유지` + `지난주와 같은 1위 유지 · AI 6곳 모두 언급 · 답변 46/144회`
 4. **데이터로 찾은 면접 포인트** (`GenRank 실측`) — 1줄 면접 포인트 + 인라인 비교 막대(내 지원 코랄 / 경쟁사 / 순위 이웃) + **교차 인사이트 2장**(AI 6곳 언급 편차 · 최근 4주 점수 추세 스파크라인) + 근거 칩 + `새 API 호출 없음` 각주
 5. **바로 이어서 할 일** — ① 틀린 문제만 다시 풀기(오답 0개면 경쟁사 이동 강조) ② 경쟁사 바로 도전하기 ③ 1줄 면접 답변 메모
@@ -458,7 +524,7 @@ python3 scripts/build_site.py    # data/snapshot.json + src/company_profiles.jso
 python3 scripts/verify_site.py   # 비밀값·JSON·프로필·메타·링크·v5·v6·v7·v8 요구사항·OG·스크린샷 검증 (실패 시 exit 1)
 ```
 
-- v8 업그레이드는 **이미 받아 둔 `data/snapshot.json`과 `data/raw/` 캐시만으로 빌드**했습니다. 새 API 호출은 0회입니다.
+- v8·v9 업그레이드는 **이미 받아 둔 `data/snapshot.json`과 `data/raw/` 캐시만으로 빌드**했습니다. 새 API 호출은 0회입니다.
 - `scripts/build_data.py`는 `GENRANK_API_KEY` 환경변수만 읽고, 키를 출력·기록하지 않습니다.
 - 호출 간격 2.2초(분당 약 27회 < 대회 개발 트랙 30회/분), `429`/`503`은 `Retry-After`만큼 기다렸다가 최대 4회 재시도합니다.
 - 응답은 `data/raw/`에 캐시합니다(`.gitignore`에 포함). 스냅샷에는 `week_start`, `previous_week`, `edition`, `methodology_version`, `generated_at`, 6개 AI 패널과 가중치, 카테고리별 상위 8개 브랜드(순위·점수·지난주 순위·최근 5주 기록·AI별 4주 언급 횟수·동반 언급·GenRank 링크·질문)가 들어갑니다.
@@ -483,7 +549,9 @@ python3 scripts/verify_site.py   # 비밀값·JSON·프로필·메타·링크·v
 
 ---
 
-## 오류 처리 4종 · 빈 결과 · 느린 응답 · 저장소 비활성 처리 (v5·v7·v8)
+## 오류 처리 4종 · 빈 결과 · 느린 응답 · 저장소 비활성 처리 (v5·v7·v8·v9)
+
+> **v9 전용 핸들러 (`src/app.js`)** — 로딩 `showLoadingNotice()` · `showCompanyLoadingPanel(q)` / 없는 회사 `showCompanyNotFoundPanel(q)` / 스냅샷 실패 `showSnapshotFailureNotice(message)` · `showSnapshotFormatErrorNotice()` / localStorage `showStorageDisabledPanel()` / 빈 상태 `showEmptyRivalsBlock(block)`. 함수명·화면 문구·Playwright 검증 결과는 위 **「v9 오류·빈 상태 처리 (실제 코드 위치)」** 표에 1:1로 정리했습니다.
 
 > **오류 처리 4종 요약** — ① **로딩(느린 응답)**: 140ms 넘으면 스피너 공지, 6초 타임아웃 안내 ② **딥링크/없는 회사**: `?company=invalid` 오류 패널(`다시 시도`/`홈으로`), 없는 정적 주소는 `404.html` ③ **스냅샷 fetch 실패·JSON 파싱 오류**: 오류 공지 + 페이지 내장 2026-12-20 데이터로 퀴즈 계속 ④ **`localStorage` 비활성**: 「저장 기능을 쓸 수 없어요」 패널, 퀴즈·결과·PNG·공유·`.ics`·치트시트는 정상 동작. 브랜드 페이지도 payload 누락 시 `홈으로`가 `../../../index.html`로 동작합니다.
 
@@ -499,17 +567,17 @@ python3 scripts/verify_site.py   # 비밀값·JSON·프로필·메타·링크·v
 
 ---
 
-## 디자인 근거 (v3 미학 유지 · v4 회사 우선 · v5 이어하기 · v6 정교화 · v7 정적 페이지 · v8 3분 리허설)
+## 디자인 근거 (v3 미학 유지 · v4 회사 우선 · v5 이어하기 · v6 정교화 · v7 정적 페이지 · v8 3분 리허설 · v9 첫 화면 압축·3칸 요약)
 
 “대중이 쓰기 쉽게, 간단하게, AI 티 없이”가 기준입니다.
 
 - **색**: `#FAFAFA` 배경, `#FFFFFF` 카드 + `1px solid #E5E7EB`, `#111827` 먹색, `#4B5563`·`#5F6775`·`#6B7280` 회색, 강조색은 코랄 `#E05A2B` 하나. 작은 코랄 글자·주요 버튼 배경에는 같은 계열의 더 진한 `#B8431B`(흰 글자 5.4:1)를 써서 작은 글자도 AA 4.5:1 이상. 피드백에만 초록(`#15803D` on `#ECFDF5`)·빨강(`#B91C1C` on `#FEF2F2`)을 아주 좁게 씁니다. 그라데이션·유리 효과·하드 오프셋 그림자·점선 상자·이중 테두리 없음.
 - **타이포**: Pretendard / Noto Sans KR / Noto Sans CJK KR 산세리프 하나. 숫자는 `tabular-nums`(순위·점수·D-day·날짜·비교 막대 값·D-day 칩·스파크라인 주차). 명조·모노 없음.
-- **첫 화면(1280×800)**: 상단바 한 줄 → 히어로 두 줄 → `내 면접 준비함`(첫 방문엔 재방문 안내 바 한 줄, 저장 후엔 회사·D-day 카드) → 탭 세 개 → 회사 카드 3×2(6곳, 모두 접힘선 위) → 그 아래 「오늘 밤 3분 리허설 코스」 3단계 헤어라인 카드(설명을 읽지 않아도 바로 랜덤 질문으로 시작하는 감각). 모바일 390×844에서는 2열 3행 카드 아래 3단계 카드가 1열 3장입니다.
+- **첫 화면(1280×800 / 390×844)**: 상단바 한 줄 → 히어로(제목 + v9 1줄 설명) → `내 면접 준비함`(첫 방문엔 재방문 안내 바 한 줄, 저장 후엔 회사·D-day 카드) → 탭 세 개 → 회사 카드 3×2(데스크톱 6곳, bottom `559px`) / 2열 3행(모바일 6곳, bottom `727px`) → 그 아래 「오늘 밤 3분 리허설 코스」 3단계 헤어라인 카드(설명을 읽지 않아도 바로 랜덤 질문으로 시작하는 감각). 모바일 390×844에서는 2열 3행 카드 아래 3단계 카드가 1열 3장입니다.
 - **회사 카드**: `이름` · `순위` · `분야` · `시작하기 →` · 아래 왼쪽 작은 `회사 페이지`(개별 브랜드 URL) · 오른쪽 작은 `GenRank 원본 ↗`. 모바일에서 두 링크 모두 28px 이상 터치 영역이며 서로 겹치지 않습니다. 호버/포커스/눌림 상태 전환.
 - **브랜드 개별 페이지(v7)**: 상단바 → 브레드크럼(회사 고르기 / 주제 / 제2026-52주) → 회사명 + 이번 주 순위·점수 요약 + `4문제 퀴즈 바로 풀기 →` → 2×2 실측 카드(순위·점수 / AI 6곳 편차 / 최근 4주 스파크라인 / 1위 경쟁사 격차) → 2장의 `면접 핵심 1줄`(공개 정보 기반 참고 · GenRank 실측) → `GenRank 원본 ↗` → 같은 주제 8곳 → 더 알아보기. JS를 켜면 이 정적 화면이 즉시 그 회사 1번 문제로 바뀝니다.
 - **퀴즈 카드**: 회사명(+`· 오답 복습`) + `1 / 4` + 진행 막대 → `1번 · 핵심 사업·특징` → 질문 한 줄 → 보기 4개(A·B·C·D, 모바일 58px) → 즉시 피드백(AA 대비) → 큰 `다음 문제`.
-- **결과 카드**: 점수 배지 + 회사명 → 핵심 사업·키워드 → 경쟁사 / AI 언급 현황 2단 → 데이터로 찾은 면접 포인트(코랄 막대 하나 + 회색 막대 / 데스크톱 2열·모바일 1열의 **AI 6곳 편차 카드 + 최근 4주 스파크라인 카드** / 근거 칩) → 바로 이어서 할 일 3개 카드 → 내 면접 준비함 → **면접 전날 실전 액션**(버튼 3개 + 치트시트 미리보기) → 연습 질문 → GenRank 원본 링크 → 버튼 4개 → 투명 안내 문구.
+- **결과 카드**: 점수 배지 + 회사명 → **이 회사에서 확인한 GenRank 실측 요약 3칸(v9)** → 핵심 사업·키워드 → 경쟁사 / AI 언급 현황 2단 → 데이터로 찾은 면접 포인트(코랄 막대 하나 + 회색 막대 / 데스크톱 2열·모바일 1열의 **AI 6곳 편차 카드 + 최근 4주 스파크라인 카드** / 근거 칩) → 바로 이어서 할 일 3개 카드 → 내 면접 준비함 → **면접 전날 실전 액션**(버튼 3개 + 치트시트 미리보기) → 연습 질문 → GenRank 원본 링크 → 버튼 4개 → 투명 안내 문구.
 - **인쇄(v8)**: `@media print`에서 상단바·홈·퀴즈·버튼·푸터·안내 블록을 모두 숨기고 `#print-sheet`만 남깁니다. A4 세로 `@page { size: A4; margin: 14mm }`, 흑백 1장, 회사명·순위·경쟁사·오답 복습 질문·내 답변 메모만 담습니다. 화면의 「1장 인쇄하기」가 `window.print()`를 부르며, 인쇄 대화상자에서 PDF로 저장해도 같은 1장이 나옵니다.
 - **모바일 390×844 기준**: 최소 터치 영역 44px(탭·버튼·체크리스트·날짜 입력), 보기 58px, 비교 막대는 `이름 · 점수` 윗줄 + 막대 아랫줄의 2단 그리드라 긴 이름(`Samsung Electronics`)도 잘리지 않음, 모든 카드·그리드에 `minmax(0, 1fr)`와 `min-width: 0`으로 가로 넘침 0.
 - **문구**: 「AI 기반」「한눈에」「인사이트」 같은 빈말 없이, 이 퀴즈에서 실제로 일어나는 일(4문제, GenRank 실측 값, 공개 정보 참고, 내 브라우저에만 저장)만 적었습니다.
@@ -534,8 +602,8 @@ python3 scripts/verify_site.py
 python3 scripts/test_playwright.py   # playwright + chromium 필요
 ```
 
-- **`verify_site.py`** — 비밀값 검사 · 스냅샷 유효성(18개 카테고리 × 8개 브랜드 × 5주 기록 × 6개 AI 표면) · `company_profiles.json` 유효성 · 모든 페이지 메타/OG/canonical/JSON-LD/상대 링크 · 홈 회사 고르기(6+12, 담배 브랜드 0) · 18개 주제 페이지(8곳 SSR 카드 + GenRank 링크) · 오해성 추천 빈도 문구 0건 · 결과 카드 `blog.naver.com` 0건 · OG 1200×630 · sitemap/robots/404 · 워크플로 템플릿 · **v5 검사**(홈 18개·주제 144개 카드의 `GenRank 원본 ↗` 실제 `gr_url` 일치, `#prep-hub` 위치, app.js의 인사이트·준비함·오류/로딩 상태 구현과 하드코딩 0·새 API 호출 0, v5 CSS 클래스, README의 전체 `/api/v2/...` 경로 9개가 `build_data.py` 호출과 일치, v5 스크린샷 존재) · **v6 검사**(app.js의 `aiSpreadOf`·`trend4Of`·`sparkSvg`·첫 방문 재방문 바 구현, 하드코딩 숫자·브랜드 0 · 새 API 호출 0, 데이터 부족 시 조용한 생략 가드, v6 CSS 토큰·스파크라인·44px·`grid-template-areas`, WCAG AA 텍스트 대비 7상, README 갤러리·디자인 시스템 표·배치 순서, v6 스크린샷 6장의 정확한 픽셀 크기) · **v7 검사**(144개 ASCII 슬러그·`sk-hynix` 결정성, 정적 HTML 정확히 163장·`sitemap.xml` 163개 URL·중복 0, 144개 브랜드 페이지 각각의 고유 title/description/og:title·canonical·og:url·OG·JSON-LD·payload, JS 없는 첫 본문 실측 사실 일치, AI 6곳 편차·최근 4주 추세 수치+정적 SVG 스파크라인·경쟁사 격차 일치, 면접 핵심 1줄 출처 분리, `GenRank 원본 ↗`·홈/주제/같은 주제 7곳 링크·상대 링크 무결성, 163개 제목 전부 중복 0, 홈 18개·주제 144개 카드의 `회사 페이지` 링크, 브랜드 모드 app.js 자동 시작·깨끗한 공유 주소) · **v8 검사**(`#weekly-twists`·반전 카드·`.findings` 완전 제거, 홈 `#rehearsal-course` 3단계 카드 구조·문구·`#btn-random-quiz` 연결·하단 문구, 재방문 바 `복습 일정 .ics`, app.js `.ics` 생성 로직·이스케이프·75옥텟 폴딩·`SUMMARY:[면접 복습] … 30초 리허설`·`출처: GenRank.com`·하드코딩 0, `window.print()`·`#print-sheet`, CSS `.rehearsal*`/`.stepcard*`/`.cheatsheet*`/`@media print` A4, README 상단 20줄 안의 정의·라이브 URL·실행 명령·API 9경로 한 줄 요약·`.ics`·A4 치트시트·163개 URL·주간 워크플로, v8 스크린샷 4장 정확한 픽셀 크기).
-- **`test_playwright.py`** — 데스크톱 1280×800 회사 고르기 접힘선 위·탭 전환, SK하이닉스 Q1 오답 → Q2~Q4 정답 → 3/4 결과, 즉시 피드백, PNG 1080×1350 다운로드, 공유·질문 복사·다시 풀기·다른 회사 풀기, `?company=` 딥링크·없는 회사 오류 패널, 맘스터치 일반 4문제·샐러디 대체 문제, 404, 네트워크 실패 오프라인 시작, `/ai-blind-draft/` 하위 경로, 모바일 390×844, 18개 주제 페이지 + v5·v6·v7 기능 + **v8 검증**(홈에 반전 카드 0·리허설 코스 3단계 카드·랜덤 질문 버튼 클릭 → 회사 1곳 `1 / 4` 즉시 진입, 결과 `.ics` 다운로드 이벤트 + RFC 5545 내용(VCALENDAR/VEVENT/`SUMMARY:[면접 복습] SK하이닉스 30초 리허설`/`DTSTART:20261225T223000Z`/`DESCRIPTION` 실측·경쟁사·측정 주·URL·`출처: GenRank.com`/CRLF·75옥텟 폴딩)/D-day 날짜 변경 반영/미입력 시 내일 기본값, `치트시트 복사` 클립보드 문구, `1장 인쇄하기` → `window.print()` 호출, `emulate_media(media='print')`에서 `#print-sheet`만 보이고 네비/버튼/다른 블록 숨김 + A4 인쇄 내용 검증, 144개 브랜드 URL 직접 진입 검증, 모바일 390×844 무넘침·실전 액션 버튼/치트시트 레이아웃 검증).
+- **`verify_site.py`** — 비밀값 검사 · 스냅샷 유효성(18개 카테고리 × 8개 브랜드 × 5주 기록 × 6개 AI 표면) · `company_profiles.json` 유효성 · 모든 페이지 메타/OG/canonical/JSON-LD/상대 링크 · 홈 회사 고르기(6+12, 담배 브랜드 0) · 18개 주제 페이지(8곳 SSR 카드 + GenRank 링크) · 오해성 추천 빈도 문구 0건 · 결과 카드 `blog.naver.com` 0건 · OG 1200×630 · sitemap/robots/404 · 워크플로 템플릿 · **v5 검사**(홈 18개·주제 144개 카드의 `GenRank 원본 ↗` 실제 `gr_url` 일치, `#prep-hub` 위치, app.js의 인사이트·준비함·오류/로딩 상태 구현과 하드코딩 0·새 API 호출 0, v5 CSS 클래스, README의 전체 `/api/v2/...` 경로 9개가 `build_data.py` 호출과 일치, v5 스크린샷 존재) · **v6 검사**(app.js의 `aiSpreadOf`·`trend4Of`·`sparkSvg`·첫 방문 재방문 바 구현, 하드코딩 숫자·브랜드 0 · 새 API 호출 0, 데이터 부족 시 조용한 생략 가드, v6 CSS 토큰·스파크라인·44px·`grid-template-areas`, WCAG AA 텍스트 대비 7상, README 갤러리·디자인 시스템 표·배치 순서, v6 스크린샷 6장의 정확한 픽셀 크기) · **v7 검사**(144개 ASCII 슬러그·`sk-hynix` 결정성, 정적 HTML 정확히 163장·`sitemap.xml` 163개 URL·중복 0, 144개 브랜드 페이지 각각의 고유 title/description/og:title·canonical·og:url·OG·JSON-LD·payload, JS 없는 첫 본문 실측 사실 일치, AI 6곳 편차·최근 4주 추세 수치+정적 SVG 스파크라인·경쟁사 격차 일치, 면접 핵심 1줄 출처 분리, `GenRank 원본 ↗`·홈/주제/같은 주제 7곳 링크·상대 링크 무결성, 163개 제목 전부 중복 0, 홈 18개·주제 144개 카드의 `회사 페이지` 링크, 브랜드 모드 app.js 자동 시작·깨끗한 공유 주소) · **v8 검사**(`#weekly-twists`·반전 카드·`.findings` 완전 제거, 홈 `#rehearsal-course` 3단계 카드 구조·문구·`#btn-random-quiz` 연결·하단 문구, 재방문 바 `복습 일정 .ics`, app.js `.ics` 생성 로직·이스케이프·75옥텟 폴딩·`SUMMARY:[면접 복습] … 30초 리허설`·`출처: GenRank.com`·하드코딩 0, `window.print()`·`#print-sheet`, CSS `.rehearsal*`/`.stepcard*`/`.cheatsheet*`/`@media print` A4, README 상단 20줄 안의 정의·라이브 URL·실행 명령·API 9경로 한 줄 요약·`.ics`·A4 치트시트·163개 URL·주간 워크플로, v8 스크린샷 4장 정확한 픽셀 크기) · **v9 검사**(전용 오류·빈 상태 핸들러 8개 함수명·섹션·호출부 검사, app.js 하드코딩 0·`fetch(` 1회 유지, 결과 상단 3칸 `#result-summary`·`summary3`·`dataInsight` 연결과 `.result__head` 다음·`#block-core` 앞 배치, `.summary3`/`.sumcell` CSS, 1줄 히어로 설명·상단 여백 CSS·카드 그리드가 리허설 코스보다 앞, 정적 HTML 163장·sitemap 163 URL 유지, README 오류 표·실제 `.ics` 샘플·A4 인쇄 스크린샷·v9 갤러리·배치 순서, v9 스크린샷 4장 정확한 픽셀 크기) — **455/455 통과**.
+- **`test_playwright.py`** — 데스크톱 1280×800 회사 고르기 접힘선 위·탭 전환, SK하이닉스 Q1 오답 → Q2~Q4 정답 → 3/4 결과, 즉시 피드백, PNG 1080×1350 다운로드, 공유·질문 복사·다시 풀기·다른 회사 풀기, `?company=` 딥링크·없는 회사 오류 패널, 맘스터치 일반 4문제·샐러디 대체 문제, 404, 네트워크 실패 오프라인 시작, `/ai-blind-draft/` 하위 경로, 모바일 390×844, 18개 주제 페이지 + v5·v6·v7 기능 + **v8 검증**(홈에 반전 카드 0·리허설 코스 3단계 카드·랜덤 질문 버튼 클릭 → 회사 1곳 `1 / 4` 즉시 진입, 결과 `.ics` 다운로드 이벤트 + RFC 5545 내용(VCALENDAR/VEVENT/`SUMMARY:[면접 복습] SK하이닉스 30초 리허설`/`DTSTART:20261225T223000Z`/`DESCRIPTION` 실측·경쟁사·측정 주·URL·`출처: GenRank.com`/CRLF·75옥텟 폴딩)/D-day 날짜 변경 반영/미입력 시 내일 기본값, `치트시트 복사` 클립보드 문구, `1장 인쇄하기` → `window.print()` 호출, `emulate_media(media='print')`에서 `#print-sheet`만 보이고 네비/버튼/다른 블록 숨김 + A4 인쇄 내용 검증, 144개 브랜드 URL 직접 진입 검증, 모바일 390×844 무넘침·실전 액션 버튼/치트시트 레이아웃 검증) + **v9 검증**(데스크톱 1280×800 첫 화면 1줄 설명·회사 카드 6개 bottom ≤ 620px·리허설 코스는 그리드 아래, 모바일 390×844 첫 화면 1줄 설명/제목·2열 3행 6개 카드 전체가 뷰포트 안(bottom ≤ 844px), 결과 최상단 3칸 요약의 정확한 값(1위 · 160.1점 / Samsung Electronics · 답변 39개 / ▼ 3.3점)과 애플 재계산(하드코딩 0), 모바일 1+2 요약 배치, `?company=unknown` 오류 화면 1280×800 캡처·`docs/screenshots/v9-error-state.png` 크기·`[홈으로]` 복귀) — **222/222 통과**.
 
 ---
 
@@ -557,5 +625,5 @@ python3 scripts/test_playwright.py   # playwright + chromium 필요
 - 인쇄 치트시트는 브라우저의 인쇄 기능(`@media print`, A4 세로 14mm 여백)을 씁니다. 브라우저·프린터마다 여백·글꼴 두께가 조금 다를 수 있고, 긴 메모는 페이지 넘침을 피하지 못할 수 있습니다.
 - 홈 `기업` 탭은 `orgs-companies` 상위 6곳(담배 브랜드 제외)으로 고정되어 있습니다. 다음 갱신 때 상위 8곳 구성이 크게 바뀌면 `src/company_profiles.json`의 `tabs.company.ids`도 함께 확인하는 것이 좋습니다.
 - 면접 카드 PNG는 브라우저 폰트로 그리므로 기기에 따라 굵기 표현이 조금 다를 수 있습니다. 아주 긴 이름/문장은 2~3줄에서 `…`로 잘립니다.
-- 공개 저장소(`https://github.com/ahnhyojune1234/ai-blind-draft`)와 GitHub Pages 라이브 배포(`https://ahnhyojune1234.github.io/ai-blind-draft/`)는 v8 기준으로 로컬 빌드·검증 후 커밋·푸시·배포합니다. 공모전 재제출은 사용자 확인 후 진행합니다. 남은 일(사람이 직접): ① 저장소 Secret `GENRANK_API_KEY` 등록(주간 자동 갱신용, 선택) ② 공모전 개발 트랙 최종 재제출.
+- 공개 저장소(`https://github.com/ahnhyojune1234/ai-blind-draft`)와 GitHub Pages 라이브 배포(`https://ahnhyojune1234.github.io/ai-blind-draft/`)는 v9 기준으로 로컬 빌드·검증 후 커밋·푸시·배포합니다. 공모전 재제출은 사용자 확인 후 진행합니다. 남은 일(사람이 직접): ① 저장소 Secret `GENRANK_API_KEY` 등록(주간 자동 갱신용, 선택) ② 공모전 개발 트랙 최종 재제출.
 - 스크린샷·Playwright 테스트를 다시 돌리려면 `pip install playwright pillow`와 `python3 -m playwright install chromium`이 필요합니다(사이트 빌드에는 불필요).

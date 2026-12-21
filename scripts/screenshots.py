@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate docs/screenshots/, downloads/v5-*.png, v6-*.png, v7-*.png and v8-* with a headless browser.
+"""Regenerate docs/screenshots/, downloads/v5-*.png, v6-*.png, v7-*.png, v8-* and v9-* with a headless browser.
 
 Requirements (not needed to build the site):
     pip install playwright pillow
@@ -12,7 +12,14 @@ Plays a full 4-question round for SK하이닉스 with the curated answers
 (Q1 deliberately wrong once so the localStorage 「복습할 오답」 queue has one item,
 Q2-Q4 correct -> 3/4 summary card from real GenRank.com data), then saves it to
 「내 면접 준비함」 with an interview date (D-day), one checklist item and a 1-line
-memo, and captures (v8):
+memo, and captures (v9):
+    docs/screenshots/v9-home-desktop.png      1280x800 (fresh home first viewport: 1-line subtitle + 6 company cards + rehearsal below)
+    docs/screenshots/v9-result-desktop.png    1280x800 (result top: 「이 회사에서 확인한 GenRank 실측 요약」 3 cells)
+    docs/screenshots/v9-result-mobile.png     390x844  (mobile result top with the 3-cell summary)
+    docs/screenshots/v9-error-state.png       1280x800 (?company=unknown error panel)
+    downloads/v9-home-desktop.png · downloads/v9-result-desktop.png · downloads/v9-result-mobile.png · downloads/v9-error-state.png
+    downloads/v9-sample-review.ics          same browser-generated RFC 5545 sample as v8-sample-review.ics
+and also captures (v8):
     downloads/v8-home-desktop.png          1280x800  (home 「오늘 밤 3분 리허설 코스」 + 랜덤 질문 버튼)
     downloads/v8-result-desktop.png        1280x800  (result 「면접 전날 실전 액션」: .ics · 치트시트)
     downloads/v8-result-mobile.png         390x844   (mobile result 실전 액션 + 치트시트)
@@ -124,6 +131,8 @@ def main() -> int:
             old.unlink()
     for old in DOWNLOADS.glob("v8-*"):
         old.unlink()
+    for old in DOWNLOADS.glob("v9-*"):
+        old.unlink()
 
     httpd = Quiet(("127.0.0.1", 0), functools.partial(Handler, directory=str(DIST)))
     port = httpd.server_address[1]
@@ -159,6 +168,9 @@ def main() -> int:
         d.screenshot(path=str(OUT / "v6-home-fresh-1280x800.png"))
         d.screenshot(path=str(OUT / "v7-home-1280x800.png"))
         d.screenshot(path=str(DOWNLOADS / "v7-home-desktop.png"))
+        # v9: fresh home first viewport (1-line subtitle + 6 company cards + rehearsal course below)
+        d.screenshot(path=str(OUT / "v9-home-desktop.png"))
+        d.screenshot(path=str(DOWNLOADS / "v9-home-desktop.png"))
         d.screenshot(path=str(OUT / "v8-home-top-1280x800.png"))
         d.evaluate("() => { const el = document.querySelector('#rehearsal-course'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 150, behavior: 'instant' }); }")
         d.wait_for_timeout(250)
@@ -217,6 +229,13 @@ def main() -> int:
         d.wait_for_timeout(150)
 
         d.screenshot(path=str(OUT / "desktop-reveal-1280x800.png"))
+        # v9: result top — 「이 회사에서 확인한 GenRank 실측 요약」 3 cells right under the score badge
+        d.evaluate("() => { const el = document.querySelector('#result-view'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 12, behavior: 'instant' }); }")
+        d.wait_for_timeout(250)
+        d.mouse.move(640, 8)
+        d.wait_for_timeout(100)
+        d.screenshot(path=str(OUT / "v9-result-desktop.png"))
+        d.screenshot(path=str(DOWNLOADS / "v9-result-desktop.png"))
         d.screenshot(path=str(OUT / "desktop-reveal-full.png"), full_page=True)
         d.screenshot(path=str(DOWNLOADS / "v5-result-desktop.png"), full_page=True)
         d.screenshot(path=str(DOWNLOADS / "v6-result-desktop.png"), full_page=True)
@@ -245,6 +264,7 @@ def main() -> int:
         with d.expect_download(timeout=15000) as dl_ics:
             d.click("#btn-ics")
         dl_ics.value.save_as(str(DOWNLOADS / "v8-sample-review.ics"))
+        dl_ics.value.save_as(str(DOWNLOADS / "v9-sample-review.ics"))
         d.wait_for_timeout(400)
         d.screenshot(path=str(OUT / "v8-result-ics-1280x800.png"))
         # print sheet: A4 PDF (1 page) + A4-sized print-media screenshot
@@ -318,6 +338,17 @@ def main() -> int:
         bp.screenshot(path=str(DOWNLOADS / "v7-brand-quiz.png"))
         bctx.close()
 
+        # ---- v9: missing company error state (?company=unknown)
+        ectx = browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1)
+        ep = ectx.new_page()
+        ep.goto(base + "/index.html?company=unknown", wait_until="networkidle")
+        ep.wait_for_selector("#picker-state.statepanel--error", timeout=6000)
+        ep.wait_for_timeout(300)
+        ep.mouse.move(640, 8)
+        ep.screenshot(path=str(OUT / "v9-error-state.png"))
+        ep.screenshot(path=str(DOWNLOADS / "v9-error-state.png"))
+        ectx.close()
+
         # ---- mobile 390x844
         # dpr 2 -> docs legacy screenshots (mobile-390x844.png ...)
         # dpr 1 -> exact 390x844 v6 gallery + downloads (v6-home-mobile.png, v6-result-mobile.png)
@@ -364,6 +395,13 @@ def main() -> int:
                 m.screenshot(path=str(OUT / "mobile-reveal-390x844.png"))
                 m.screenshot(path=str(OUT / "mobile-reveal-full.png"), full_page=True)
             else:
+                # v9: mobile result top with the 3-cell GenRank summary
+                m.evaluate("() => { const el = document.querySelector('#result-view'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 8, behavior: 'instant' }); }")
+                m.wait_for_timeout(250)
+                m.mouse.move(195, 6)
+                m.wait_for_timeout(100)
+                m.screenshot(path=str(OUT / "v9-result-mobile.png"))
+                m.screenshot(path=str(DOWNLOADS / "v9-result-mobile.png"))
                 m.evaluate("() => { const el = document.querySelector('#block-insight'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 8, behavior: 'instant' }); }")
                 m.wait_for_timeout(300)
                 m.mouse.move(195, 6)
@@ -400,7 +438,9 @@ def main() -> int:
                  "v6-result-card-1080x1350.png", "v7-home-desktop.png", "v7-brand-sk-hynix.png",
                  "v7-brand-quiz.png", "v7-result-desktop.png", "v7-home-mobile.png", "v7-result-mobile.png",
                  "v7-result-card-1080x1350.png", "v8-home-desktop.png", "v8-result-desktop.png",
-                 "v8-result-mobile.png", "v8-cheatsheet.pdf", "v8-sample-review.ics"):
+                 "v8-result-mobile.png", "v8-cheatsheet.pdf", "v8-sample-review.ics",
+                 "v9-home-desktop.png", "v9-result-desktop.png", "v9-result-mobile.png",
+                 "v9-error-state.png", "v9-sample-review.ics"):
         f = DOWNLOADS / name
         print(f"wrote downloads/{name} ({f.stat().st_size // 1024} KB)" if f.exists() else f"MISSING downloads/{name}")
     return 0
