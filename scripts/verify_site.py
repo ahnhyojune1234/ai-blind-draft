@@ -1272,11 +1272,14 @@ def main() -> int:
         sz = png_size(fp) if fp.exists() else None
         if sz != dims:
             v8_shot_bad.append((fname, sz))
-    for fname in ("v8-home-desktop.png", "v8-result-desktop.png", "v8-result-mobile.png"):
-        fp = ROOT.parents[1] / "downloads" / fname
-        if not fp.exists():
-            v8_shot_bad.append(("downloads/" + fname, None))
-    check("v8 screenshots exist at exact sizes in docs/screenshots (1280×800 desktop, 390×844 mobile) and downloads/v8-*.png",
+    ws_downloads = ROOT.parents[1] / "downloads"
+    if ws_downloads.is_dir():
+        # Workspace-only delivery folder (not committed): verify the v8 copies when present.
+        for fname in ("v8-home-desktop.png", "v8-result-desktop.png", "v8-result-mobile.png"):
+            fp = ws_downloads / fname
+            if not fp.exists():
+                v8_shot_bad.append(("downloads/" + fname, None))
+    check("v8 screenshots exist at exact sizes in docs/screenshots (1280×800 desktop, 390×844 mobile, 794×1123 A4 print) + downloads/v8-*.png when in workspace",
           not v8_shot_bad, v8_shot_bad)
     check("v7 dist has 144 brand index pages + home + 18 categories and no leftover Korean/non-ASCII slug folders",
           sum(1 for _p in (DIST / "c").glob("*/*/index.html")) == 144
