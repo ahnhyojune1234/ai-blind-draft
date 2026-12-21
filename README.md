@@ -1,17 +1,27 @@
-# AI 면접 퀴즈 · 면접 전날, 우리 회사 30초 퀴즈 (v4)
+# AI 면접 퀴즈 · 면접 전날, 우리 회사 30초 퀴즈 (v5)
 
 ## 3초 요약
 
 | 항목 | 내용 |
 | --- | --- |
-| **한 줄 정의** | 지원할 회사를 고르면 4문제로 핵심 사업·경쟁사·최근 AI 언급 추세·면접 연습 질문을 외우는 정적 웹 퀴즈 (가입 없음, 0 API 호출로 동작) |
-| **해결하는 문제** | 면접 전날, 여러 회사의 사업 특징·경쟁사·최근 AI 언급 흐름을 짧은 시간에 머리에 넣기 어렵습니다. 회사별 4문제 퀴즈와 「면접 전날 요약 카드」로 바꿔 바로 외울 수 있게 합니다. |
-| **GenRank 데이터의 새로운 쓰임** | GenRank.com API v2 주간 실측 데이터(언급 순위·점수·지난주 대비 변동·함께 언급되는 경쟁사)를 순위표로만 보여 주지 않고, 회사별 4문제 퀴즈의 정답·해설과 요약 카드의 `GenRank 실측` 항목으로 변환합니다. 데이터는 이미 받아 둔 스냅샷(`data/snapshot.json`)만 사용하고 브라우저·빌드 시 API 호출은 0회입니다. |
+| **한 줄 정의** | 지원할 회사를 고르면 4문제로 핵심 사업·경쟁사·최근 AI 언급 추세·면접 연습 질문을 외우고, **실측 데이터에서 뽑은 차별화 면접 포인트**와 **내 면접 준비함(localStorage)** 으로 이어서 준비하는 정적 웹 퀴즈 (가입 없음, 0 API 호출로 동작) |
+| **해결하는 문제** | 면접 전날, 여러 회사의 사업 특징·경쟁사·최근 AI 언급 흐름을 짧은 시간에 머리에 넣기 어렵습니다. 회사별 4문제 퀴즈 → 「면접 전날 요약 카드」 → 「데이터로 찾은 면접 포인트」 → 「바로 이어서 할 일 3가지」 → 「내 면접 준비함」으로 바꿔, 퀴즈 한 판이 실제 면접 준비로 이어지게 합니다. |
+| **GenRank 데이터의 새 쓰임** | GenRank.com API v2 주간 실측 데이터(언급 순위·점수·지난주 대비 변동·함께 언급되는 경쟁사·AI 6곳별 언급 횟수)를 순위표로만 보여 주지 않고 ① 회사별 4문제의 정답·해설 ② **데이터로 찾은 면접 포인트**(점수 격차·% 차·동반 언급 답변 수·AI 6곳 중 동시 언급 수·지난주 대비 변동·차별화 1줄 + 인라인 비교 막대) ③ 요약 카드·PNG의 근거 수치로 변환합니다. 데이터는 이미 받아 둔 스냅샷(`data/snapshot.json`)만 사용하고 브라우저·빌드 시 API 호출은 0회입니다. |
 | **라이브 서비스** | **https://ahnhyojune1234.github.io/ai-blind-draft/** (GitHub Pages, `/ai-blind-draft/` 하위 경로) |
 | **공개 저장소** | https://github.com/ahnhyojune1234/ai-blind-draft |
 | **데이터 기준일** | GenRank.com 주간 스냅샷 측정 주 `2026-12-20` (제2026-52주) · 방법론 `v7.2` · **출처: GenRank.com** |
 | **AI 도구 사용 범위** | Pickle AI 어시스턴트를 코드 작성·빌드·테스트·UI 구성 보조에 사용했습니다. 기획·회사 선정·4문제 구성·문구·디자인 방향은 참가자 안효준(참가 번호 0249)이 정했습니다. 데이터는 GenRank API v2 실측 데이터와 공개 정보 기반으로 제작했습니다. |
 | **공모전** | GenRank.com 개발·영상 공모전 2027 — 개발 트랙, 참가 번호 0249, 안효준 |
+
+## v5에서 새로 해결한 것 — 1차 AI 심사에서 감점된 TOP 5 → 실제 구현
+
+| # | 심사 항목 | v5에서 실제로 만든 것 | 수정 파일 |
+| --- | --- | --- | --- |
+| 1 | **데이터의 새 쓰임** | 결과 화면·PNG 카드에 **「데이터로 찾은 면접 포인트」** 블록. 스냅샷에서 자동 계산한 ① 경쟁사 대비 점수 격차(점·%) ② 함께 언급된 답변 수 ③ AI 6곳 중 두 회사가 모두 언급된 곳 수 ④ 지난주 대비 점수 변동(▲/▼/유지) ⑤ 카테고리 내 위/아래 이웃과의 점수 차 ⑥ 차별화 면접 포인트 1줄 ⑦ **내 지원 회사 vs 경쟁사 vs 순위 이웃 인라인 비교 막대**(CSS bar / Canvas bar). 모두 `data/snapshot.json` 값에서만 계산하며 지어낸 수치는 없습니다. `GenRank 실측` 라벨 유지. | `src/app.js` (`dataInsight`, `bothSurfaces`, `scoreDeltaOf`, `drawShareCard`), `src/styles.css`, `scripts/verify_site.py`, `scripts/test_playwright.py` |
+| 2 | **사용자와 문제 — 다시 찾아올 이유** | **`localStorage` 기반 「내 면접 준비함」** — ① **오답 복습 큐**: 틀린 문제를 즉시 저장하고 첫 화면 상단에 `복습할 오답 N개 →` 버튼 노출(누르면 틀린 문제만 다시 풀기, 맞히면 큐에서 제거) ② **저장한 지원 회사 + 면접 D-day + 체크리스트 3항목**(`핵심 사업 암기` / `경쟁사 차별점 정리` / `모의 질문 답변 작성`) 상태 저장 → 첫 화면 상단 「내 면접 준비함」에서 `이어서 준비`·`퀴즈 다시 풀기` ③ **이전 기록 비교**: 회사별 최근 풀이(측정 주·순위·점수·퀴즈 점수·문항별 정오)를 저장해 두고 재방문/재풀이 시 `지난 풀이(측정 주 …): 3/4 → 이번: 4/4 (+1문제) · 1위 유지 · 점수 160.1` 처럼 변화 표시. | `src/app.js` (`STORE_KEY`, `loadStore/persist`, `renderPrepHub`, `renderResult`, `finishQuiz`, `startRestored`), `src/styles.css`, `scripts/build_site.py` (`#prep-hub`) |
+| 3 | **핵심 기능 — 결과 후 바로 이어서 할 일** | 결과 화면 **「바로 이어서 할 일」 3가지** — ① `틀린 문제 N개 다시 풀기 →` (오답 0개면 "이번에 틀린 문제가 없어요. 바로 경쟁사 퀴즈로 이동해 보세요 ↓" 안내와 함께 ②의 경쟁사 버튼을 `경쟁사 퀴즈로 이동: …` primary로 강조) ② `Samsung Electronics 퀴즈 →` 처럼 `GenRank 실측` 동반 언급 1~2순위(없으면 순위 이웃) 브랜드 퀴즈 즉시 시작 ③ **나만의 1줄 면접 답변 메모**(`textarea` → `localStorage` 자동 저장 + `저장됨 ✓` 상태/토스트, 다시 열어도 유지). | `src/app.js` (`rivalChallengeList`, `block-next`, `beginReview`, `finishReview`), `src/styles.css` |
+| 4 | **GenRank.com 연결** | 홈 `기업`·`AI·테크` 탭 18개 카드와 18개 주제 페이지 144개 카드 모두에 작은 **`GenRank 원본 ↗`** 링크 추가(`snapshot.json`의 실제 브랜드 `gr_url` = `https://www.genrank.com/ko-kr/e/{slug}`, 새 탭·`rel="noopener"`). 결과 화면·PNG·주제 페이지·푸터에 `측정 주 2026-12-20` + `출처: GenRank.com` + 원본 링크 유지. | `scripts/build_site.py` (`pick_card_html`), `src/styles.css` (`.pickcard`, `.pick__ext`) |
+| 5 | **안정성** | (a) 이 README에 스냅샷 수집 스크립트 `scripts/build_data.py`가 실제로 호출하는 **정확한 GenRank API v2 경로(`/api/v2/...`) 전체**를 표로 명시(아래 표). (b) 앱 내 상태 UI: 느린 스냅샷 확인 중 **로딩 스피너 공지**, 홈에 없는 회사 딥링크 시 **스켈레톤 패널** → 퀴즈 시작, `?company=invalid` → **「회사를 찾지 못했어요.」 패널 + `[다시 시도]` / `[홈으로]`**, 스냅샷 fetch 실패·JSON 파싱 오류 → **오류 공지 + `[다시 시도]` / `[홈으로]`**(오프라인에서도 페이지 내장 데이터로 퀴즈 진행), **`localStorage` 비활성 환경** → 앱이 깨지지 않고 「저장 기능을 쓸 수 없어요.」 안내 + `[다시 시도]` / `[홈으로]`(퀴즈·결과 카드·PNG는 그대로 동작). | `src/app.js` (`setPickerState`, `showStoragePanel`, `showNotice`, `checkSnapshot`), `src/styles.css` (`.statepanel--loading`, `.skel`, `.spinner`, `.toast`), `README.md` |
 
 ## 화면에서 직접 확인 가능한 기능
 
@@ -19,26 +29,66 @@
 
 | 기능 | 라이브 화면에서 확인하는 방법 | 구현 위치 |
 | --- | --- | --- |
-| **홈 6개 대표 기업 즉시 플레이** | 첫 화면 `기업` 탭의 SK하이닉스·애플·Samsung Electronics·엔비디아·아마존·알파벳 카드 중 하나의 `시작하기 →` 클릭 → 로딩 없이 바로 Q1 시작. 바로 열기: `/index.html?company=sk-hynix` (프로필 18곳 모두 `?company=` 지원) | `dist/index.html`, `src/app.js` |
-| **`AI·테크` 탭 12곳** | 홈 → `AI·테크` 탭: AI 어시스턴트 4곳(ChatGPT·Google Gemini·Claude·Perplexity AI) · 이동통신 3곳(SK텔레콤·KT·LG유플러스) · 은행 5곳(카카오뱅크·토스뱅크·KB국민은행·신한은행·하나은행) | `dist/index.html`, `src/app.js` |
-| **18개 주제 정적 페이지 `/c/{key}/`** | 홈 → `전체 18개 주제 ↓` 또는 상단 `기업 및 회사` 주제 카드 클릭 → 예: `/c/orgs-companies/`. 주제마다 GenRank 실제 순위 8곳 카드·주제별 `<title>`·OG 이미지·JSON-LD가 서버 렌더된 정적 HTML로 있습니다(18개 페이지, 총 144곳) | `scripts/build_site.py`, `dist/c/{key}/index.html` |
-| **Q1~Q4 4문제 퀴즈** | 회사 선택 후 한 화면에 1문제: 보기 4개(A·B·C·D) 중 하나를 누르면 즉시 초록(정답)/빨강(오답) 피드백과 한 줄 해설이 열리고, `1 / 4` 진행 막대와 `다음 문제`(4번 문제는 `결과 카드 보기`) 버튼이 활성화됩니다. 보기 순서는 회사·문제마다 결정적으로 섞입니다. | `src/app.js` |
-| **면접 전날 요약 카드** | 4문제 후 결과 화면: 점수 배지 → 핵심 사업·키워드(`공개 정보 기반`) → 함께 언급되는 경쟁사(`GenRank 실측`) + 이번 주 AI 언급 현황(`GenRank 실측`, 순위·점수·유지/변동·AI 6곳 중 언급 수) → 모의 면접 연습 질문(`공개 정보 기반 참고`) → `질문 복사` | `src/app.js` |
-| **1080×1350 PNG 저장** | 결과 화면의 `면접 카드 이미지 저장` 버튼 클릭 → 「{회사} 면접 전날 요약 카드」 PNG(1080×1350) 다운로드. Canvas 2D로 그리며 하단에 `출처: GenRank.com`·측정 주·방법론·참고용 안내를 넣습니다. | `src/app.js` |
-| **원본 GenRank.com 링크** | 결과 화면 `GenRank에서 ‘{회사}’ 원본 보기 ↗` → `https://www.genrank.com/ko-kr/e/{slug}`. 주제 페이지에는 카테고리(`/ko-kr/c/{key}`)·질문(`/ko-kr/q/{slug}`)·8곳 엔티티 링크가 있습니다. | `src/app.js`, `scripts/build_site.py` |
-| **공유·다시 풀기·다른 회사** | 결과 화면 `공유`( `?company={slug}` 링크 복사 ) · `다시 풀기` · `다른 회사 풀기` | `src/app.js` |
-| **오류·빈 결과 처리** | `/index.html?company=nope-nope` → 「회사를 찾지 못했어요.」 패널. 없는 주제 경로(예: `/c/없는키/`) → `404.html`. 네트워크가 끊겨도 페이지에 들어 있는 2026-12-20 데이터로 퀴즈는 그대로 진행됩니다. | `src/app.js`, `dist/404.html` |
-| **모바일 390×844** | 좁은 화면에서 2열 3행 회사 카드, 가로 넘침 없음, 4문제·결과 카드 동일 동작 | `src/styles.css`, `src/app.js` |
-| **주간 자동 갱신 워크플로** | `.github/workflows/weekly-snapshot.yml` — 매주 월요일 03:00 KST(= 일요일 18:00 UTC)에 `secrets.GENRANK_API_KEY`로 API v2 스냅샷을 받아 `data/snapshot.json`과 `dist/`를 다시 만들고 검증 후 커밋. Actions 탭에서 `weekly-genrank-snapshot` 수동 실행도 가능. (저장소 Secret에 키를 한 번 등록해야 동작) | `.github/workflows/weekly-snapshot.yml`, `scripts/build_data.py` |
-| **자동 배포 워크플로** | `.github/workflows/deploy-pages.yml` — `main` 브랜치 푸시마다 `build_site.py`·`verify_site.py` 실행 후 `dist/`를 GitHub Pages에 배포 | `.github/workflows/deploy-pages.yml` |
+| **홈 18개 카드 + `GenRank 원본 ↗`** | 첫 화면 `기업` 탭 6곳(SK하이닉스·애플·Samsung Electronics·엔비디아·아마존·알파벳) · `AI·테크` 탭 12곳(AI 4·통신 3·은행 5) 카드의 `시작하기 →`로 바로 Q1 시작. 각 카드 오른쪽 아래 작은 `GenRank 원본 ↗`는 해당 브랜드의 GenRank 원본 페이지를 새 탭으로 엽니다. | `dist/index.html`, `src/app.js`, `scripts/build_site.py` |
+| **내 면접 준비함 (홈 상단)** | 첫 방문에는 한 줄 안내만 있고, 결과 화면에서 `내 준비함에 저장`을 누르면 첫 화면 상단에 회사명·`면접 D-5`·`체크 1/3`·`지난 기록 3/4 (12.20)`·`메모 있음` + `이어서 준비`·`퀴즈 다시 풀기` 버튼이 나타납니다. 새로고침해도 유지됩니다. | `src/app.js` (`renderPrepHub`, `openPrep`, `openPrepQuiz`), `scripts/build_site.py` (`#prep-hub`) |
+| **복습할 오답 N개** | 아무 문제나 틀리면 첫 화면 상단 준비함 아래에 코랄색 **`복습할 오답 1개 →`** 버튼이 바로 보입니다. 누르면 틀린 문제만 모아 `1 / 1 · 오답 복습`으로 다시 풀고, 맞히면 큐에서 지워져 `복습할 오답을 모두 지웠어요!`가 됩니다. | `src/app.js` (`recordWrong`, `startReviewFromStore`, `beginReview`, `finishReview`) |
+| **4문제 퀴즈 + 즉시 피드백** | 회사 선택 후 한 화면에 1문제: 보기 4개 중 하나를 누르면 즉시 초록(정답)/빨강(오답) 피드백·한 줄 해설, `1 / 4` 진행 막대, `다음 문제`(4번은 `결과 카드 보기`). 보기 순서는 회사·문제마다 결정적으로 섞입니다. | `src/app.js` |
+| **데이터로 찾은 면접 포인트** | 결과 화면 위쪽 `데이터로 찾은 면접 포인트` (`GenRank 실측`): 예) SK하이닉스 → `‘SK하이닉스’와 ‘Samsung Electronics’가 AI 답변 39개에서 함께 언급됐어요. 점수는 33.0점(26.0%) 앞서요. 면접에서 ‘Samsung Electronics’ 대비 차별점을 준비하세요.` + 비교 막대(SK하이닉스 160.1 · 애플 151.0 · Samsung Electronics 127.1) + 근거 칩(지난주 대비 ▼ 3.3점 · 이번 주 1위 · 유지 · ‘Samsung Electronics’ 답변 39개 동반 언급 · AI 6곳 중 6곳이 두 회사 모두 언급 · 2위 ‘애플’와 9.1점 차). | `src/app.js` (`dataInsight`, `bothSurfaces`, `scoreDeltaOf`, `block-insight`) |
+| **바로 이어서 할 일 3가지** | 결과 화면 `바로 이어서 할 일`: ① `틀린 문제 1개 다시 풀기 →`(오답 0개면 경쟁사 이동 강조) ② `Samsung Electronics 퀴즈 →`(클릭 즉시 해당 경쟁사 Q1 시작) ③ 1줄 면접 답변 메모(`textarea`, 입력하면 `저장됨 ✓ 21:07` + 토스트, 다시 열어도 유지). | `src/app.js` (`block-next`, `rivalChallengeList`) |
+| **내 면접 준비함 (결과 화면)** | 결과 화면 `내 면접 준비함`: `내 준비함에 저장` · `면접 날짜` 입력 → `면접 D-5`/`D-DAY`/`D+…` 계산 · 체크리스트 3항목(`핵심 사업 암기` / `경쟁사 차별점 정리` / `모의 질문 답변 작성`) + `면접 준비 체크 1 / 3` · `이전 기록 비교` 한 줄. 모두 `localStorage`에 자동 저장됩니다. | `src/app.js` (`block-prep`, `ddayInfo`, `ensurePrep`) |
+| **면접 전날 요약 카드** | 4문제 후 결과 화면: 점수 배지 → 핵심 사업·키워드(`공개 정보 기반`) → 함께 언급되는 경쟁사(`GenRank 실측`) + 이번 주 AI 언급 현황(`GenRank 실측`) → 데이터로 찾은 면접 포인트 → 바로 이어서 할 일 → 내 면접 준비함 → 모의 면접 연습 질문(`공개 정보 기반 참고`) → `질문 복사` | `src/app.js` |
+| **1080×1350 PNG 저장** | 결과 화면 `면접 카드 이미지 저장` → 「{회사} 면접 전날 요약 카드」 PNG(1080×1350) 다운로드. Canvas 2D로 그리고 카드에도 **데이터로 찾은 면접 포인트 + 비교 막대 + 한 줄 면접 포인트**와 하단 `출처: GenRank.com`·측정 주·방법론·참고용 안내를 넣습니다. | `src/app.js` (`drawShareCard`) |
+| **원본 GenRank.com 링크** | 결과 화면 `GenRank에서 ‘{회사}’ 원본 보기 ↗` → `https://www.genrank.com/ko-kr/e/{slug}`. 주제 페이지에는 카테고리(`/ko-kr/c/{key}`)·질문(`/ko-kr/q/{slug}`)·8곳 엔티티 링크와 각 카드의 `GenRank 원본 ↗`가 있습니다. | `src/app.js`, `scripts/build_site.py` |
+| **18개 주제 정적 페이지 `/c/{key}/`** | 홈 → `전체 18개 주제 ↓` → 예: `/c/orgs-companies/`. 주제마다 GenRank 실제 순위 8곳 카드·주제별 `<title>`·OG 이미지·JSON-LD가 서버 렌더된 정적 HTML(18개 페이지, 총 144곳). | `scripts/build_site.py` |
+| **오류·로딩·오프라인·저장소 비활성** | `?company=invalid-xyz` → 「회사를 찾지 못했어요.」 패널 + `다시 시도` / `홈으로`. 느린 네트워크 → `최신 스냅샷을 확인하는 중이에요…` 스피너 → 실패 시 「최신 스냅샷 확인 실패」 + `다시 시도` / `홈으로`(퀴즈는 내장 2026-12-20 데이터로 진행). 첫 화면에 없는 회사 딥링크(예: `/index.html?company=버거킹`) → 스켈레톤 패널 후 스냅샷에서 찾아 시작. `localStorage`가 꺼진 브라우저 → 「저장 기능을 쓸 수 없어요.」 + `다시 시도` / `홈으로`, 퀴즈·결과·PNG는 정상 동작. | `src/app.js` (`setPickerState`, `showStoragePanel`, `showNotice`) |
+| **모바일 390×844** | 좁은 화면에서 2열 3행 회사 카드, 준비함·오답 배지·비교 막대·다음 단계·체크리스트 모두 가로 넘침 없음. | `src/styles.css`, `src/app.js` |
+| **주간 자동 갱신·배포 워크플로** | `.github/workflows/weekly-snapshot.yml`(매주 월요일 03:00 KST) · `.github/workflows/deploy-pages.yml`(`main` 푸시 시 빌드·검증·Pages 배포). 빌드·브라우저 동작의 API 호출은 0회입니다. | `.github/workflows/` |
+
+## 데이터로 찾은 면접 포인트 — 계산 방식 (모두 캐시된 실측값에서 유도)
+
+`src/app.js`의 `dataInsight(cat, brand)`가 결과 화면과 PNG 카드에 같은 값을 계산합니다. 서버·API 호출은 없습니다.
+
+| 표시 항목 | 계산 | 예 (SK하이닉스 · 측정 주 2026-12-20) |
+| --- | --- | --- |
+| 경쟁사(동반 언급 1순위) | `brand.co_top` (스냅샷 `co_pairs`의 최다 동반 언급) | Samsung Electronics · 답변 39개 |
+| 점수 격차(점·%) | `brand.score − peer.score`, `(차이 ÷ peer.score) × 100` | 160.1 − 127.1 = **33.0점** · **+26.0%** |
+| AI 6곳 중 동시 언급 수 | 최근 4주 `matrix`의 두 회사 `surfaces[].mentions > 0`인 AI surface 수 | AI 6곳 중 **6곳**이 두 회사 모두 언급 |
+| 지난주 대비 변동 | `history[-1].score − history[-2].score` + `previous_rank` 대비 순위 변동 | 점수 ▼ **3.3점** (163.4 → 160.1) · 1위 유지 |
+| 카테고리 이웃 격차 | 바로 위(없으면 아래) 순위 브랜드와의 점수 차 (담배 브랜드는 제외) | 2위 애플과 **9.1점** 차 |
+| 비교 막대 | 내 지원(코랄) + 경쟁사 + 순위 이웃, 폭 = `score ÷ 카테고리 1위 score` | SK하이닉스 160.1(100%) · 애플 151.0(94%) · Samsung Electronics 127.1(79%) |
+| 차별화 면접 포인트 1줄 | 위 수치를 위상(앞섬/뒤짐/순위 이웃)에 맞춰 문장으로 조합 | `‘SK하이닉스’와 ‘Samsung Electronics’가 AI 답변 39개에서 함께 언급됐어요. 점수는 33.0점(26.0%) 앞서요. 면접에서 ‘Samsung Electronics’ 대비 차별점을 준비하세요.` |
+
+- 동반 언급 상대(`co_top`)가 없는 엔티티(샐러디·탕화쿵푸마라탕·갤럭시탭 S10 FE)는 **순위 이웃** 기준으로 같은 숫자를 계산합니다(지어낸 경쟁사 없음).
+- 모든 값은 `data/snapshot.json`에서만 계산하며, 하드코딩된 예시 수치·브랜드 이름은 코드에 없습니다(`verify_site.py`에서 검사).
+- `GenRank 실측` 라벨을 붙이고, `공개 정보 기반`(핵심 사업·연습 질문)과 섞지 않습니다.
+
+## 내 면접 준비함 (localStorage) — 저장 항목과 한계
+
+- **저장 위치**: 브라우저 `localStorage`의 키 `ai-interview-quiz:v5:store` 하나에만 저장합니다. 서버·계정·전송 없음(화면에도 `이 브라우저에만 저장 · 서버 전송 없음` 표시).
+- **스키마**:
+
+```json
+{
+  "v": 5,
+  "wrong":   { "<seedId>": { "seedId": "sk-hynix:q1", "qid": "sk-hynix", "catKey": "orgs-companies", "brandId": "…", "brandName": "SK하이닉스", "qIndex": 0, "question": "…", "at": 1797854369479 } },
+  "prep":    { "sk-hynix": { "qid": "sk-hynix", "catKey": "orgs-companies", "brandId": "…", "brandName": "SK하이닉스", "savedAt": 0, "examDate": "2026-12-26", "checklist": { "core": true, "rival": false, "answer": false } } },
+  "attempts":{ "sk-hynix": [ { "at": "…", "weekStart": "2026-12-20", "rank": 1, "score": 160.1026, "quizScore": 3, "total": 4, "flags": [false, true, true, true] } ] },
+  "notes":   { "sk-hynix": { "text": "D램·HBM에 집중하고, …", "at": 0 } }
+}
+```
+
+- **오답 복습 큐 규칙**: 오답을 고르는 즉시 큐에 저장(중간에 나가도 유지). 복습에서 맞히거나 다시 푼 퀴즈에서 맞히면 큐에서 제거. 홈 `복습할 오답 N개 →`는 큐 최대 10개를 최신순으로 다시 풉니다.
+- **D-day**: 면접 날짜(`input type="date"`)를 넣으면 KST 오늘 기준 `D-N` / `D-DAY` / `D+N`을 계산해 결과 화면과 홈 준비함에 표시합니다.
+- **이전 기록 비교**: 회사별 최근 5회까지 저장하며, 새 풀이가 끝나면 직전 기록과 `퀴즈 점수 변화(+N문제) · 순위 변동 · 점수 변화`를 보여 줍니다. 측정 주가 바뀌면 `스냅샷 측정 주 이전 → 현재`도 함께 표시합니다.
+- **저장소가 꺼진 환경**: `Storage.prototype.setItem` 등이 막혀 있으면 앱이 죽지 않고 홈 상단에 「저장 기능을 쓸 수 없어요.」 패널(`다시 시도` / `홈으로`)을 보여 주며, 퀴즈·결과·PNG·공유는 그대로 동작하고 저장 시도 시 `저장하지 못했어요` 안내를 냅니다.
 
 ## 데이터 출처 및 정직성 구분
 
 | 구분 | 화면 라벨 | 어디에 쓰이는가 | 원본 |
 | --- | --- | --- | --- |
-| **GenRank.com API v2 실측** | `GenRank 실측` | Q2 함께 언급되는 경쟁사 · Q3 최근 AI 언급 추세(이번 주 순위 + 지난주 대비 변동) · 결과 카드의 경쟁사(동반 언급 답변 수) · 이번 주 AI 언급 현황(순위·점수·유지/변동·AI 6곳 중 언급 수) | `data/snapshot.json` (API v2 실제 응답 캐시) |
+| **GenRank.com API v2 실측** | `GenRank 실측` | Q2 함께 언급되는 경쟁사 · Q3 최근 AI 언급 추세 · 결과 카드의 경쟁사·AI 언급 현황(순위·점수·유지/변동·AI 6곳 중 언급 수) · **데이터로 찾은 면접 포인트의 모든 수치와 비교 막대** | `data/snapshot.json` (API v2 실제 응답 캐시) |
 | **공개 정보 기반** | `공개 정보 기반` · `공개 정보 기반 참고` | Q1 핵심 사업·특징 · Q4 모의 면접 연습 질문 · 결과 카드의 핵심 사업·키워드 요약 (18개 회사) | `src/company_profiles.json` (실적 수치 없음) |
-| **GenRank 실측에서 자동 생성** | `GenRank 실측` | 프로필이 없는 나머지 126곳(18개 주제 × 8곳 = 144곳 중 18곳 제외)의 Q1·Q2·Q4 | `data/snapshot.json`만으로 계산 (지어낸 회사 정보 없음) |
+| **GenRank 실측에서 자동 생성** | `GenRank 실측` | 프로필이 없는 나머지 126곳(18개 주제 × 8곳 = 144곳 중 18곳 제외)의 Q1·Q2·Q4와 면접 포인트 | `data/snapshot.json`만으로 계산 (지어낸 회사 정보 없음) |
 
 - **출처: GenRank.com** · 측정 주 `2026-12-20` (제2026-52주) · 방법론 `v7.2`
 - 점수는 GenRank.com 주간 점수(score)입니다. **AI 추천 빈도 지수이며 품질·판매 순위가 아닙니다.** GenRank.com은 이 퀴즈를 운영·보증하는 공식 서비스가 아닙니다.
@@ -52,50 +102,54 @@ projects/ai-blind-draft/
 ├── site.config.json            # base_url / repo_url / 참가 정보 (0249)
 ├── data/snapshot.json          # GenRank API v2 실측 캐시 (커밋 대상, 18주제 × 8곳 × 5주 × AI 6곳)
 ├── src/
-│   ├── app.js                  # 퀴즈 엔진 · 즉시 피드백 · 요약 카드 · Canvas 1080×1350 PNG
-│   ├── styles.css              # v4 최소 UI (#FAFAFA · 흰 헤어라인 카드 · 코랄 #E05A2B)
+│   ├── app.js                  # 퀴즈 엔진 · 데이터 인사이트 · localStorage 준비함/오답 · Canvas PNG
+│   ├── styles.css              # v5 최소 UI (#FAFAFA · 흰 헤어라인 카드 · 코랄 #E05A2B)
 │   └── company_profiles.json   # 공개 정보 기반 18개 회사 프로필 (핵심 사업 · Q1 · Q4)
 ├── scripts/
 │   ├── build_data.py           # GenRank API v2 → data/snapshot.json (환경변수 GENRANK_API_KEY만 읽음)
 │   ├── build_site.py           # snapshot + profiles → dist/ (정적 HTML 19장 · OG · sitemap · 404 · robots)
 │   ├── og_images.py            # 1200×630 공유 이미지 PNG + SVG
-│   ├── verify_site.py          # 비밀값 · 데이터 · 프로필 · 메타 · 링크 · 요구사항 검증 (390 checks)
-│   ├── screenshots.py          # docs/screenshots 재생성 (Playwright)
-│   ├── test_playwright.py      # 4문제 흐름 · PNG · 하위 경로 · 모바일 테스트 (90 checks)
+│   ├── verify_site.py          # 비밀값 · 데이터 · 프로필 · 메타 · 링크 · v5 요구사항 검증 (405 checks)
+│   ├── screenshots.py          # docs/screenshots + downloads/v5-*.png 재생성 (Playwright)
+│   ├── test_playwright.py      # 4문제 흐름 · v5 기능 · 오류/로딩 · PNG · 하위 경로 · 모바일 (138 checks)
 │   └── weekly-snapshot.yml · deploy-pages.yml   # 워크플로 템플릿 (.github/workflows/ 와 동일)
 ├── .github/workflows/          # weekly-snapshot.yml · deploy-pages.yml
 ├── dist/                       # 빌드 산출물 = GitHub Pages 배포 대상
 │   ├── index.html · 404.html · sitemap.xml · robots.txt · favicon.svg
-│   ├── c/{key}/index.html      # 18개 주제 정적 페이지 (주제별 메타 · OG · JSON-LD · 8곳 카드 SSR)
+│   ├── c/{key}/index.html      # 18개 주제 정적 페이지 (주제별 메타 · OG · JSON-LD · 8곳 카드 SSR + GenRank 원본 링크)
 │   ├── og/                     # 1200×630 공유 이미지 (home + 18개 주제)
 │   ├── assets/                 # styles.css · app.js
 │   └── data/                   # snapshot.json · company_profiles.json
-└── docs/screenshots/           # 데스크톱 · 퀴즈 · 결과 · 모바일 · 면접 카드 PNG
+└── docs/screenshots/           # 데스크톱 · 인사이트 · 다음 단계 · 준비함 · 퀴즈 · 결과 · 모바일 · 면접 카드 PNG
 ```
 
 ```
 GenRank API v2 ──(주 1회 · 94 GET)──▶ data/snapshot.json ──┐
                                                           ├─▶ build_site.py ─▶ dist/ ─▶ GitHub Pages
 src/company_profiles.json (공개 정보 18곳) · src/app.js ──┘        │
-                                                                   └─▶ verify_site.py (390 checks)
+                                                                   └─▶ verify_site.py (405 checks)
 ```
 
-### GenRank API v2 사용 엔드포인트 및 호출 수
+### GenRank API v2 경로 — `scripts/build_data.py`가 실제로 호출하는 전체 경로
 
-주간 스냅샷 갱신(`scripts/build_data.py`) 1회 = **총 94회 GET**(호출 간격 2.2초, 분당 약 27회 < 대회 개발 트랙 30회/분). 사이트 빌드(`build_site.py`)와 브라우저 동작은 **API 호출 0회**로, `data/snapshot.json` 캐시만 사용합니다.
+> 스냅샷을 받는 스크립트는 `scripts/build_data.py`입니다(이 저장소에는 `fetch_genrank.py`가 없습니다). 코드의 `API_BASE = "https://www.genrank.com/api/v2"` + 아래 `api.get(...)` 경로·쿼리 파라미터를 그대로 옮겼습니다. 추측한 경로는 없습니다.
 
-| 경로 (모두 GET, `language=ko`) | 호출 수 | 쓰는 것 |
+| 전체 경로 (모두 GET) | 호출 수 | 이 퀴즈에서 쓰는 것 |
 | --- | --- | --- |
-| `/runs` | 1 | 최신 완료 한국어 측정 주(`week_start`) |
-| `/methodology` | 1 | 방법론 버전(7.2)·문서 링크 |
-| `/models` | 1 | AI 6개 서비스 이름·가중치 |
-| `/categories` | 1 | 카테고리 목록(18개) |
-| `/categories/{key}/rankings` | 18 | 이번 주 순위·점수·지난주 순위 |
-| `/categories/{key}/history` | 18 | 최근 5주 순위·점수 |
-| `/categories/{key}/matrix` | 18 | AI 6곳별 4주 언급 횟수 · 답변 수 |
-| `/categories/{key}/graph` | 18 | 함께 언급된 브랜드(`co_top` · `co_pairs`) |
-| `/categories/{key}/questions` | 18 | 질문 원문과 `/q/{slug}` 링크 |
-| **합계** | **94** (4 + 18×5) | API 문서: https://www.genrank.com/api/v2/docs.md |
+| `https://www.genrank.com/api/v2/runs?language=ko&weeks=3` | 1 | 최신 **완료된** 한국어 주간 측정 주(`week_start`, `previous_week`) 확인 |
+| `https://www.genrank.com/api/v2/methodology?language=ko` | 1 | 현재 방법론 버전(`7.2`), 문서 링크 |
+| `https://www.genrank.com/api/v2/models?language=ko` | 1 | AI 6개 서비스 이름·가중치(패널) |
+| `https://www.genrank.com/api/v2/categories?language=ko&limit=1000` | 1 | 카테고리 목록(18개) 확인 |
+| `https://www.genrank.com/api/v2/categories/{key}/rankings?language=ko&limit=8` | 18 | 이번 주 순위·점수(`score`)·지난주 순위(`previous_rank`) — Q1(일반)·Q3·결과 카드·면접 포인트 |
+| `https://www.genrank.com/api/v2/categories/{key}/history?language=ko&weeks=5&top=8` | 18 | 최근 5주 순위·점수 — Q3 추세·면접 포인트의 지난주 대비 점수 변동 |
+| `https://www.genrank.com/api/v2/categories/{key}/matrix?language=ko&limit=8` | 18 | 최근 4주 AI 6곳별 언급 횟수/답변 수 — `AI ○/6곳`·면접 포인트의 **AI 6곳 중 동시 언급 수** |
+| `https://www.genrank.com/api/v2/categories/{key}/graph?language=ko&nodes=10&min_answers=1&domains=10` | 18 | 함께 언급된 브랜드(`co_top`·`co_pairs`) — Q2·결과 카드 경쟁사·면접 포인트의 동반 언급 답변 수 (인용 도메인은 화면에 표시하지 않음) |
+| `https://www.genrank.com/api/v2/categories/{key}/questions?language=ko&limit=3` | 18 | 질문 알약·상세 표에 쓰는 질문 원문과 `/q/{slug}` 링크 |
+| **합계** | **94** (4 + 18×5) | 호출 간격 2.2초(분당 약 27회 < 대회 개발 트랙 30회/분) · API 문서: https://www.genrank.com/api/v2/docs.md |
+
+- API 문서: https://www.genrank.com/api/v2/docs.md · OpenAPI: https://www.genrank.com/api/v2/docs
+- 공개 페이지 링크 형식(모두 실제로 열리는 주소): `https://www.genrank.com/ko-kr/c/{key}`, `https://www.genrank.com/ko-kr/e/{slug}`, `https://www.genrank.com/ko-kr/q/{slug}`
+- 사이트 빌드(`build_site.py`)와 브라우저 동작(v5 데이터 인사이트·준비함 포함)은 **API 호출 0회**로, `data/snapshot.json` 캐시만 사용합니다.
 
 ### 로컬 재현 명령어
 
@@ -108,10 +162,10 @@ python3 -m http.server 8000 -d dist      # http://localhost:8000/index.html
 # 2) 스냅샷 + 프로필 → dist/ 다시 빌드 (API 호출 0회 · Pillow만 필요)
 python3 scripts/build_site.py
 
-# 3) 검증 (비밀값 · 스냅샷 · 프로필 · 메타 · 링크 · 390 checks)
+# 3) 검증 (비밀값 · 스냅샷 · 프로필 · 메타 · 링크 · v5 요구사항 · 405 checks)
 python3 scripts/verify_site.py
 
-# 4) (선택) Playwright 동작·레이아웃 테스트 90 checks — playwright + chromium 필요
+# 4) (선택) Playwright 동작·레이아웃 테스트 138 checks — playwright + chromium 필요
 python3 scripts/test_playwright.py
 
 # 5) (선택) GenRank API v2 주간 스냅샷 새로 받기 — 약 4분, 94회 호출
@@ -121,8 +175,8 @@ python3 scripts/build_data.py            # → data/snapshot.json 갱신
 
 ---
 
-**지원할 회사를 고르면 4문제로 핵심 특징·경쟁사·면접 질문을 외우는 30초 퀴즈.**  
-GenRank.com 주간 데이터를 회사별 4문제 퀴즈 + 「면접 전날 요약 카드」로 바꾼 정적 웹 앱입니다. v3의 깔끔한 인디 웹 UI(`#FAFAFA` 종이, 흰 헤어라인 카드, 먹색 글자, 코랄 강조색 하나)는 그대로 두고, 노선을 **회사 선택 → 4문제 → 요약 카드**로 바꿨습니다. **GenRank.com API v2 실측 데이터는 퀴즈의 핵심 엔진**이고(새 API 호출 0회, 기존 `data/snapshot.json` 캐시만 사용), 회사 특징·연습 질문은 공개 정보 기반 참고 내용(`src/company_profiles.json`)으로 분리해 표기합니다.
+**지원할 회사를 고르면 4문제로 핵심 특징·경쟁사·면접 질문을 외우고, 데이터에서 뽑은 차별화 포인트와 내 면접 준비함으로 이어 가는 30초 퀴즈.**  
+GenRank.com 주간 데이터를 회사별 4문제 퀴즈 + 「면접 전날 요약 카드」 + 「데이터로 찾은 면접 포인트」로 바꾼 정적 웹 앱입니다. v3의 깔끔한 인디 웹 UI(`#FAFAFA` 종이, 흰 헤어라인 카드, 먹색 글자, 코랄 강조색 하나)는 그대로 두고, **GenRank.com API v2 실측 데이터는 퀴즈 엔진과 면접 포인트 계산의 핵심**이며(새 API 호출 0회), 회사 특징·연습 질문은 공개 정보 기반 참고 내용으로 분리해 표기합니다.
 
 > **출처: GenRank.com** · 측정 주 `2026-12-20` (제2026-52주) · 방법론 `v7.2`  
 > 점수는 GenRank.com 주간 점수(score)입니다. **AI 추천 빈도 지수이며 품질·판매 순위가 아닙니다.**
@@ -130,35 +184,40 @@ GenRank.com 주간 데이터를 회사별 4문제 퀴즈 + 「면접 전날 요�
 - 라이브 서비스: **https://ahnhyojune1234.github.io/ai-blind-draft/** (GitHub Pages 배포 완료, `/ai-blind-draft/` 하위 경로)
 - 공개 저장소: https://github.com/ahnhyojune1234/ai-blind-draft (`main` 브랜치에 푸시하면 GitHub Actions가 `dist/`를 빌드·검증해 GitHub Pages에 자동 배포)
 - 공모전: **GenRank.com 개발·영상 공모전 2027 — 개발 트랙, 참가 번호 0249, 안효준**
-- 하는 일: 회사 고르기 → 4문제 즉시 피드백 → 면접 전날 요약 카드 → 1080×1350 PNG 저장 · 가입 없음 · 18개 주제 144곳 · 모바일 우선 · **0 API 호출로 빌드**
+- 하는 일: 회사 고르기 → 4문제 즉시 피드백 → 면접 전날 요약 카드 + 데이터로 찾은 면접 포인트 → 바로 이어서 할 일 3가지 → 내 면접 준비함(D-day·체크리스트·오답 복습·메모) → 1080×1350 PNG 저장 · 가입 없음 · 18개 주제 144곳 · 모바일 우선 · **0 API 호출로 빌드**
 
-| 데스크톱 첫 화면 — 회사 고르기 (1280×800) | 퀴즈 Q1 (1280×800) | 결과 — 면접 전날 요약 카드 (1280×800) |
+| 데스크톱 첫 화면 — 준비함·오답·GenRank 원본 (1280×800) | 퀴즈 Q1 (1280×800) | 결과 — 면접 전날 요약 카드 (1280×800) |
 | --- | --- | --- |
 | ![데스크톱 첫 화면](docs/screenshots/desktop-1280x800.png) | ![데스크톱 퀴즈](docs/screenshots/desktop-quiz-1280x800.png) | ![데스크톱 결과](docs/screenshots/desktop-reveal-1280x800.png) |
+
+| 데이터로 찾은 면접 포인트 | 바로 이어서 할 일 3가지 | 내 면접 준비함 (D-day·체크리스트) |
+| --- | --- | --- |
+| ![인사이트](docs/screenshots/desktop-insight-1280x800.png) | ![다음 단계](docs/screenshots/desktop-next-1280x800.png) | ![준비함](docs/screenshots/desktop-prep-1280x800.png) |
 
 | 모바일 첫 화면 (390×844) | 면접 카드 PNG (1080×1350) |
 | --- | --- |
 | ![모바일 첫 화면](docs/screenshots/mobile-390x844.png) | ![면접 카드 PNG](docs/screenshots/result-card-1080x1350.png) |
 
-추가 스크린샷: `desktop-tech-1280x800.png`(AI·테크 탭), `desktop-quiz-feedback-1280x800.png`(정답 피드백), `desktop-topics-1280x800.png`(주제별 데이터 둘러보기), `desktop-category-1280x800.png`(주제 페이지), `desktop-reveal-full.png`, `mobile-quiz-390x844.png`, `mobile-reveal-390x844.png`, `mobile-reveal-full.png`, `mobile-category-390x844.png`.
+추가 스크린샷: `desktop-tech-1280x800.png`(AI·테크 탭), `desktop-quiz-feedback-1280x800.png`(오답 피드백), `desktop-quiz-q4-feedback-1280x800.png`, `desktop-topics-1280x800.png`(주제별 데이터 둘러보기), `desktop-category-1280x800.png`(주제 페이지), `desktop-reveal-full.png`, `mobile-quiz-390x844.png`, `mobile-reveal-390x844.png`, `mobile-reveal-full.png`, `mobile-category-390x844.png`.
 
 ---
 
-## v4에서 달라진 것 (사용자 피드백으로 노선 변경)
+## v4에서 달라진 것 (v5)
 
-사용자 피드백: *“기업의 특징이나 면접 기출 문제들이 있을 거 아니야. 그 회사의 그런 거 넣고, 문제도 면접에서 나올 수 있는 질문을 만들면 좋겠어.”*, *“회사를 사용자가 정하면 게임을 통해서 그 회사에 대해 기억하고 암기할 수 있는 게임 쪽으로 노선을 바꾸자.”* → **GenRank API v2 데이터를 핵심 엔진으로 유지(공모전 요건)**하되, 경험을 **회사 우선 · 4문제 퀴즈 · 진짜 면접 준비에 쓸 수 있는 요약 카드 · 100% 정직한 표기**로 다시 만들었습니다.
+- **결과 화면**: 「데이터로 찾은 면접 포인트」(근거 수치 + 인라인 비교 막대 + 1줄 면접 포인트) · 「바로 이어서 할 일」3가지(틀린 문제 다시 풀기 / 경쟁사 바로 도전 / 1줄 면접 답변 메모) · 「내 면접 준비함」(저장 · 면접 날짜 D-day · 체크리스트 3항목 · 이전 기록 비교) 블록이 추가됐습니다.
+- **홈**: 히어로 바로 아래 `내 면접 준비함`(첫 방문엔 한 줄 안내, 저장하면 이어서 준비·반복 오답 배지)이 생겼고, 모든 회사 카드에 `GenRank 원본 ↗` 링크가 붙었습니다.
+- **퀴즈**: 오답 복습 모드(`n / N · 오답 복습`)가 추가됐습니다.
+- **PNG 카드**: 「데이터로 찾은 면접 포인트」(비교 막대 + 1줄) 섹션이 들어갔고, 경쟁사/현황을 2단으로 재배치했습니다.
+- **안정성**: 로딩 스피너/스켈레톤, `?company=invalid`·스냅샷 실패·JSON 오류·`localStorage` 비활성 안내와 `다시 시도` / `홈으로` 버튼이 생겼습니다.
+- 유지: `#FAFAFA` 배경·흰 헤어라인 카드·먹색 `#111827`·코랄 `#E05A2B`·산세리프 전용, 그라데이션·유리 효과·과한 이모지 없음. 스냅샷·새 API 호출 0회. v4의 4문제 구성·난이도·표기 원칙 그대로.
 
 ### 무엇이 실측이고 무엇이 참고용인가 (절대 섞지 않음)
 
 | 구분 | 어디에 쓰나 | 어디서 오나 |
 | --- | --- | --- |
-| **GenRank.com API v2 실측** | Q2 함께 언급되는 경쟁사, Q3 최근 AI 언급 추세, 결과 카드의 경쟁사·이번 주 AI 언급 현황(순위·점수·지난주 대비 변동·AI 6곳 중 언급 수) | `data/snapshot.json` (실제 API v2 응답 캐시) |
+| **GenRank.com API v2 실측** | Q2 함께 언급되는 경쟁사, Q3 최근 AI 언급 추세, 결과 카드의 경쟁사·이번 주 AI 언급 현황, **데이터로 찾은 면접 포인트의 모든 수치·막대** | `data/snapshot.json` (실제 API v2 응답 캐시) |
 | **공개 정보 기반 참고** | Q1 핵심 사업·특징, Q4 모의 면접 연습 질문, 결과 카드의 핵심 사업·키워드 요약 | `src/company_profiles.json` (18개 회사, 공개 정보 정리 · 실적 수치 없음) |
-| **GenRank 실측에서 자동 생성** | 위 18개 프로필이 없는 **나머지 126곳**(18개 주제 × 8곳 = 144곳 중 18곳 제외)의 Q1·Q2·Q4 | `data/snapshot.json`만으로 계산 (지어낸 회사 정보 없음) |
-
-- 화면에는 항상 작은 라벨로 구분합니다: `GenRank 실측` / `공개 정보 기반` / `공개 정보 기반 참고`.
-- 결과 카드 하단 문구: **“AI 언급 순위·경쟁사는 GenRank.com API 실측(측정 주 2026-12-20 · 방법론 v7.2)이며, 핵심 사업·연습 질문은 공개 정보 기반 참고용입니다.”**
-- **하지 않는 것**: AI가 ‘더 많이 추천’한다는 식의 오해 문구, `출처 blog.naver.com` 같은 무의미한 인용 도메인 표시, 지어낸 점수·실적·회사 특징.
+| **GenRank 실측에서 자동 생성** | 위 18개 프로필이 없는 **나머지 126곳**의 Q1·Q2·Q4와 면접 포인트 | `data/snapshot.json`만으로 계산 (지어낸 회사 정보 없음) |
 
 ---
 
@@ -166,8 +225,9 @@ GenRank.com 주간 데이터를 회사별 4문제 퀴즈 + 「면접 전날 요�
 
 - 작은 상단바: 왼쪽 `AI 면접 퀴즈`, 오른쪽 `출처 GenRank · 12.20`.
 - 두 줄 히어로: **`면접 전날, 우리 회사 30초 퀴즈`** / `지원할 회사를 고르면 4문제로 핵심 특징·경쟁사·면접 질문을 외울 수 있어요.`
-- 탭: **`기업`** / **`AI·테크`** / **`전체 18개 주제 ↓`** (→ 아래 `주제별 데이터 둘러보기`로 이동).
-- 회사 카드는 **이름 + 한 줄 분야 + `시작하기 →`** 세 줄이 전부입니다.
+- 히어로 바로 아래 **`내 면접 준비함`** 한 줄: 첫 방문에는 `결과 화면에서 [내 준비함에 저장]을 누르면 면접 D-day·체크리스트·오답이 여기에 모여요.` · 저장 후에는 회사명·D-day 칩·`체크 1/3`·`지난 기록 3/4 (12.20)`·`메모 있음` + `이어서 준비` / `퀴즈 다시 풀기`, 오답이 있으면 `복습할 오답 N개 →`.
+- 탭: **`기업`** / **`AI·테크`** / **`전체 18개 주제 ↓`**.
+- 회사 카드: **이름 + 한 줄 분야 + `시작하기 →` + `GenRank 원본 ↗`**. `GenRank 원본 ↗`는 버튼 밖의 작은 링크라 퀴즈를 시작하지 않고 원본 페이지만 새 탭으로 엽니다.
 
 ### `기업` 탭 — 6곳 (GenRank `orgs-companies` 상위 6, 담배 브랜드 제외)
 
@@ -180,7 +240,7 @@ GenRank.com 주간 데이터를 회사별 4문제 퀴즈 + 「면접 전날 요�
 | 아마존 | 클라우드 · 커머스 | 5위 · 83.4점 | 1계단 상승 (6→5) |
 | 알파벳 | 인터넷 · AI | 6위 · 80.6점 | 3계단 상승 (9→6) |
 
-> `data/snapshot.json`에는 `기업 및 회사` 실제 순위 8곳이 그대로 보존되어 있습니다(8위 `한국필립모리스` 포함). **홈 회사 고르기(기업·AI·테크 탭)에서는 담배 브랜드를 제외**했고, 퀴즈 보기(distractor)에도 담배 브랜드가 나오지 않습니다. `기업 및 회사` 주제 페이지에서는 실제 순위 8곳을 데이터 그대로 보여 줍니다.
+> `data/snapshot.json`에는 `기업 및 회사` 실제 순위 8곳이 그대로 보존되어 있습니다(8위 `한국필립모리스` 포함). 홈 회사 고르기·퀴즈 보기·면접 포인트의 비교 대상에서는 담배 브랜드를 제외했고, `기업 및 회사` 주제 페이지에서는 실제 순위 8곳을 데이터 그대로 보여 줍니다.
 
 ### `AI·테크` 탭 — 12곳
 
@@ -190,74 +250,61 @@ GenRank.com 주간 데이터를 회사별 4문제 퀴즈 + 「면접 전날 요�
 | 이동통신 | SK텔레콤(1위) · KT(2위) · LG유플러스(3위) |
 | 은행 | 카카오뱅크(1위, 1계단 상승) · 토스뱅크(2위, 1계단 하락) · KB국민은행(3위) · 신한은행(4위) · 하나은행(5위) |
 
-### `전체 18개 주제 ↓` — `주제별 데이터 둘러보기`
-
-홈 아래 보조 섹션에 18개 주제 링크가 모두 있습니다. 각 주제 페이지(`/c/{key}/`)는 그 카테고리의 **실제 GenRank 순위 8곳**을 회사 카드로 보여 주고, 아무 곳이나 골라 같은 4문제 퀴즈를 풀 수 있습니다(프로필이 있으면 맞춤 Q1·Q4, 없으면 GenRank 실측 기반 문제).
-
 ---
 
 ## 4문제 구성과 실제 예시 (SK하이닉스)
 
 한 번에 1문제씩, `1 / 4` 진행 막대와 큰 보기 버튼 4개. 누르면 **즉시** 초록(정답)/빨강(오답) 피드백 + 한 줄 해설이 열리고, 아래 큰 **`다음 문제`** 버튼(4번 문제는 `결과 카드 보기`)으로 넘어갑니다. 보기 순서는 회사·문제마다 결정적으로 섞여 정답이 항상 A에 오지 않습니다.
 
-> **난이도 상향(2026-12-21)**: 모든 보기를 “같은 업종·실제 이웃 브랜드의 그럴듯한 오해”로 다시 썼습니다. Q1·Q4는 업종 용어(메모리 vs 파운드리, 하드웨어 vs 플랫폼, 통신 vs 금융, 계열사·모델명 등)를 섞은 4개의 긴 문장 보기, Q2는 실측 동반 언급 상위·같은 카테고리 순위 이웃 브랜드, Q3은 `순위 + 지난주 대비 변동` 4지선다입니다. UI·레이아웃과 API 호출 0회 원칙은 그대로입니다.
-
 1. **핵심 사업·특징** (공개 정보 기반)  
    Q. `SK하이닉스의 핵심 주력 사업으로 가장 알맞은 것은?`  
-   → **HBM·D램·낸드플래시 등 메모리 반도체 설계·제조가 매출의 중심이다** / 오답: 모바일 AP 등 시스템 반도체 파운드리 수탁생산이 메모리보다 매출 비중이 더 크다 · 스마트폰·TV·가전 완제품 사업부가 주력 수익원이다 · 디스플레이 패널(OLED)과 2차전지 소재 제조가 매출의 중심이다  
-   해설: SK하이닉스는 D램·HBM·낸드플래시 등 메모리 반도체가 매출의 핵심이에요. 모바일 AP 파운드리나 완제품·디스플레이가 주력이라는 설명은 사실과 다릅니다.
+   → **HBM·D램·낸드플래시 등 메모리 반도체 설계·제조가 매출의 중심이다**
 2. **함께 언급되는 경쟁사** (GenRank API v2 실측 `co_mentions`)  
-   Q. `AI 검색에서 SK하이닉스와 가장 자주 함께 언급되는 경쟁사는?`  
-   → **Samsung Electronics** / 오답: 같은 카테고리에서 동반 언급이 많은 브랜드 → 순위가 가까운 이웃(애플·엔비디아·아마존, 담배 브랜드 제외)  
+   Q. `AI 검색에서 SK하이닉스와 가장 자주 함께 언급되는 경쟁사는?` → **Samsung Electronics**  
    해설: GenRank.com 이번 주 데이터에서 SK하이닉스와 ‘Samsung Electronics’가 답변 39개에서 함께 언급됐어요.
 3. **최근 AI 언급 추세** (GenRank API v2 실측 최근 5주 기록 — 이번 주 순위 + 지난주 대비 변동 4지선다)  
-   Q. `이번 주 SK하이닉스의 AI 언급 순위와 지난주 대비 변동을 가장 정확하게 고른 것은?`  
-   → **1위 · 지난주와 유지** / 오답: `2위 · 지난주 대비 1계단 상승` · `4위 · 지난주 대비 1계단 하락` · `5위 · 지난주 대비 1계단 상승` (회사·문제마다 결정적으로 생성되는 서로 다른 순위·변동 조합)  
-   해설: 지난주 1위 → 이번 주 1위 (지난주와 같은 1위 유지) · GenRank.com 점수 160.1점 · 측정 주 2026-12-20.
+   Q. `이번 주 SK하이닉스의 AI 언급 순위와 지난주 대비 변동을 가장 정확하게 고른 것은?` → **1위 · 지난주와 유지**
 4. **면접 실전 포인트** (공개 정보 기반 + 실제 1순위 경쟁사)  
-   Q. `면접관이 ‘SK하이닉스와 Samsung Electronics의 가장 큰 차이점은?’이라고 묻는다면, 가장 정확한 답변은?`  
-   → **SK하이닉스는 메모리 반도체에 집중하고, Samsung Electronics는 스마트폰·가전·TV까지 아우르는 종합 전자 기업입니다** / 오답: 완제품·메모리만의 역할을 서로 바꾼 답변 · 파운드리 주력으로 잘못 말한 답변 · “둘 다 메모리 반도체만 생산” 같은 단순화 오류  
-   팁: 핵심은 사업 폭입니다. SK하이닉스는 D램·HBM·낸드 등 메모리 반도체에 집중하고, Samsung Electronics는 스마트폰·가전·TV까지 아우르는 종합 전자 기업이에요.
+   Q. `면접관이 ‘SK하이닉스와 Samsung Electronics의 가장 큰 차이점은?’이라고 묻는다면, 가장 정확한 답변은?`
 
-**프로필이 없는 126곳**은 ① 그 카테고리에서의 이번 주 순위(순위 이웃 4개 보기) ② 함께 언급되는 경쟁사(실측, 동반 언급이 없으면 “AI 6곳 중 몇 곳이 언급했나”로 자연스럽게 대체, 오답은 순위 이웃 브랜드) ③ 이번 주 순위 + 지난주 대비 변동 4지선다(Q3과 동일) ④ “면접에서 이 회사의 최근 AI 언급 흐름을 묻는다면?” → 실측과 맞는 문장 고르기(오답은 순위 이웃·비슷한 AI 언급 수) — 모두 `data/snapshot.json`의 실제 값으로만 만듭니다. Q2 동반 언급은 1순위와 동률인 브랜드가 있으면 오답에서 빼서 정답이 유일하도록 만듭니다.
+**프로필이 없는 126곳**은 ① 그 카테고리에서의 이번 주 순위 ② 함께 언급되는 경쟁사(없으면 “AI 6곳 중 몇 곳이 언급했나”로 대체) ③ 이번 주 순위 + 지난주 대비 변동 ④ “면접에서 이 회사의 최근 AI 언급 흐름을 묻는다면?” — 모두 `data/snapshot.json`의 실제 값으로만 만듭니다.
 
 ---
 
-## 결과 화면 = 「{회사} 면접 전날 요약 카드」
+## 결과 화면 = 「{회사} 면접 전날 요약 카드」 (v5)
 
-- 점수 배지(`4 / 4`, `3 / 4` …) + 한 줄 응원 멘트(`완벽해요! 이 카드만 다시 보고 면접에 들어가요.` 등).
-- **핵심 사업·키워드** (`공개 정보 기반` 라벨) — 한 줄 요약 + 키워드 칩(예: `D램` `HBM` `낸드`).
-- **함께 언급되는 경쟁사** (`GenRank 실측`) — 동반 언급 상위 1~2곳 + `답변 39개에서 함께 언급`.
-- **이번 주 AI 언급 현황** (`GenRank 실측`) — `1위 · 160.1점 · 유지` + `지난주와 같은 1위 유지 · AI 6곳 모두 언급 · 답변 46/144회`.
-- **모의 면접 연습 질문 1개** (`공개 정보 기반 참고`) — 질문 + 추천 답변 키워드 + 한 줄 팁 + **`질문 복사`** 버튼.
-- **GenRank 원본 링크** — `https://www.genrank.com/ko-kr/e/{slug}`.
-- 버튼: **`면접 카드 이미지 저장`**(1080×1350 PNG) · **`공유`**(`?company=sk-hynix` 링크 복사) · **`다른 회사 풀기`** · **`다시 풀기`**.
-- 접힌 `이 회사의 GenRank.com 데이터 자세히 보기` 표(순위·점수·지난주·변동·AI 언급·함께 언급)와 카테고리 질문 링크.
-- 하단 투명 안내: **“AI 언급 순위·경쟁사는 GenRank.com API 실측(측정 주 2026-12-20 · 방법론 v7.2)이며, 핵심 사업·연습 질문은 공개 정보 기반 참고용입니다.”**
-- 결과 카드에는 `blog.naver.com` 같은 인용 도메인 표시가 전혀 없습니다.
+1. 점수 배지(`3 / 4`, `4 / 4` …) + 한 줄 응원 멘트
+2. **핵심 사업·키워드** (`공개 정보 기반` 라벨) — 한 줄 요약 + 키워드 칩
+3. **함께 언급되는 경쟁사** (`GenRank 실측`) + **이번 주 AI 언급 현황** (`GenRank 실측`) — `1위 · 160.1점 · 유지` + `지난주와 같은 1위 유지 · AI 6곳 모두 언급 · 답변 46/144회`
+4. **데이터로 찾은 면접 포인트** (`GenRank 실측`) — 1줄 면접 포인트 + 인라인 비교 막대(내 지원 코랄 / 경쟁사 / 순위 이웃) + 근거 칩 + `새 API 호출 없음` 각주
+5. **바로 이어서 할 일** — ① 틀린 문제만 다시 풀기(오답 0개면 경쟁사 이동 강조) ② 경쟁사 바로 도전하기 ③ 1줄 면접 답변 메모
+6. **내 면접 준비함** — `내 준비함에 저장` · 면접 날짜 + D-day · 체크리스트 3항목 · 이전 기록 비교
+7. **모의 면접 연습 질문 1개** (`공개 정보 기반 참고`) — 질문 + 추천 답변 키워드 + 한 줄 팁 + `질문 복사`
+8. **GenRank 원본 링크** — `https://www.genrank.com/ko-kr/e/{slug}`
+9. 버튼: `면접 카드 이미지 저장`(1080×1350 PNG) · `공유`(`?company=sk-hynix` 링크 복사) · `다른 회사 풀기` · `다시 풀기`
+10. 접힌 `이 회사의 GenRank.com 데이터 자세히 보기` 표와 카테고리 질문 링크
+11. 하단 투명 안내: **“AI 언급 순위·경쟁사는 GenRank.com API 실측(측정 주 2026-12-20 · 방법론 v7.2)이며, 핵심 사업·연습 질문은 공개 정보 기반 참고용입니다.”**
 
 ### 면접 카드 PNG (1080×1350)
 
-Canvas 2D로 그리는 흰 배경 PNG. 헤더(`AI 면접 퀴즈` · `출처 GenRank · 12.20`) → 점수 배지 → 회사 이름·분야 → 핵심 사업·키워드 → 함께 언급되는 경쟁사 → 이번 주 AI 언급 현황 → 모의 면접 연습 질문·추천 키워드·팁 → 푸터(`출처: GenRank.com` · 측정 주·제N주·방법론 · 참고용 안내 · 공유 주소). 글꼴은 `Pretendard / Noto Sans KR / Noto Sans CJK KR` 산세리프 하나만 씁니다.
+Canvas 2D로 그리는 흰 배경 PNG. 헤더(`AI 면접 퀴즈` · `출처 GenRank · 12.20`) → 점수 배지 → 회사 이름·분야 → 핵심 사업·키워드 → 함께 언급되는 경쟁사 / 이번 주 AI 언급 현황(2단) → **데이터로 찾은 면접 포인트(1줄 + 비교 막대 3줄 + 근거 1줄)** → 모의 면접 연습 질문·추천 키워드·팁 → 푸터(`출처: GenRank.com` · 측정 주·제N주·방법론 · 참고용 안내 · 공유 주소). 글꼴은 `Pretendard / Noto Sans KR / Noto Sans CJK KR` 산세리프 하나만 씁니다. 긴 이름·긴 문장은 자동 축약(`fitLabel`/`wrapClamp`)으로 겹치지 않게 처리합니다.
 
 ---
 
 ## 바로 실행하기
-
-빌드 결과물은 이미 `dist/`에 들어 있습니다. 프로젝트 폴더에서:
 
 ```bash
 python3 -m http.server 8000 -d dist
 # http://localhost:8000/index.html
 ```
 
-`dist/` 안에서는 모든 내부 링크가 상대 경로라서 GitHub Pages의 `/ai-blind-draft/` 하위 경로와 로컬 `http.server` 양쪽에서 그대로 동작합니다. (canonical · og:url · og:image · sitemap만 `https://ahnhyojune1234.github.io/ai-blind-draft/` 절대 URL을 씁니다.)
+`dist/` 안에서는 모든 내부 링크가 상대 경로라서 GitHub Pages의 `/ai-blind-draft/` 하위 경로와 로컬 `http.server` 양쪽에서 그대로 동작합니다.
 
 ### 바로 열 수 있는 주소
 
-- 회사 퀴즈(홈): `/index.html?company=sk-hynix` — 프로필 18곳 모두 `?company=`로 바로 열립니다 (`apple`, `samsung-electronics`, `nvidia`, `amazon`, `alphabet`, `chatgpt`, `google-gemini`, `claude`, `perplexity-ai`, `sk-telecom`, `kt`, `lg-uplus`, `kakao-bank`, `toss-bank`, `kb-kookmin-bank`, `shinhan-bank`, `hana-bank`).
-- 주제 페이지: `/c/{key}/` — 8곳 중 하나를 골라 퀴즈 시작. 특정 엔티티로 바로: `/c/{key}/?company={slug}` (예: `/c/services-restaurant-brands/?company=버거킹`, `/c/activities-learning/?company=전기기능사`).
-- 없는 회사: `/index.html?company=nope-nope` → `회사를 찾지 못했어요.` 패널.
+- 회사 퀴즈(홈): `/index.html?company=sk-hynix` — 프로필 18곳 모두 `?company=`로 바로 열립니다 (`apple`, `samsung-electronics`, `nvidia`, `amazon`, `alphabet`, `chatgpt`, `google-gemini`, `claude`, `perplexity-ai`, `sk-telecom`, `kt`, `lg-uplus`, `kakao-bank`, `toss-bank`, `kb-kookmin-bank`, `shinhan-bank`, `hana-bank`). 홈에 없는 다른 주제 브랜드도 `?company=버거킹` 처럼 열면 스냅샷에서 찾아 퀴즈를 시작합니다.
+- 주제 페이지: `/c/{key}/` — 8곳 중 하나를 골라 퀴즈 시작. 특정 엔티티로 바로: `/c/{key}/?company={slug}` 또는 `?company={id}`.
+- 없는 회사: `/index.html?company=invalid-xyz` → 「회사를 찾지 못했어요.」 패널 + `다시 시도` / `홈으로`.
 
 ---
 
@@ -267,38 +314,19 @@ python3 -m http.server 8000 -d dist
 export GENRANK_API_KEY="..."     # https://www.genrank.com/api-key 에서 발급 (키는 절대 파일에 쓰지 않습니다)
 python3 scripts/build_data.py    # GenRank API v2 → data/snapshot.json  (약 4분, 94회 호출)
 python3 scripts/build_site.py    # data/snapshot.json + src/company_profiles.json → dist/  (정적 HTML 19장 + OG + sitemap; API 0회)
-python3 scripts/verify_site.py   # 비밀값·JSON·프로필·메타·링크·v4 요구사항·OG·스크린샷 검증 (실패 시 exit 1)
+python3 scripts/verify_site.py   # 비밀값·JSON·프로필·메타·링크·v5 요구사항·OG·스크린샷 검증 (실패 시 exit 1)
 ```
 
-- v4 피벗은 **이미 받아 둔 `data/snapshot.json`과 `data/raw/` 캐시만으로 빌드**했습니다. 새 API 호출은 0회입니다.
+- v5 업그레이드는 **이미 받아 둔 `data/snapshot.json`과 `data/raw/` 캐시만으로 빌드**했습니다. 새 API 호출은 0회입니다.
 - `scripts/build_data.py`는 `GENRANK_API_KEY` 환경변수만 읽고, 키를 출력·기록하지 않습니다.
 - 호출 간격 2.2초(분당 약 27회 < 대회 개발 트랙 30회/분), `429`/`503`은 `Retry-After`만큼 기다렸다가 최대 4회 재시도합니다.
-- 응답은 `data/raw/`에 캐시합니다(`.gitignore`에 포함). 스냅샷에는 `week_start`, `previous_week`, `edition`, `methodology_version`, `generated_at`, 6개 AI 패널과 가중치, 카테고리별 상위 8개 브랜드(순위·점수·지난주 순위·최근 5주 기록·AI별 4주 언급 횟수·동반 언급·인용 출처·GenRank 링크)가 들어갑니다.
+- 응답은 `data/raw/`에 캐시합니다(`.gitignore`에 포함). 스냅샷에는 `week_start`, `previous_week`, `edition`, `methodology_version`, `generated_at`, 6개 AI 패널과 가중치, 카테고리별 상위 8개 브랜드(순위·점수·지난주 순위·최근 5주 기록·AI별 4주 언급 횟수·동반 언급·GenRank 링크·질문)가 들어갑니다.
 - **지어낸 브랜드나 점수는 하나도 없습니다.** 회사 특징·연습 질문(`src/company_profiles.json`)만 공개 정보 기반 참고이며, 빌드가 프로필의 회사 이름·Q4 경쟁사(`rival`)가 스냅샷의 실제 `co_top`과 일치하는지 매번 검사합니다.
-
-### 쓰는 GenRank.com API v2 경로 (모두 GET, `language=ko`)
-
-| 경로 | 이 퀴즈에서 쓰는 것 |
-| --- | --- |
-| `/runs?language=ko&weeks=3` | 최신 **완료된** 한국어 주간 측정 주(`week_start`) 확인 |
-| `/methodology?language=ko` | 현재 방법론 버전(7.2), 문서 링크 |
-| `/models?language=ko` | AI 6개 서비스 이름·가중치(패널) |
-| `/categories?language=ko&limit=1000` | 카테고리 이름·브랜드 수·질문 수 확인 |
-| `/categories/{key}/rankings?language=ko&limit=8` | 이번 주 순위·점수(`score`)·지난주 순위(`previous_rank`) — Q1(일반)·Q3·결과 카드 |
-| `/categories/{key}/history?language=ko&weeks=5&top=8` | 최근 5주 순위·점수 — Q3 추세·결과 카드 변동 |
-| `/categories/{key}/matrix?language=ko&limit=8` | 4주간 AI 6곳별 언급 횟수/답변 수 — `AI ○/6곳`·일반 Q2/Q4 보조 |
-| `/categories/{key}/graph?language=ko&nodes=10&min_answers=1&domains=10` | 함께 언급된 브랜드(`co_top`·`co_pairs`) — Q2·결과 카드 경쟁사 (인용 도메인은 화면에 표시하지 않음) |
-| `/categories/{key}/questions?language=ko&limit=3` | 질문 알약·상세 표에 쓰는 질문 원문과 `/q/{slug}` 링크 |
-
-- API 문서: https://www.genrank.com/api/v2/docs.md · OpenAPI: https://www.genrank.com/api/v2/docs
-- 공개 페이지 링크 형식(모두 실제로 열리는 주소): `https://www.genrank.com/ko-kr/c/{key}`, `https://www.genrank.com/ko-kr/e/{slug}`, `https://www.genrank.com/ko-kr/q/{slug}`
 
 ### 자동 주간 갱신
 
-- `scripts/weekly-snapshot.yml` — GitHub Actions 템플릿. **매주 월요일 03:00 KST**(= 일요일 18:00 UTC, cron `0 18 * * 0`)에 `secrets.GENRANK_API_KEY`로 스냅샷을 받아 `data/snapshot.json`과 `dist/`를 다시 만들고 커밋합니다.
-  - 일요일(KST)은 측정일이라 API 키 한도가 기본값(10/분·100/일)으로 내려가고, 이 작업은 94회를 호출하므로 **일요일을 피해 월요일 새벽**(주간 측정 완료 약 01:30 KST 이후)에 돌립니다.
-  - 워크플로는 이미 `.github/workflows/weekly-snapshot.yml`에 올라가 있습니다. **처음 한 번만** 저장소에서 `Settings → Secrets and variables → Actions → New repository secret`로 이름 `GENRANK_API_KEY`, 값에 본인 API 키를 직접 등록하면 다음 월요일 03:00 KST부터 자동으로 갱신됩니다(또는 Actions 탭에서 `weekly-genrank-snapshot`을 수동 실행). 키는 GitHub Secrets에만 저장하고 파일·커밋·이슈 어디에도 적지 마세요.
-- `.github/workflows/deploy-pages.yml` — `main` 브랜치 푸시 시 `build_site.py`·`verify_site.py`를 돌려 `dist/`를 GitHub Pages에 배포(Pages Source: GitHub Actions로 설정됨). 빌드 시 키는 필요 없습니다.
+- `scripts/weekly-snapshot.yml` — GitHub Actions 템플릿. **매주 월요일 03:00 KST**(= 일요일 18:00 UTC, cron `0 18 * * 0`)에 `secrets.GENRANK_API_KEY`로 스냅샷을 받아 `data/snapshot.json`과 `dist/`를 다시 만들고 검증 후 커밋합니다.
+- `.github/workflows/deploy-pages.yml` — `main` 브랜치 푸시 시 `build_site.py`·`verify_site.py`를 돌려 `dist/`를 GitHub Pages에 배포합니다.
 - **새 주 알림**: 앱은 `data/snapshot.json`을 6초 타임아웃으로 다시 읽어 ① 파일의 `week_start`가 더 최신이면 「새 판 열기」 배너 ② 달력이 새 GenRank 주(일요일 시작)로 넘어갔으면 「GenRank.com 최신 순위 보기」 배너를 띄웁니다.
 
 ---
@@ -310,33 +338,35 @@ python3 scripts/verify_site.py   # 비밀값·JSON·프로필·메타·링크·v
 | **기업·AI·테크·금융** (홈 탭과 연결) | 기업 및 회사 `orgs-companies` · AI 어시스턴트 및 챗봇 `software-ai-assistants` · 이동통신 `services-telecom-mobile` · 은행 및 뱅킹 `services-financial-banks` |
 | **나머지 14개 주제** | 학습 및 스킬 개발 `activities-learning` · 스마트폰 및 태블릿 `products-electronics-phones` · 라이브 스트리밍 플랫폼 `software-entertainment-live` · e스포츠 `content-gaming-esports` · 모바일 게임 `content-gaming-mobile` · 영상 스트리밍 앱 `software-entertainment-videostreaming` · 외식 프랜차이즈 `services-restaurant-brands` · 카페 및 베이커리 `places-cafes` · 커피 `products-food-coffee` · 음식 배달 및 밀키트 `services-food` · 항공사 `services-travel-airlines` · 관광 명소 `places-travel-attractions` · 헬스장 `services-fitness-gyms` · 쇼핑 앱 및 오픈마켓 `software-ecommerce-shopping` |
 
-모든 주제 페이지는 실제 순위 8곳을 회사 카드로 보여 주고, 그중 프로필이 있는 18곳(기업 6 · AI 4 · 통신 3 · 은행 5)은 맞춤 Q1·Q4, 나머지 126곳은 GenRank 실측 기반 문제로 4문제 퀴즈를 풉니다.
+모든 주제 페이지는 실제 순위 8곳을 회사 카드(`GenRank 원본 ↗` 포함)로 보여 주고, 그중 프로필이 있는 18곳은 맞춤 Q1·Q4, 나머지 126곳은 GenRank 실측 기반 문제로 4문제 퀴즈를 풉니다.
 
 ---
 
-## 오류·빈 결과·느린 응답 처리
+## 오류·빈 결과·느린 응답·저장소 비활성 처리 (v5)
 
-- **네트워크 실패**: 「최신 스냅샷 확인 실패 — 네트워크에 연결하지 못했습니다. 화면에 들어 있는 2026-12-20 데이터로 퀴즈는 그대로 진행됩니다.」 + **다시 확인** 버튼. 퀴즈는 페이지에 들어 있는 데이터로 오프라인에서도 그대로 시작됩니다.
-- **6초 타임아웃**: 「응답이 6초 안에 오지 않았습니다」 안내 + 다시 확인.
-- **JSON 오류**: 「스냅샷 형식이 예상과 달라 최신 주를 확인하지 못했습니다」 안내 + 다시 확인.
-- **없는 회사**: `/index.html?company=없는값` → 「회사를 찾지 못했어요.」 패널 + 「회사 다시 고르기」. 정적 경로 `/c/없는키/`는 `dist/404.html`이 받아 요청 주소와 18개 주제 링크를 보여 줍니다.
-- **동반 언급이 없는 엔티티**(예: 샐러디, 탕화쿵푸마라탕, 갤럭시탭 S10 FE): 지어낸 경쟁사를 만들지 않고 Q2를 「AI 6곳 중 몇 곳이 언급했나요?」(`AI 언급 범위`)로 자연스럽게 대체합니다.
-- **페이지 데이터가 깨졌을 때**: 「페이지 데이터를 읽지 못했어요」 패널.
+- **로딩**: 스냅샷 확인이 140ms를 넘기면 `최신 스냅샷을 확인하는 중이에요…` 스피너 공지. 첫 화면에 없는 회사 딥링크는 `.statepanel--loading` 스켈레톤 바 2줄과 `‘{q}’ 회사를 찾는 중이에요…`를 보여 준 뒤 찾으면 퀴즈를 시작합니다.
+- **네트워크 실패**: 「최신 스냅샷 확인 실패 — 네트워크에 연결하지 못했습니다. 화면에 들어 있는 2026-12-20 데이터로 퀴즈는 그대로 진행됩니다.」 + **`다시 시도`** / **`홈으로`** 버튼. 퀴즈는 페이지에 들어 있는 데이터로 오프라인에서도 그대로 시작됩니다.
+- **6초 타임아웃**: 「응답이 6초 안에 오지 않았습니다」 안내 + 다시 시도 / 홈으로.
+- **JSON 오류**: 「스냅샷 형식이 예상과 달라 최신 주를 확인하지 못했습니다」 또는 「JSON 형식 오류」 안내 + 다시 시도 / 홈으로.
+- **없는 회사**: `/index.html?company=invalid-xyz` → 「회사를 찾지 못했어요.」 패널 + **`다시 시도`** / **`홈으로`**. 정적 경로 `/c/없는키/`는 `dist/404.html`이 받아 요청 주소와 18개 주제 링크를 보여 줍니다.
+- **`localStorage` 비활성**: 홈 상단 「저장 기능을 쓸 수 없어요. — 이 브라우저에서는 localStorage가 꺼져 있어 오답 복습·내 면접 준비함·메모가 저장되지 않습니다. 퀴즈·결과 카드·PNG 저장은 그대로 쓸 수 있어요.」 + **`다시 시도`** / **`홈으로`**. 저장 시도 시 `저장하지 못했어요 (브라우저 저장소를 쓸 수 없어요).`만 표시하고 앱은 계속 동작합니다.
+- **페이지 데이터가 깨졌을 때**: 「페이지 데이터를 읽지 못했어요」 패널 + 다시 시도 / 홈으로.
+- **동반 언급이 없는 엔티티**(샐러디, 탕화쿵푸마라탕, 갤럭시탭 S10 FE): 지어낸 경쟁사를 만들지 않고 Q2는 「AI 6곳 중 몇 곳이 언급했나요?」로, 면접 포인트는 **순위 이웃** 기준으로 자연스럽게 대체합니다.
 - **키 보호**: `scripts/verify_site.py`가 `dist/`·`data/`·`scripts/`·`src/`·README 전체에서 API 키 접두사와 `GENRANK_API_KEY` 값을 검사해 하나라도 있으면 실패합니다. 브라우저는 API를 직접 호출하지 않습니다(키가 화면·네트워크에 나오지 않음).
 
 ---
 
-## 디자인 근거 (v3 미학 유지 · v4 회사 우선)
+## 디자인 근거 (v3 미학 유지 · v4 회사 우선 · v5 이어하기)
 
 “대중이 쓰기 쉽게, 간단하게, AI 티 없이”가 기준입니다.
 
 - **색**: `#FAFAFA` 배경, `#FFFFFF` 카드 + `1px solid #E5E7EB`, `#111827` 먹색, `#6B7280` 회색, 강조색은 코랄 `#E05A2B` 하나. 피드백에만 초록(`#15803D`)·빨강(`#B91C1C`)을 아주 좁게 씁니다. 그라데이션·유리 효과·하드 오프셋 그림자·점선 상자·이중 테두리 없음.
 - **타이포**: Pretendard / Noto Sans KR / Noto Sans CJK KR 산세리프 하나. 숫자는 `tabular-nums`. 명조·모노 없음.
-- **첫 화면(1280×800)**: 상단바 한 줄 → 히어로 두 줄 → 탭 세 개 → 회사 카드 3×2(6곳)가 접힘선 위에 들어옵니다. 모바일 390×844에서는 2열 3행으로 같은 6곳이 첫 화면에 들어옵니다.
-- **회사 카드**: `이름` · `1위` · `분야` · `시작하기 →`. 그 외 아무것도 없음.
-- **퀴즈 카드**: 회사명 + `1 / 4` + 진행 막대 → `1번 · 핵심 사업·특징` → 질문 한 줄 → 보기 4개(A·B·C·D) → 즉시 피드백 → 큰 `다음 문제`.
-- **결과 카드**: 점수 배지 + 회사명 → 핵심 사업·키워드 → 경쟁사 / AI 언급 현황 2단 → 모의 면접 연습 질문 → GenRank 원본 링크 → 버튼 4개 → 투명 안내 문구.
-- **문구**: 「AI 기반」「한눈에」「인사이트」 같은 빈말 없이, 이 퀴즈에서 실제로 일어나는 일(4문제, GenRank 실측 값, 공개 정보 참고)만 적었습니다.
+- **첫 화면(1280×800)**: 상단바 한 줄 → 히어로 두 줄 → (재방문 시) `내 면접 준비함` 카드 → 탭 세 개 → 회사 카드 3×2(6곳, 모두 접힘선 위). 모바일 390×844에서는 준비함 + 2열 3행으로 같은 6곳이 이어집니다.
+- **회사 카드**: `이름` · `순위` · `분야` · `시작하기 →` · 작은 `GenRank 원본 ↗`.
+- **퀴즈 카드**: 회사명(+`· 오답 복습`) + `1 / 4` + 진행 막대 → `1번 · 핵심 사업·특징` → 질문 한 줄 → 보기 4개(A·B·C·D) → 즉시 피드백 → 큰 `다음 문제`.
+- **결과 카드**: 점수 배지 + 회사명 → 핵심 사업·키워드 → 경쟁사 / AI 언급 현황 2단 → 데이터로 찾은 면접 포인트(코랄 막대 하나 + 회색 막대) → 바로 이어서 할 일 3개 카드 → 내 면접 준비함 → 연습 질문 → GenRank 원본 링크 → 버튼 4개 → 투명 안내 문구.
+- **문구**: 「AI 기반」「한눈에」「인사이트」 같은 빈말 없이, 이 퀴즈에서 실제로 일어나는 일(4문제, GenRank 실측 값, 공개 정보 참고, 내 브라우저에만 저장)만 적었습니다.
 
 ---
 
@@ -344,9 +374,9 @@ python3 scripts/verify_site.py   # 비밀값·JSON·프로필·메타·링크·v
 
 `python3 scripts/build_site.py`가 만드는 것:
 
-- `dist/index.html` — 회사 고르기 홈. 6+12개 회사 카드, 18개 주제 링크, 히어로, 푸는 법, 데이터 안내, 푸터가 **서버 렌더**되어 추가 요청 없이 바로 고를 수 있습니다. 퀴즈·결과 카드는 같은 HTML에 들어 있는 페이지 데이터(`abd-page-data`)로 즉시 그립니다.
-- `dist/c/{key}/index.html` — 18개 주제 페이지. **페이지마다 다른** `<title>`, `<meta name="description">`, `og:title`, `og:description`, `og:image`(주제별 1200×630 PNG), `canonical`, `og:url`, `twitter:card`, JSON-LD(`WebApplication` + `WebPage` + `BreadcrumbList`). 8곳 회사 카드 SSR, GenRank 주제·질문·8곳 링크(접힌 원문 목록), 다른 주제 17개.
-- `dist/og/home.png`·`home.svg`, `dist/og/{key}.png`·`.svg` — 1200×630 v4 공유 이미지(Pillow로 생성, 같은 내용의 SVG 원본 동봉).
+- `dist/index.html` — 회사 고르기 홈. 6+12개 회사 카드(`GenRank 원본 ↗` 포함), 18개 주제 링크, 히어로, `#prep-hub` 자리, 푸는 법, 데이터 안내, 푸터가 **서버 렌더**되어 추가 요청 없이 바로 고를 수 있습니다. 퀴즈·결과·준비함은 같은 HTML에 들어 있는 페이지 데이터(`abd-page-data`)로 즉시 그립니다.
+- `dist/c/{key}/index.html` — 18개 주제 페이지. 주제마다 다른 `<title>`, `<meta name="description">`, `og:*`, `canonical`, JSON-LD, 8곳 카드 SSR + `GenRank 원본 ↗`, `#prep-hub`, GenRank 주제·질문·8곳 링크, 다른 주제 17개.
+- `dist/og/home.png`·`.svg`, `dist/og/{key}.png`·`.svg` — 1200×630 공유 이미지(Pillow 생성 + SVG 원본).
 - `dist/sitemap.xml`(19개 URL), `dist/robots.txt`, `dist/404.html`, `dist/favicon.svg`.
 - `dist/assets/styles.css`, `dist/assets/app.js`, `dist/data/snapshot.json`, `dist/data/company_profiles.json`.
 
@@ -354,11 +384,11 @@ python3 scripts/verify_site.py   # 비밀값·JSON·프로필·메타·링크·v
 
 ```bash
 python3 scripts/verify_site.py
+python3 scripts/test_playwright.py   # playwright + chromium 필요
 ```
 
-- 비밀값 검사 · 스냅샷 유효성(18개 카테고리 × 8개 브랜드 × 5주 기록 × 6개 AI 표면) · `company_profiles.json` 유효성(18개 프로필, 보기 4개, Q4 경쟁사 = 스냅샷 `co_top`) · 모든 페이지 메타/OG/canonical/JSON-LD/상대 링크 · 홈 회사 고르기(6+12, 담배 브랜드 0) · 18개 주제 페이지(8곳 SSR 카드 + GenRank 링크) · 오해성 추천 빈도 문구 0건 · 결과 카드 `blog.naver.com` 0건 · OG 1200×630 · sitemap/robots/404 · 워크플로 템플릿 · README · 스크린샷 · v4 요구사항/CSS/app.js 검사.
-
-**결과: 390/390 통과.** Playwright(headless Chromium) 동작·레이아웃 테스트는 `python3 scripts/test_playwright.py`로 다시 돌릴 수 있습니다 — **90/90 통과**: 데스크톱 1280×800(회사 고르기 첫 화면 접힘선 위, 탭 전환, 주제 18개), SK하이닉스 전체 4문제 흐름(Q1 오답 → Q2·Q3·Q4 정답 → 3/4 요약 카드), 즉시 피드백 색상, 진행 막대, `면접 카드 이미지 저장` PNG 1080×1350 다운로드, 공유 URL, 질문 복사, 다시 풀기, 다른 회사 풀기, `?company=nvidia` 4/4 · `?company=chatgpt` · 없는 회사 패널, 프로필 없는 주제 엔티티(맘스터치) 4문제, 동반 언급 없는 엔티티(샐러디) 대체 문제, 404, 네트워크 실패 오프라인 시작, `/ai-blind-draft/` 하위 경로, 모바일 390×844(2열 회사 고르기·가로 넘침 없음·4/4 결과), 18개 주제 페이지 8곳 카드.
+- **`verify_site.py` — 405/405 통과.** 비밀값 검사 · 스냅샷 유효성(18개 카테고리 × 8개 브랜드 × 5주 기록 × 6개 AI 표면) · `company_profiles.json` 유효성 · 모든 페이지 메타/OG/canonical/JSON-LD/상대 링크 · 홈 회사 고르기(6+12, 담배 브랜드 0) · 18개 주제 페이지(8곳 SSR 카드 + GenRank 링크) · 오해성 추천 빈도 문구 0건 · 결과 카드 `blog.naver.com` 0건 · OG 1200×630 · sitemap/robots/404 · 워크플로 템플릿 · README · 스크린샷 · **v5 추가 검사**(홈 18개·주제 144개 카드의 `GenRank 원본 ↗` 실제 `gr_url` 일치, `#prep-hub` 위치, app.js의 인사이트·준비함·오류/로딩 상태 구현과 하드코딩 0·새 API 호출 0, v5 CSS 클래스, README의 전체 `/api/v2/...` 경로 9개가 `build_data.py` 호출과 일치, v5 스크린샷 존재).
+- **`test_playwright.py` — 138/138 통과.** 기존 90개(데스크톱 1280×800 회사 고르기 접힘선 위·탭 전환, SK하이닉스 Q1 오답 → Q2~Q4 정답 → 3/4 결과, 즉시 피드백, PNG 1080×1350 다운로드, 공유·질문 복사·다시 풀기·다른 회사 풀기, `?company=nvidia` 4/4·`chatgpt`, 맘스터치 일반 4문제·샐러디 대체 문제, 404, 네트워크 실패 오프라인 시작, `/ai-blind-draft/` 하위 경로, 모바일 390×844, 18개 주제 페이지) + **v5 48개**: 홈 18개 `GenRank 원본 ↗`(실제 `gr_url`·새 탭·버튼 밖·겹침 없음), 데이터로 찾은 면접 포인트의 한 줄·수치·칩 5개·비교 막대 3개(폭·코랄색)가 스냅샷에서 재계산한 값과 **정확히 일치**, 뒤처짐 문구(‘SK하이닉스’가 33.0점(20.6%) 앞서요), `co_top` 없는 샐러디의 순위 이웃 대체, 틀린 문제 다시 풀기(1/1 오답 복습 → 정답 → 큐 제거), 퀴즈 중간 이탈 오답도 큐에 저장 → 홈 `복습할 오답 1개` → 복습, `내 준비함에 저장`·면접 날짜 D-5 계산·체크리스트 3항목(1/3 → 3/3 준비 완료! → 2/3)·메모 자동 저장+토스트, 새로고침 후 유지, `이어서 준비` 복원, 이전 기록 비교(`지난 풀이(측정 주 2026-12-20): 3/4 → 이번: 4/4 (+1문제) · 1위 유지`), 오답 0개일 때 `경쟁사 퀴즈로 이동` 강조 + 경쟁사 버튼 즉시 시작, 로딩 스피너·스켈레톤, `?company=invalid-xyz` 오류 패널 `다시 시도`/`홈으로`, 스냅샷 fetch 실패·JSON 오류 공지, `localStorage` 비활성 상태에서 전체 흐름 무오류, 모바일 390×844 가로 넘침 0(홈·준비함·결과).
 
 ---
 
@@ -377,17 +407,17 @@ projects/ai-blind-draft/
 │   ├── build_data.py           # API → snapshot (키는 환경변수만)
 │   ├── build_site.py           # snapshot + profiles → dist (SSR 회사 카드·주제·메타·sitemap·404·OG)
 │   ├── og_images.py            # 1200×630 v4 PNG + SVG (4문제 칩)
-│   ├── verify_site.py          # 비밀값·JSON·프로필·메타·링크·v4 요구사항 검증
-│   ├── screenshots.py          # docs/screenshots 재생성 (Playwright)
-│   ├── test_playwright.py      # 4문제 흐름·PNG·하위 경로·모바일 테스트 (Playwright)
+│   ├── verify_site.py          # 비밀값·JSON·프로필·메타·링크·v5 요구사항 검증
+│   ├── screenshots.py          # docs/screenshots + downloads/v5-*.png 재생성 (Playwright)
+│   ├── test_playwright.py      # 4문제 흐름·v5 기능·오류/로딩·PNG·하위 경로·모바일 테스트 (138 checks)
 │   ├── weekly-snapshot.yml     # 주간 자동 갱신 워크플로 템플릿 (.github/workflows/에 배포됨)
 │   └── deploy-pages.yml        # GitHub Pages 배포 워크플로 템플릿 (.github/workflows/에 배포됨)
 ├── src/
 │   ├── company_profiles.json   # 공개 정보 기반 회사 18곳 (핵심 사업·키워드·Q1·Q4)
-│   ├── styles.css              # v4 minimal UI (v3 팔레트 유지)
-│   └── app.js                  # 4문제 퀴즈·즉시 피드백·요약 카드·Canvas 1080×1350
+│   ├── styles.css              # v5 minimal UI (v3 팔레트 유지)
+│   └── app.js                  # 4문제 퀴즈·즉시 피드백·면접 포인트·준비함·Canvas 1080×1350
 ├── dist/                       # 빌드 산출물 (정적 사이트 전체)
-└── docs/screenshots/           # 데스크톱·퀴즈·결과·모바일·면접 카드 PNG
+└── docs/screenshots/           # 데스크톱·인사이트·다음 단계·준비함·퀴즈·결과·모바일·면접 카드 PNG
 ```
 
 빌드 요구사항: Python 3.10+ (`build_data.py`·`build_site.py`는 표준 라이브러리만, OG PNG에 `pillow`, 한국어 글꼴 `fonts-noto-cjk` 또는 `ABD_FONT_SANS` 경로).  
@@ -397,7 +427,7 @@ projects/ai-blind-draft/
 
 ## AI 도구 사용 고지
 
-- 이 작품은 **안효준(참가 번호 0249)** 이 기획·제작했으며, **Pickle(AI 어시스턴트)** 을 코드 작성·빌드·테스트·UI 구성 보조 도구로 사용했습니다. 아이디어(면접 전날 회사별 30초 퀴즈로 바꾸기), 회사 선정, 4문제 구성, v4 문구·디자인 방향은 참가자가 정했고, 코드 작성·데이터 파이프라인·빌드·테스트·UI 구성은 Pickle의 도움을 받았습니다. 데이터는 GenRank API v2 실측 데이터와 공개 정보 기반으로 제작했습니다.
+- 이 작품은 **안효준(참가 번호 0249)** 이 기획·제작했으며, **Pickle(AI 어시스턴트)** 을 코드 작성·빌드·테스트·UI 구성 보조 도구로 사용했습니다. 아이디어(면접 전날 회사별 30초 퀴즈로 바꾸기), 회사 선정, 4문제 구성, v4·v5 문구·디자인 방향은 참가자가 정했고, 코드 작성·데이터 파이프라인·빌드·테스트·UI 구성은 Pickle의 도움을 받았습니다. 데이터는 GenRank API v2 실측 데이터와 공개 정보 기반으로 제작했습니다.
 - 외부 코드·이미지·음악은 쓰지 않았습니다(폰트는 시스템의 Noto Sans CJK, 아이콘은 전부 CSS/인라인 SVG). OG 이미지·면접 카드 PNG는 모두 코드가 그립니다.
 - 데이터는 GenRank.com API v2를 대회 규정에 맞게 출처를 밝혀 사용합니다. **GenRank.com은 이 퀴즈를 운영·보증하지 않는 공식 서비스가 아닙니다.** 브랜드 순위는 GenRank.com의 측정 결과이며 이 퀴즈의 평가가 아닙니다. 핵심 사업·연습 질문은 공개 정보 기반 참고용입니다.
 - API 키는 저장소·화면·산출물 어디에도 들어 있지 않으며, 주간 갱신은 GitHub Actions Secret으로만 전달됩니다.
@@ -407,8 +437,9 @@ projects/ai-blind-draft/
 ## 알려진 한계 / 다음 단계
 
 - 스냅샷 갱신은 주간 워크플로가 담당합니다. 현재 배포된 빌드는 `2026-12-20` 측정 주 기준이며, 새 주가 시작되면 화면 배너로 안내합니다. 주간 자동 갱신을 켜려면 저장소 Secret `GENRANK_API_KEY`를 한 번 등록해야 합니다.
-- `src/company_profiles.json`의 Q4 문제는 2026-12-20 스냅샷의 실제 1순위 동반 언급 경쟁사(`co_top`)를 기준으로 썼습니다. 이후 주간 갱신에서 `co_top`이 바뀌면 빌드가 경고 없이 그 회사의 Q4를 GenRank 실측 기반 일반 문제로 자동 대체합니다(맞춤 질문을 유지하려면 `q4.rival`과 보기를 새 경쟁사에 맞게 손보면 됩니다).
+- `src/company_profiles.json`의 Q4 문제는 2026-12-20 스냅샷의 실제 1순위 동반 언급 경쟁사(`co_top`)를 기준으로 썼습니다. 이후 주간 갱신에서 `co_top`이 바뀌면 빌드가 그 회사의 Q4를 GenRank 실측 기반 일반 문제로 자동 대체합니다.
+- 「내 면접 준비함」·오답 복습·메모·이전 기록은 서버가 없는 정적 앱이므로 **그 브라우저의 `localStorage`에만** 저장됩니다(다른 기기·브라우저와 동기화되지 않고, 브라우저 데이터를 지우면 함께 지워집니다).
 - 홈 `기업` 탭은 `orgs-companies` 상위 6곳(담배 브랜드 제외)으로 고정되어 있습니다. 다음 갱신 때 상위 8곳 구성이 크게 바뀌면 `src/company_profiles.json`의 `tabs.company.ids`도 함께 확인하는 것이 좋습니다.
-- 면접 카드 PNG는 브라우저 폰트로 그리므로 기기에 따라 굵기 표현이 조금 다를 수 있습니다.
-- 공개 저장소(`https://github.com/ahnhyojune1234/ai-blind-draft`)와 GitHub Pages 라이브 배포(`https://ahnhyojune1234.github.io/ai-blind-draft/`)는 완료되었습니다. 남은 일(사람이 직접): ① 저장소 Secret `GENRANK_API_KEY` 등록(주간 자동 갱신용, 선택) ② 시연 영상 YouTube 업로드 ③ 공모전 개발 트랙 최종 제출(배포 주소·커밋 주소·영상 주소).
+- 면접 카드 PNG는 브라우저 폰트로 그리므로 기기에 따라 굵기 표현이 조금 다를 수 있습니다. 아주 긴 이름/문장은 2~3줄에서 `…`로 잘립니다.
+- 공개 저장소(`https://github.com/ahnhyojune1234/ai-blind-draft`)와 GitHub Pages 라이브 배포(`https://ahnhyojune1234.github.io/ai-blind-draft/`)는 v4 기준으로 완료된 상태이며, v5 변경은 로컬 빌드·검증 후 사용자 확인을 거쳐 커밋·푸시·재제출합니다. 남은 일(사람이 직접): ① 저장소 Secret `GENRANK_API_KEY` 등록(주간 자동 갱신용, 선택) ② 시연 영상 YouTube 업로드 ③ 공모전 개발 트랙 최종 재제출.
 - 스크린샷·Playwright 테스트를 다시 돌리려면 `pip install playwright pillow`와 `python3 -m playwright install chromium`이 필요합니다(사이트 빌드에는 불필요).

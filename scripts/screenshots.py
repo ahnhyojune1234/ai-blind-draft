@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate docs/screenshots/ with a headless browser (optional dev tool).
+"""Regenerate docs/screenshots/ and downloads/v5-*.png with a headless browser (optional dev tool).
 
 Requirements (not needed to build the site):
     pip install playwright pillow
@@ -8,10 +8,17 @@ Requirements (not needed to build the site):
 Usage:
     python3 scripts/screenshots.py
 
-Plays a full 4-question round for SK하이닉스 with the curated correct answers
-(so the reveal screenshots show a real 4/4 summary card from real GenRank.com
-data) and saves desktop (1280x800) + mobile (390x844) captures and the
-downloaded 1080x1350 「면접 카드」 PNG.
+Plays a full 4-question round for SK하이닉스 with the curated answers
+(Q1 deliberately wrong once so the localStorage 「복습할 오답」 queue has one item,
+Q2-Q4 correct -> 3/4 summary card from real GenRank.com data), then saves it to
+「내 면접 준비함」 with an interview date (D-day), one checklist item and a 1-line
+memo, and captures:
+    downloads/v5-home-desktop.png      1280x800  (return visit: 준비함 + 복습할 오답)
+    downloads/v5-home-mobile.png       390x844
+    downloads/v5-result-desktop.png    1280 wide (full page: comparison bars, interview
+                                       point, D-day/checklist/memo, rival challenge)
+    downloads/v5-result-card-1080x1350.png
+    docs/screenshots/*.png             (README screenshots)
 
 On Linux boxes without /etc/fonts/fonts.conf (common in slim containers),
 Chromium falls back to Unifont — a pixel font. This script detects a missing
@@ -30,9 +37,12 @@ import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+WORKSPACE = ROOT.parents[1]
 DIST = ROOT / "dist"
 OUT = ROOT / "docs" / "screenshots"
+DOWNLOADS = WORKSPACE / "downloads"
 PROFILES_PATH = ROOT / "src" / "company_profiles.json"
+STORE_KEY = "ai-interview-quiz:v5:store"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_site as bs  # noqa: E402
 
@@ -93,6 +103,7 @@ def main() -> int:
     profiles = json.loads(PROFILES_PATH.read_text(encoding="utf-8"))["profiles"]
     cats = {c["key"]: c for c in snapshot["categories"]}
     OUT.mkdir(parents=True, exist_ok=True)
+    DOWNLOADS.mkdir(parents=True, exist_ok=True)
     for old in OUT.glob("*.png"):
         old.unlink()
 
@@ -114,22 +125,18 @@ def main() -> int:
         trend_word = f"{rank}위 · 지난주 대비 {prev - rank}계단 상승"
     else:
         trend_word = f"{rank}위 · 지난주 대비 {rank - prev}계단 하락"
+    q1_correct = profile["q1"]["choices"][profile["q1"]["answer"]]
+
+    store_json = None
 
     with sync_playwright() as p:
         browser = p.chromium.launch(args=["--no-sandbox"], env=browser_env())
 
-        # ---- desktop
+        # ---- desktop 1280x800
         dctx = browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1, accept_downloads=True)
         d = dctx.new_page()
         d.goto(base + "/index.html", wait_until="networkidle")
         d.wait_for_timeout(300)
-        d.screenshot(path=str(OUT / "desktop-1280x800.png"))
-
-        d.click('#tab-tech')
-        d.wait_for_timeout(200)
-        d.screenshot(path=str(OUT / "desktop-tech-1280x800.png"))
-        d.click('#tab-company')
-        d.wait_for_timeout(150)
 
         d.click('button.pick[data-company-id="sk-hynix"]')
         d.wait_for_selector("#quiz-question")
@@ -137,8 +144,10 @@ def main() -> int:
         d.wait_for_timeout(250)
         d.screenshot(path=str(OUT / "desktop-quiz-1280x800.png"))
 
-        # Q1 correct -> feedback screenshot
-        click_choice(d, profile["q1"]["choices"][profile["q1"]["answer"]])
+        # Q1 wrong on purpose (fills the review queue), then show the red feedback
+        q1_texts = d.locator("#quiz-choices .choice__text").all_inner_texts()
+        q1_wrong = next(t for t in q1_texts if t != q1_correct)
+        click_choice(d, q1_wrong)
         d.wait_for_timeout(250)
         d.screenshot(path=str(OUT / "desktop-quiz-feedback-1280x800.png"))
         d.click("#btn-next")
@@ -155,19 +164,59 @@ def main() -> int:
         d.wait_for_timeout(200)
         # Q4 correct
         click_choice(d, profile["q4"]["choices"][profile["q4"]["answer"]])
-        d.wait_for_timeout(150)
+        d.wait_for_timeout(200)
+        d.screenshot(path=str(OUT / "desktop-quiz-q4-feedback-1280x800.png"))
         d.click("#btn-next")
         d.wait_for_selector("#result-view .scorebadge")
         d.wait_for_timeout(500)
+
+        # fill 준비함: interview date (D-day), one checklist item, 1-line memo, then save
+        d.fill("#prep-date", "2026-12-26")
+        d.dispatch_event("#prep-date", "change")
+        d.wait_for_timeout(200)
+        d.check("#prep-chk-core")
+        d.wait_for_timeout(200)
+        d.fill("#prep-note", "D램·HBM에 집중하고, 종합 전자인 경쟁사와의 차별점으로 답한다")
+        d.wait_for_timeout(500)
+        d.click("#btn-save-prep")
+        d.wait_for_timeout(2300)  # let the save toast fade before clean screenshots
+        d.mouse.move(640, 8)
+        d.wait_for_timeout(150)
+
         d.screenshot(path=str(OUT / "desktop-reveal-1280x800.png"))
         d.screenshot(path=str(OUT / "desktop-reveal-full.png"), full_page=True)
+        d.screenshot(path=str(DOWNLOADS / "v5-result-desktop.png"), full_page=True)
+
+        d.evaluate("document.querySelector('#block-insight').scrollIntoView({block:'start'})")
+        d.wait_for_timeout(250)
+        d.screenshot(path=str(OUT / "desktop-insight-1280x800.png"))
+        d.evaluate("document.querySelector('#block-next').scrollIntoView({block:'start'})")
+        d.wait_for_timeout(250)
+        d.screenshot(path=str(OUT / "desktop-next-1280x800.png"))
+        d.evaluate("document.querySelector('#block-prep').scrollIntoView({block:'start'})")
+        d.wait_for_timeout(250)
+        d.screenshot(path=str(OUT / "desktop-prep-1280x800.png"))
+
         with d.expect_download(timeout=15000) as dl:
             d.click("#btn-png")
         dl.value.save_as(str(OUT / "result-card-1080x1350.png"))
+        dl.value.save_as(str(DOWNLOADS / "v5-result-card-1080x1350.png"))
 
-        # topics section below
+        store_json = d.evaluate(f"() => localStorage.getItem('{STORE_KEY}')")
+
+        # back home (return visit: 준비함 + 복습할 오답 + GenRank 원본 링크)
         d.click("#btn-other")
+        d.wait_for_timeout(2300)  # let the toast fade out
+        d.mouse.move(640, 8)
+        d.wait_for_timeout(150)
+        d.screenshot(path=str(OUT / "desktop-1280x800.png"))
+        d.screenshot(path=str(DOWNLOADS / "v5-home-desktop.png"))
+
+        d.click("#tab-tech")
         d.wait_for_timeout(200)
+        d.screenshot(path=str(OUT / "desktop-tech-1280x800.png"))
+        d.click("#tab-company")
+        d.wait_for_timeout(150)
         d.evaluate("document.querySelector('#topics').scrollIntoView({block:'start'})")
         d.wait_for_timeout(300)
         d.screenshot(path=str(OUT / "desktop-topics-1280x800.png"))
@@ -179,49 +228,60 @@ def main() -> int:
         d2.screenshot(path=str(OUT / "desktop-category-1280x800.png"))
         dctx.close()
 
-        # ---- mobile
-        mctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
-        m = mctx.new_page()
-        m.goto(base + "/index.html", wait_until="networkidle")
-        m.wait_for_timeout(300)
-        m.screenshot(path=str(OUT / "mobile-390x844.png"))
-        m.click('button.pick[data-company-id="sk-hynix"]')
-        m.wait_for_selector("#quiz-question")
-        m.mouse.move(195, 6)
-        m.wait_for_timeout(250)
-        m.screenshot(path=str(OUT / "mobile-quiz-390x844.png"))
-        click_choice(m, profile["q1"]["choices"][profile["q1"]["answer"]])
-        m.wait_for_timeout(150)
-        m.click("#btn-next")
-        m.wait_for_timeout(150)
-        click_choice(m, rival)
-        m.wait_for_timeout(150)
-        m.click("#btn-next")
-        m.wait_for_timeout(150)
-        click_choice(m, trend_word)
-        m.wait_for_timeout(150)
-        m.click("#btn-next")
-        m.wait_for_timeout(150)
-        click_choice(m, profile["q4"]["choices"][profile["q4"]["answer"]])
-        m.wait_for_timeout(150)
-        m.click("#btn-next")
-        m.wait_for_selector("#result-view .scorebadge")
-        m.wait_for_timeout(500)
-        m.screenshot(path=str(OUT / "mobile-reveal-390x844.png"))
-        m.screenshot(path=str(OUT / "mobile-reveal-full.png"), full_page=True)
-        m.close()
+        # ---- mobile 390x844 (docs: DPR 2; downloads/v5-home-mobile.png: exact 390x844)
+        seed_js = "try{localStorage.setItem(%s, %s)}catch(e){}" % (json.dumps(STORE_KEY), json.dumps(store_json))
+        for dpr, home_name, docs_name in ((2, None, "mobile-390x844.png"), (1, "v5-home-mobile.png", None)):
+            mctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=dpr, is_mobile=True, has_touch=True)
+            mctx.add_init_script(seed_js)
+            m = mctx.new_page()
+            m.goto(base + "/index.html", wait_until="networkidle")
+            m.wait_for_timeout(400)
+            if home_name:
+                m.screenshot(path=str(DOWNLOADS / home_name))
+            if docs_name:
+                m.screenshot(path=str(OUT / docs_name))
+                m.click('button.pick[data-company-id="sk-hynix"]')
+                m.wait_for_selector("#quiz-question")
+                m.mouse.move(195, 6)
+                m.wait_for_timeout(250)
+                m.screenshot(path=str(OUT / "mobile-quiz-390x844.png"))
+                click_choice(m, q1_correct)
+                m.wait_for_timeout(150)
+                m.click("#btn-next")
+                m.wait_for_timeout(150)
+                click_choice(m, rival)
+                m.wait_for_timeout(150)
+                m.click("#btn-next")
+                m.wait_for_timeout(150)
+                click_choice(m, trend_word)
+                m.wait_for_timeout(150)
+                m.click("#btn-next")
+                m.wait_for_timeout(150)
+                click_choice(m, profile["q4"]["choices"][profile["q4"]["answer"]])
+                m.wait_for_timeout(150)
+                m.click("#btn-next")
+                m.wait_for_selector("#result-view .scorebadge")
+                m.wait_for_timeout(500)
+                m.screenshot(path=str(OUT / "mobile-reveal-390x844.png"))
+                m.screenshot(path=str(OUT / "mobile-reveal-full.png"), full_page=True)
+            m.close()
+            mctx.close()
 
-        m2 = mctx.new_page()
+        m2ctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+        m2 = m2ctx.new_page()
         m2.goto(base + "/c/services-restaurant-brands/", wait_until="networkidle")
         m2.wait_for_timeout(300)
         m2.screenshot(path=str(OUT / "mobile-category-390x844.png"))
         m2.close()
-        mctx.close()
+        m2ctx.close()
         browser.close()
     httpd.shutdown()
 
     for f in sorted(OUT.glob("*.png")):
         print(f"wrote docs/screenshots/{f.name} ({f.stat().st_size // 1024} KB)")
+    for name in ("v5-home-desktop.png", "v5-home-mobile.png", "v5-result-desktop.png", "v5-result-card-1080x1350.png"):
+        f = DOWNLOADS / name
+        print(f"wrote downloads/{name} ({f.stat().st_size // 1024} KB)" if f.exists() else f"MISSING downloads/{name}")
     return 0
 
 

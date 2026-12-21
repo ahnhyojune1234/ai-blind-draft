@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Playwright interaction + visual checks for 「AI 면접 퀴즈」 v4
+"""Playwright interaction + visual checks for 「AI 면접 퀴즈」 v5
 (면접 전날, 우리 회사 30초 퀴즈).
 
 Run (needs playwright + chromium):
@@ -17,6 +17,10 @@ Covers:
   * 404.html, snapshot failure notice, all 18 category pages (8 picks each)
   * root server AND /ai-blind-draft/ subpath (GitHub Pages shape)
   * mobile 390x844 (2-col picker, no overflow, full 4/4 flow)
+  * v5: 데이터로 찾은 면접 포인트 (exact numbers derived from snapshot + comparison bars),
+    localStorage 내 면접 준비함 (save / D-day / checklist / memo / previous record),
+    복습할 오답 queue + 틀린 문제 다시 풀기 + 경쟁사 바로 도전, home GenRank 원본 ↗ links,
+    loading skeleton / error states / localStorage-disabled state, mobile overflow 0
 """
 from __future__ import annotations
 
@@ -628,6 +632,9 @@ def main() -> int:
                 bad_cats.append(key)
         check("all 18 category pages render 8 SSR entity picks with matching h1", not bad_cats and not acerr, (bad_cats, acerr[:2]))
         actx.close()
+
+        # ================================================== v5 feature tests
+        run_v5_tests(browser, base, snapshot, profiles, cats)
         browser.close()
 
     httpd_root.shutdown()
@@ -640,11 +647,570 @@ def main() -> int:
     return 1 if failed else 0
 
 
+def norm(s: str) -> str:
+    return re.sub(r"\s+", " ", s or "").strip()
+
+
 def lane_ok(classes: list[str], texts: list[str], correct_text: str) -> bool:
     for c, t in zip(classes, texts):
         if t == correct_text:
             return "is-correct" in c
     return False
+
+
+def expected_insight(snapshot: dict, cat_key: str, brand_name: str) -> dict:
+    """Recompute the v5 data-derived insight in Python from the cached snapshot."""
+    cats = {c["key"]: c for c in snapshot["categories"]}
+    cat = cats[cat_key]
+    pool = cat["pool"]
+    brand = next(b for b in pool if b["name"] == brand_name)
+    max_score = max(b["score"] for b in pool)
+    banned = ("필립모리스", "kt&g", "bat", "담배")
+
+    def is_banned(n):
+        return any(w in n.lower() for w in banned)
+
+    ct = brand.get("co_top")
+    rival = next((b for b in pool if ct and b["name"] == ct["name"]), None)
+    if rival and (rival["name"] == brand["name"] or is_banned(rival["name"])):
+        rival = None
+    above = next((b for b in pool if b["rank"] == brand["rank"] - 1), None)
+    below = next((b for b in pool if b["rank"] == brand["rank"] + 1), None)
+    if above and is_banned(above["name"]):
+        above = None
+    if below and is_banned(below["name"]):
+        below = None
+    if rival:
+        peer, relation, answers = rival, "co", ct["answers"]
+    elif above:
+        peer, relation, answers = above, "near", 0
+    elif below:
+        peer, relation, answers = below, "near", 0
+    else:
+        peer, relation, answers = None, "none", 0
+    gap = brand["score"] - peer["score"] if peer else 0
+    pct = (gap / peer["score"] * 100) if peer and peer["score"] else 0
+    if peer:
+        other = {c["model_id"]: c["mentions"] for c in peer["surfaces"]}
+        both = sum(1 for c in brand["surfaces"] if c["mentions"] > 0 and other.get(c["model_id"], 0) > 0)
+    else:
+        both = 0
+    hist = brand["history"]
+    sd = hist[-1]["score"] - hist[-2]["score"] if len(hist) >= 2 else None
+    prev = brand.get("previous_rank")
+    if prev is None:
+        trend = "신규"
+    elif brand["rank"] < prev:
+        trend = "상승"
+    elif brand["rank"] > prev:
+        trend = "하락"
+    else:
+        trend = "유지"
+    rows = [{"name": brand["name"], "score": brand["score"], "self": True}]
+    if peer:
+        rows.append({"name": peer["name"], "score": peer["score"], "self": False})
+    extra = None
+    if above and (not peer or above["name"] != peer["name"]):
+        extra = above
+    elif below and (not peer or below["name"] != peer["name"]):
+        extra = below
+    if extra and extra["name"] != brand["name"]:
+        rows.append({"name": extra["name"], "score": extra["score"], "self": False})
+    rows.sort(key=lambda r: (-r["score"], 0 if r["self"] else 1))
+    for r in rows:
+        r["width"] = max(5, min(100, round(r["score"] / max_score * 100)))
+    gap_abs = f"{abs(gap):.1f}"
+    pct_abs = f"{abs(pct):.1f}"
+    if relation == "co":
+        if gap >= 0:
+            line = (f"‘{brand['name']}’와 ‘{peer['name']}’가 AI 답변 {answers}개에서 함께 언급됐어요. "
+                    f"점수는 {gap_abs}점({pct_abs}%) 앞서요. 면접에서 ‘{peer['name']}’ 대비 차별점을 준비하세요.")
+        else:
+            line = (f"‘{brand['name']}’와 ‘{peer['name']}’가 AI 답변 {answers}개에서 함께 언급됐어요. "
+                    f"점수는 ‘{peer['name']}’가 {gap_abs}점({pct_abs}%) 앞서요. 면접에서 ‘왜 우리가 아닌지’에 답할 차별점을 준비하세요.")
+    elif relation == "near":
+        line = (f"같은 카테고리 순위 이웃 ‘{peer['name']}’({peer['rank']}위) 대비 점수 차 {gap_abs}점({pct_abs}%). "
+                f"이번 주 {brand['rank']}위 · {brand['score']:.1f}점({trend}). 면접에서 ‘{peer['name']}’ 대비 차별점을 준비하세요.")
+    else:
+        line = f"이 카테고리에서 이번 주 {brand['rank']}위 · {brand['score']:.1f}점 · {trend}."
+    if sd is None:
+        sd_text = "—"
+    elif sd > 0.05:
+        sd_text = f"▲ {sd:.1f}점"
+    elif sd < -0.05:
+        sd_text = f"▼ {abs(sd):.1f}점"
+    else:
+        sd_text = "유지 0.0점"
+    return {
+        "brand": brand, "peer": peer, "relation": relation, "answers": answers, "gap": gap, "pct": pct,
+        "both": both, "sd_text": sd_text, "trend": trend, "rows": rows, "line": line, "extra": extra,
+    }
+
+
+def run_v5_tests(browser, base: str, snapshot: dict, profiles: dict, cats: dict) -> None:
+    """v5: data insight card, localStorage 준비함/오답 복습/D-day/체크리스트/메모, home GenRank links,
+    loading + error + storage-disabled states, mobile overflow 0."""
+    STORE_KEY = "ai-interview-quiz:v5:store"
+    sk = brand_of(snapshot, "orgs-companies", "SK하이닉스")
+    sam = brand_of(snapshot, "orgs-companies", "Samsung Electronics")
+    ins = expected_insight(snapshot, "orgs-companies", "SK하이닉스")
+
+    # ---------------------------------------------- A. fresh home: GenRank 원본 links
+    ctx = browser.new_context(viewport={"width": 1280, "height": 800}, accept_downloads=True,
+                              permissions=["clipboard-read", "clipboard-write"])
+    page = ctx.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(base + "/index.html", wait_until="networkidle")
+    page.wait_for_timeout(200)
+    ext = page.eval_on_selector_all(".pick__ext", "els => els.map(e => ({href:e.getAttribute('href'), target:e.getAttribute('target'), rel:e.getAttribute('rel'), text:e.innerText.trim(), inButton: !!e.closest('button')}))")
+    expect_home = []
+    for pid in profiles.keys():
+        p = profiles[pid]
+        expect_home.append(brand_of(snapshot, p["category"], p["name"])["gr_url"])
+    page.click("#tab-tech")
+    page.wait_for_timeout(100)
+    ext_all = page.eval_on_selector_all(".pick__ext", "els => els.map(e => ({href:e.getAttribute('href'), target:e.getAttribute('target'), rel:e.getAttribute('rel'), text:e.innerText.trim(), inButton: !!e.closest('button')}))")
+    page.click("#tab-company")
+    check("v5 home: all 18 company cards have a clean 'GenRank 원본 ↗' link (real gr_url, _blank noopener, not inside the button)",
+          len(ext_all) == 18 and sorted(e["href"] for e in ext_all) == sorted(expect_home)
+          and all(e["text"] == "GenRank 원본 ↗" and e["target"] == "_blank" and "noopener" in (e["rel"] or "") and not e["inButton"] for e in ext_all),
+          ext_all[:3])
+    check("v5 home fresh visit: prep hub shows the slim empty hint (no clutter, 6 cards still above the fold)",
+          page.is_visible("#prephub-empty") and "내 면접 준비함" in page.inner_text("#prep-hub")
+          and page.locator("#btn-review-home").count() == 0
+          and page.evaluate("() => Array.from(document.querySelectorAll('#panel-company .pick')).every(c => c.getBoundingClientRect().bottom <= 800)"))
+    overlap = page.evaluate("""() => Array.from(document.querySelectorAll('.pickcard')).slice(0, 6).map(card => {
+        const ext = card.querySelector('.pick__ext').getBoundingClientRect();
+        const go = card.querySelector('.pick__go').getBoundingClientRect();
+        const box = card.getBoundingClientRect();
+        const inter = !(ext.right <= go.left || ext.left >= go.right || ext.bottom <= go.top || ext.top >= go.bottom);
+        return inter || ext.right > box.right + 1 || ext.bottom > box.bottom + 1 || ext.left < box.left;
+    })""")
+    check("v5 home: 'GenRank 원본 ↗' link sits cleanly inside each card without overlapping '시작하기 →'",
+          len(overlap) == 6 and not any(overlap), overlap)
+
+    # ---------------------------------------------- B. SK하이닉스 full v5 flow
+    page.click('button.pick[data-company-id="sk-hynix"]')
+    page.wait_for_selector("#quiz-question")
+    page.mouse.move(640, 8)
+    q1_correct = profiles["sk-hynix"]["q1"]["choices"][profiles["sk-hynix"]["q1"]["answer"]]
+    q1_texts = choice_texts(page)
+    click_choice(page, next(t for t in q1_texts if t != q1_correct))
+    page.wait_for_timeout(120)
+    page.click("#btn-next")
+    page.wait_for_timeout(120)
+    click_choice(page, sam["name"])
+    page.click("#btn-next")
+    page.wait_for_timeout(120)
+    click_choice(page, trend_option(sk))
+    page.click("#btn-next")
+    page.wait_for_timeout(120)
+    click_choice(page, profiles["sk-hynix"]["q4"]["choices"][profiles["sk-hynix"]["q4"]["answer"]])
+    page.click("#btn-next")
+    page.wait_for_selector("#result-view .scorebadge")
+    page.wait_for_timeout(300)
+
+    insight_txt = page.inner_text("#block-insight")
+    check("v5 result: 데이터로 찾은 면접 포인트 block labeled GenRank 실측 + exact one-liner from snapshot (39개 · 33.0점 · 26.0%)",
+          "데이터로 찾은 면접 포인트" in insight_txt and "GenRank 실측" in insight_txt
+          and page.inner_text("#insight-line").strip() == ins["line"], page.inner_text("#insight-line"))
+    bars = page.eval_on_selector_all("#insight-bars .cmpbar", "els => els.map(e => ({name: e.querySelector('.cmpbar__name').innerText, val: e.querySelector('.cmpbar__val').innerText, w: e.querySelector('.cmpbar__fill').style.width, self: e.classList.contains('is-self'), bg: getComputedStyle(e.querySelector('.cmpbar__fill')).backgroundColor}))")
+    check("v5 result: inline comparison bars (self coral + 2 peers) match the snapshot scores & widths",
+          len(bars) == 3 and [b["val"] for b in bars] == [f"{r['score']:.1f}점" for r in ins["rows"]]
+          and [b["w"] for b in bars] == [f"{r['width']}%" for r in ins["rows"]]
+          and [b["name"].replace(" (내 지원)", "") for b in bars] == [r["name"] for r in ins["rows"]]
+          and bars[0]["self"] and bars[0]["bg"] == "rgb(224, 90, 43)" and not bars[1]["self"] and bars[1]["bg"] != "rgb(224, 90, 43)", bars)
+    chips = page.eval_on_selector_all("#insight-evidence .evchip", "els => els.map(e => e.innerText.trim())")
+    expect_chips = [
+        f"지난주 대비 {ins['sd_text']}",
+        f"이번 주 1위 · {ins['trend']}",
+        "‘Samsung Electronics’ 답변 39개 동반 언급",
+        f"AI 6곳 중 {ins['both']}곳이 두 회사 모두 언급",
+        "2위 ‘애플’와 9.1점 차",
+    ]
+    check("v5 result: evidence chips show WoW ▲/▼/유지, co-mention answers, AI 6곳 동시 언급 수, neighbor gap",
+          chips == expect_chips, chips)
+    sub = page.inner_text("#block-insight .insight__sub")
+    check("v5 result: insight footnote says computed from GenRank 실측 측정 주 2026-12-20 with 새 API 호출 없음",
+          "측정 주 2026-12-20" in sub and "새 API 호출 없음" in sub, sub)
+
+    # next steps
+    check("v5 result next steps: ① 틀린 문제 1개 다시 풀기 button + ② Samsung Electronics 퀴즈 button + ③ 1줄 메모 textarea",
+          page.inner_text("#btn-review-wrong").strip() == "틀린 문제 1개 다시 풀기 →"
+          and page.locator("#next-rival .rival-challenge").count() >= 1
+          and page.inner_text("#btn-rival-0").strip() == "Samsung Electronics 퀴즈 →"
+          and page.get_attribute("#btn-rival-0", "data-brand-id") == sam["id"]
+          and page.is_visible("#prep-note"))
+
+    # memo auto-save
+    memo = "D램·HBM에 집중하고, 종합 전자인 경쟁사와 차별점으로 답한다"
+    page.fill("#prep-note", memo)
+    page.wait_for_timeout(500)
+    note_status = page.inner_text("#note-status")
+    stored = page.evaluate(f"() => JSON.parse(localStorage.getItem('{STORE_KEY}') || '{{}}')")
+    check("v5 memo: textarea input auto-saves to localStorage (notes.sk-hynix) and shows 저장됨 토스트/status",
+          "저장됨" in note_status and stored.get("notes", {}).get("sk-hynix", {}).get("text") == memo
+          and page.inner_text("#toast").strip() == "메모 저장됨", (note_status, stored.get("notes")))
+
+    # prep save + D-day + checklist
+    page.click("#btn-save-prep")
+    page.wait_for_timeout(200)
+    check("v5 prep: [내 준비함에 저장] saves prep item and toggles to 저장됨 ✓ status",
+          "내 준비함에 저장됨 ✓" in page.inner_text("#btn-save-prep") and "저장됨" in page.inner_text("#prep-status")
+          and "sk-hynix" in page.evaluate(f"() => JSON.parse(localStorage.getItem('{STORE_KEY}') || '{{}}').prep || {{}}") )
+    exam = page.evaluate("""() => { const d = new Date(Date.now() + 9*3600*1000 + 5*86400000);
+        const y = d.getUTCFullYear(), m = String(d.getUTCMonth() + 1).padStart(2, '0'), dd = String(d.getUTCDate()).padStart(2, '0');
+        return `${y}-${m}-${dd}`; }""")
+    page.fill("#prep-date", exam)
+    page.dispatch_event("#prep-date", "change")
+    page.wait_for_timeout(200)
+    check("v5 prep: interview date input computes D-day (오늘+5일 → 면접 D-5) and saves examDate",
+          norm(page.inner_text("#prep-dday")) == "면접 D-5"
+          and page.evaluate(f"() => JSON.parse(localStorage.getItem('{STORE_KEY}')).prep['sk-hynix'].examDate") == exam,
+          page.inner_text("#prep-dday"))
+    labels = page.eval_on_selector_all("#prep-checklist .prep__check span", "els => els.map(e => e.innerText.trim())")
+    check("v5 prep: checklist has the 3 saved items (핵심 사업 암기 / 경쟁사 차별점 정리 / 모의 질문 답변 작성)",
+          labels == ["핵심 사업 암기", "경쟁사 차별점 정리", "모의 질문 답변 작성"], labels)
+    page.check("#prep-chk-core")
+    page.wait_for_timeout(120)
+    p1 = page.inner_text("#prep-progress")
+    page.check("#prep-chk-rival")
+    page.check("#prep-chk-answer")
+    page.wait_for_timeout(120)
+    p3 = page.inner_text("#prep-progress")
+    page.uncheck("#prep-chk-answer")
+    page.wait_for_timeout(120)
+    p2 = page.inner_text("#prep-progress")
+    chk = page.evaluate(f"() => JSON.parse(localStorage.getItem('{STORE_KEY}')).prep['sk-hynix'].checklist")
+    check("v5 prep: checklist check state persists (1/3 → 3/3 준비 완료! → 2/3) in localStorage",
+          "1 / 3" in p1 and "3 / 3 — 준비 완료!" in p3 and "2 / 3" in p2 and chk == {"core": True, "rival": True, "answer": False}, (p1, p3, p2, chk))
+    check("v5 prep: first attempt shows '첫 풀이 기록이에요' previous-record note",
+          "첫 풀이 기록이에요" in page.inner_text("#prep-prev"), page.inner_text("#prep-prev"))
+
+    # back home: hub shows 이어하기 + 복습할 오답 badge
+    page.click("#btn-other")
+    page.wait_for_timeout(250)
+    hub = page.inner_text("#prep-hub")
+    check("v5 home (return visit): prep hub shows saved company, D-5 chip, 체크 2/3, 지난 기록 3/4, 메모 있음 + 이어서 준비",
+          "내 면접 준비함" in hub and "SK하이닉스" in hub and norm(page.inner_text("#hub-dday-sk-hynix")) == "면접 D-5"
+          and "체크 2/3" in hub and "지난 기록 3/4" in hub and "메모 있음" in hub and page.is_visible("#btn-prep-open-sk-hynix"), hub)
+    check("v5 home: '복습할 오답 N개' badge/button is visible at the top (1 wrong answer saved)",
+          page.is_visible("#btn-review-home") and "복습할 오답 1개 →" in norm(page.inner_text("#btn-review-home")), page.inner_text("#btn-review-home"))
+
+    # reload: localStorage persists
+    page.reload(wait_until="networkidle")
+    page.wait_for_timeout(250)
+    check("v5 localStorage: after reload the hub still shows the same saved prep + 오답 badge",
+          "SK하이닉스" in page.inner_text("#prep-hub") and norm(page.inner_text("#hub-dday-sk-hynix")) == "면접 D-5"
+          and "복습할 오답 1개 →" in norm(page.inner_text("#btn-review-home")))
+
+    # 이어서 준비 -> restored result with memo/date/checklist
+    page.click("#btn-prep-open-sk-hynix")
+    page.wait_for_selector("#result-view .scorebadge", timeout=6000)
+    page.wait_for_timeout(250)
+    check("v5 이어서 준비: restores the saved result card (3/4) with memo, interview date, checklist state and restored note",
+          page.inner_text("#result-score").strip() == "3 / 4" and page.input_value("#prep-note") == memo
+          and page.input_value("#prep-date") == exam and page.is_checked("#prep-chk-core") and page.is_checked("#prep-chk-rival")
+          and not page.is_checked("#prep-chk-answer") and "저장된 결과를 다시 보고 있어요" in page.inner_text("#prep-prev"), page.inner_text("#prep-prev"))
+
+    # 다시 풀기 → 4/4 with previous record comparison + 0 wrong emphasises rival challenge
+    page.click("#btn-again")
+    page.wait_for_selector("#quiz-question")
+    click_choice(page, q1_correct)
+    page.click("#btn-next")
+    page.wait_for_timeout(100)
+    click_choice(page, sam["name"])
+    page.click("#btn-next")
+    page.wait_for_timeout(100)
+    click_choice(page, trend_option(sk))
+    page.click("#btn-next")
+    page.wait_for_timeout(100)
+    click_choice(page, profiles["sk-hynix"]["q4"]["choices"][profiles["sk-hynix"]["q4"]["answer"]])
+    page.click("#btn-next")
+    page.wait_for_selector("#result-view .scorebadge")
+    page.wait_for_timeout(300)
+    prev_txt = page.inner_text("#prep-prev")
+    check("v5 previous record comparison: 지난 풀이(측정 주 2026-12-20) 3/4 → 이번 4/4 (+1문제) · 순위 유지",
+          "지난 풀이(측정 주 2026-12-20): 3/4" in prev_txt and "이번: 4/4 (+1문제)" in prev_txt and "1위 유지" in prev_txt, prev_txt)
+    check("v5 0 wrong: shows '경쟁사 퀴즈로 이동' emphasis — #next-wrong-empty + primary rival challenge button",
+          page.is_visible("#next-wrong-empty") and "경쟁사 퀴즈로 이동" in page.inner_text("#next-wrong-empty")
+          and page.locator("#btn-review-wrong").count() == 0
+          and "btn--primary" in (page.get_attribute("#btn-rival-0", "class") or "")
+          and page.inner_text("#btn-rival-0").strip() == "경쟁사 퀴즈로 이동: Samsung Electronics 퀴즈 →",
+          (page.inner_text("#next-wrong-empty"), page.inner_text("#btn-rival-0")))
+
+    # 경쟁사 바로 도전 → Samsung Electronics quiz starts immediately
+    page.click("#btn-rival-0")
+    page.wait_for_selector("#quiz-question")
+    check("v5 경쟁사 바로 도전: clicking Samsung Electronics 퀴즈 starts that rival's quiz immediately (1 / 4)",
+          page.inner_text(".quiz__co").strip() == "Samsung Electronics" and page.inner_text("#quiz-count").strip() == "1 / 4"
+          and "company=samsung-electronics" in page.url, (page.inner_text(".quiz__co"), page.url))
+
+    # Samsung Electronics: Q1 wrong → 틀린 문제만 바로 다시 풀기 → review → wrong cleared
+    sam_prof = profiles["samsung-electronics"]
+    sam_q1_correct = sam_prof["q1"]["choices"][sam_prof["q1"]["answer"]]
+    sam_q1_texts = choice_texts(page)
+    click_choice(page, next(t for t in sam_q1_texts if t != sam_q1_correct))
+    page.wait_for_timeout(120)
+    page.click("#btn-next")
+    page.wait_for_timeout(120)
+    click_choice(page, sam["co_top"]["name"])
+    page.click("#btn-next")
+    page.wait_for_timeout(120)
+    click_choice(page, trend_option(sam))
+    page.click("#btn-next")
+    page.wait_for_timeout(120)
+    click_choice(page, sam_prof["q4"]["choices"][sam_prof["q4"]["answer"]])
+    page.click("#btn-next")
+    page.wait_for_selector("#result-view .scorebadge")
+    page.wait_for_timeout(250)
+    check("v5 Samsung Electronics result: 3/4, insight one-liner says SK하이닉스가 33.0점(20.6%) 앞서요 (behind case)",
+          "‘SK하이닉스’가 33.0점(20.6%) 앞서요" in page.inner_text("#insight-line"), page.inner_text("#insight-line"))
+    page.click("#btn-review-wrong")
+    page.wait_for_selector("#quiz-question")
+    check("v5 틀린 문제만 바로 다시 풀기: opens a 1 / 1 오답 복습 quiz for the wrong question",
+          page.inner_text("#quiz-count").strip() == "1 / 1" and "오답 복습" in page.inner_text(".quiz__co")
+          and "오답 복습 ·" in page.inner_text("#quiz-kicker")
+          and page.inner_text("#quiz-question").strip() == sam_prof["q1"]["question"]
+          and page.inner_text("#btn-next").strip() == "다음 문제", (page.inner_text("#quiz-count"), page.inner_text("#quiz-kicker")))
+    click_choice(page, sam_q1_correct)
+    page.wait_for_timeout(150)
+    check("v5 오답 복습: correct answer unlocks '복습 결과 보기'", page.inner_text("#btn-next").strip() == "복습 결과 보기")
+    page.click("#btn-next")
+    page.wait_for_selector("#result-view .scorebadge")
+    page.wait_for_timeout(200)
+    check("v5 오답 복습 완료: 1 / 1 + 복습할 오답을 모두 지웠어요 + 홈으로; wrong queue is empty in localStorage",
+          page.inner_text("#result-score").strip() == "1 / 1" and "오답 복습 완료" in page.inner_text("#result-view")
+          and "복습할 오답을 모두 지웠어요!" in page.inner_text("#result-comment")
+          and page.is_visible("#btn-review-home-go")
+          and page.evaluate(f"() => Object.keys(JSON.parse(localStorage.getItem('{STORE_KEY}')).wrong || {{}}).length") == 0)
+    page.click("#btn-review-home-go")
+    page.wait_for_timeout(200)
+    check("v5 home after review: 오답 badge disappears (0 wrong), hub still lists SK하이닉스; Samsung 3/4 attempt kept in localStorage",
+          page.locator("#btn-review-home").count() == 0 and "SK하이닉스" in page.inner_text("#prep-hub")
+          and page.evaluate(f"() => JSON.parse(localStorage.getItem('{STORE_KEY}')).attempts['samsung-electronics'][0].quizScore") == 3)
+    check("v5 desktop v5 flow: no JS errors", not errors, errors)
+    page.close()
+    ctx.close()
+
+    # ---------------------------------------------- C. home wrong-review queue (quit mid-quiz) + generic/salady insight
+    ctx2 = browser.new_context(viewport={"width": 1280, "height": 800})
+    p2 = ctx2.new_page()
+    e2: list[str] = []
+    p2.on("pageerror", lambda e: e2.append(str(e)))
+    p2.goto(base + "/index.html", wait_until="networkidle")
+    p2.click('button.pick[data-company-id="sk-hynix"]')
+    p2.wait_for_selector("#quiz-question")
+    click_choice(p2, next(t for t in choice_texts(p2) if t != q1_correct))
+    p2.wait_for_timeout(100)
+    p2.click("#btn-quit")
+    p2.wait_for_timeout(200)
+    check("v5 wrong queue: a wrong answer is saved immediately (even quitting mid-quiz) → home shows '복습할 오답 1개'",
+          p2.is_visible("#btn-review-home") and "복습할 오답 1개 →" in norm(p2.inner_text("#btn-review-home")), p2.inner_text("#btn-review-home"))
+    p2.click("#btn-review-home")
+    p2.wait_for_selector("#quiz-question", timeout=6000)
+    check("v5 home 오답 복습: loads the wrong question from localStorage at 1 / 1",
+          p2.inner_text("#quiz-count").strip() == "1 / 1" and p2.inner_text("#quiz-question").strip() == profiles["sk-hynix"]["q1"]["question"])
+    click_choice(p2, q1_correct)
+    p2.wait_for_timeout(120)
+    p2.click("#btn-next")
+    p2.wait_for_selector("#result-view .scorebadge")
+    p2.wait_for_timeout(150)
+    check("v5 home 오답 복습: answering correctly clears the queue (복습할 오답을 모두 지웠어요!)",
+          "복습할 오답을 모두 지웠어요!" in p2.inner_text("#result-comment")
+          and p2.evaluate(f"() => Object.keys(JSON.parse(localStorage.getItem('{STORE_KEY}') || '{{}}').wrong || {{}}).length") == 0)
+
+    # generic entity without co_top: 샐러디 (순위 이웃 fallback insight, no fabricated rival)
+    salad = brand_of(snapshot, "services-restaurant-brands", "샐러디")
+    s_ins = expected_insight(snapshot, "services-restaurant-brands", "샐러디")
+    p2.goto(base + "/c/services-restaurant-brands/?company=" + salad["id"], wait_until="networkidle")
+    p2.wait_for_selector("#quiz-question")
+    for _ in range(4):
+        p2.locator("#quiz-choices .choice").first.click()
+        p2.wait_for_timeout(70)
+        p2.click("#btn-next")
+        p2.wait_for_timeout(100)
+    p2.wait_for_selector("#result-view .scorebadge")
+    p2.wait_for_timeout(250)
+    check("v5 generic no-co_top entity (샐러디): insight falls back to 순위 이웃 with real numbers (no fabricated rival)",
+          "같은 카테고리 순위 이웃" in p2.inner_text("#insight-line") and p2.inner_text("#insight-line").strip() == s_ins["line"]
+          and "순위 이웃" in p2.inner_text("#next-rival")
+          and p2.locator("#insight-bars .cmpbar").count() >= 2, p2.inner_text("#insight-line"))
+    check("v5 generic flow: no JS errors", not e2, e2)
+    p2.close()
+    ctx2.close()
+
+    # ---------------------------------------------- D. error / loading / offline / localStorage-disabled UI
+    ctx3 = browser.new_context(viewport={"width": 1280, "height": 800})
+    p3 = ctx3.new_page()
+    e3: list[str] = []
+    p3.on("pageerror", lambda e: e3.append(str(e)))
+    p3.goto(base + "/index.html?company=invalid-xyz", wait_until="networkidle")
+    p3.wait_for_selector("#picker-state.statepanel--error", timeout=6000)
+    check("v5 invalid company: friendly error panel with [다시 시도] / [홈으로] buttons",
+          "회사를 찾지 못했어요" in p3.inner_text("#picker-state") and "invalid-xyz" in p3.inner_text("#picker-state")
+          and p3.inner_text("#picker-retry").strip() == "다시 시도" and p3.inner_text("#picker-home").strip() == "홈으로",
+          p3.inner_text("#picker-state"))
+    p3.click("#picker-home")
+    p3.wait_for_timeout(200)
+    check("v5 invalid company [홈으로]: clears the error panel and the ?company= query",
+          p3.locator("#picker-state").count() == 0 and "company=" not in p3.url, p3.url)
+    p3.close()
+
+    # loading skeleton while snapshot is slow
+    pl = ctx3.new_page()
+    el: list[str] = []
+    pl.on("pageerror", lambda e: el.append(str(e)))
+
+    def slow_handler(route):
+        import time as _t
+        _t.sleep(0.9)
+        route.continue_()
+
+    pl.route("**/data/snapshot.json", slow_handler)
+    pl.goto(base + "/index.html", wait_until="domcontentloaded")
+    pl.wait_for_selector("#notice-root .notice--loading", timeout=3000)
+    load_txt = pl.inner_text("#notice-root .notice--loading")
+    pl.wait_for_timeout(1300)
+    check("v5 loading state: slow snapshot shows a clean '확인하는 중' spinner notice, then clears once loaded",
+          "확인하는 중" in load_txt and pl.locator("#notice-root .notice--loading").count() == 0 and not el, (load_txt, el))
+    pl.close()
+
+    # deep link not on this page -> loading skeleton -> quiz starts
+    pd = ctx3.new_page()
+    ed: list[str] = []
+    pd.on("pageerror", lambda e: ed.append(str(e)))
+    held: list = []
+    pd.route("**/data/snapshot.json", lambda route: held.append(route))
+    pd.goto(base + "/index.html?company=%EB%B2%84%EA%B1%B0%ED%82%B9", wait_until="domcontentloaded")
+    pd.wait_for_selector("#picker-state.statepanel--loading", timeout=3000)
+    has_skel = pd.locator("#picker-state .skel__bar").count() >= 2 and "찾는 중" in pd.inner_text("#picker-state")
+    if held:
+        held[0].continue_()
+    pd.wait_for_selector("#quiz-question", timeout=6000)
+    check("v5 loading skeleton: ?company=버거킹 (not embedded on home) shows skeleton, then resolves from snapshot and starts quiz",
+          has_skel and pd.inner_text(".quiz__co").strip() == "버거킹" and not ed, (has_skel, ed))
+    pd.close()
+
+    # snapshot fetch failure + 다시 시도 / 홈으로, quiz still works offline
+    pf = ctx3.new_page()
+    ef: list[str] = []
+    pf.on("pageerror", lambda e: ef.append(str(e)))
+    pf.route("**/data/snapshot.json", lambda route: route.abort())
+    pf.goto(base + "/index.html", wait_until="domcontentloaded")
+    pf.wait_for_selector("#notice-root .notice--error", timeout=6000)
+    err_txt = pf.inner_text("#notice-root .notice--error")
+    err_btns = pf.eval_on_selector_all("#notice-root .notice__action", "els => els.map(e => e.innerText.trim())")
+    pf.click('button.pick[data-company-id="sk-hynix"]')
+    pf.wait_for_selector("#quiz-question", timeout=4000)
+    check("v5 snapshot fetch failure: error notice with [다시 시도] / [홈으로]; embedded data still starts the quiz offline",
+          "최신 스냅샷 확인 실패" in err_txt and err_btns[:2] == ["다시 시도", "홈으로"]
+          and pf.inner_text("#quiz-count").strip() == "1 / 4" and not ef, (err_txt, err_btns, ef))
+    pf.close()
+
+    # snapshot parse error (bad JSON)
+    pj = ctx3.new_page()
+    pj.route("**/data/snapshot.json", lambda route: route.fulfill(status=200, content_type="application/json", body="{not json"))
+    pj.goto(base + "/index.html", wait_until="domcontentloaded")
+    pj.wait_for_selector("#notice-root .notice--error", timeout=6000)
+    j_txt = pj.inner_text("#notice-root .notice--error")
+    j_btns = pj.eval_on_selector_all("#notice-root .notice__action", "els => els.map(e => e.innerText.trim())")
+    check("v5 snapshot parse error: friendly JSON-error notice with [다시 시도] / [홈으로]",
+          "JSON" in j_txt and j_btns[:2] == ["다시 시도", "홈으로"], (j_txt, j_btns))
+    pj.close()
+    ctx3.close()
+
+    # localStorage disabled -> no crash, friendly notice with 다시 시도/홈으로, quiz still works
+    ctx4 = browser.new_context(viewport={"width": 1280, "height": 800})
+    ctx4.add_init_script("try { Storage.prototype.setItem = function () { throw new DOMException('denied', 'SecurityError'); }; } catch (e) {}")
+    ps = ctx4.new_page()
+    es: list[str] = []
+    ps.on("pageerror", lambda e: es.append(str(e)))
+    ps.goto(base + "/index.html", wait_until="networkidle")
+    ps.wait_for_timeout(250)
+    st_txt = ps.inner_text("#storage-state")
+    check("v5 localStorage disabled: friendly error panel with [다시 시도] / [홈으로], no JS errors",
+          "저장 기능을 쓸 수 없어요" in st_txt and "localStorage" in st_txt
+          and ps.inner_text("#storage-retry").strip() == "다시 시도" and ps.inner_text("#storage-home").strip() == "홈으로"
+          and not es, (st_txt[:120], es))
+    check("v5 localStorage disabled: prep hub explains storage is off instead of breaking",
+          "저장 기능(localStorage)을 쓸 수 없어" in ps.inner_text("#prep-hub"))
+    ps.click('button.pick[data-company-id="sk-hynix"]')
+    ps.wait_for_selector("#quiz-question")
+    for _ in range(4):
+        ps.locator("#quiz-choices .choice").first.click()
+        ps.wait_for_timeout(70)
+        ps.click("#btn-next")
+        ps.wait_for_timeout(100)
+    ps.wait_for_selector("#result-view .scorebadge")
+    ps.wait_for_timeout(250)
+    ps.fill("#prep-note", "저장소 꺼진 상태 메모")
+    ps.wait_for_timeout(450)
+    ps.click("#btn-save-prep")
+    ps.wait_for_timeout(150)
+    check("v5 localStorage disabled: quiz → result → insight/next/prep blocks still render; save explains it could not persist",
+          ps.is_visible("#block-insight") and ps.is_visible("#block-next") and ps.is_visible("#block-prep")
+          and "저장하지 못했어요" in ps.inner_text("#prep-status") and "저장하지 못했어요" in ps.inner_text("#note-status")
+          and not es, (ps.inner_text("#prep-status"), ps.inner_text("#note-status"), es))
+    ps.click("#btn-other")
+    ps.wait_for_timeout(200)
+    check("v5 localStorage disabled: returning home keeps app alive (no JS errors, panel still explains)",
+          ps.is_visible("#home-view") and "저장 기능을 쓸 수 없어요" in ps.inner_text("#storage-state") and not es, es)
+    ps.close()
+    ctx4.close()
+
+    # ---------------------------------------------- E. mobile 390x844: v5 hub + result blocks overflow 0
+    mctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+    mp = mctx.new_page()
+    me: list[str] = []
+    mp.on("pageerror", lambda e: me.append(str(e)))
+    mp.goto(base + "/index.html", wait_until="networkidle")
+    assert_no_overflow(mp, "v5 mobile home (fresh)")
+    mext = mp.evaluate("""() => Array.from(document.querySelectorAll('#panel-company .pickcard')).map(card => {
+        const ext = card.querySelector('.pick__ext').getBoundingClientRect();
+        const box = card.getBoundingClientRect();
+        return ext.right <= box.right + 1 && ext.left >= box.left && ext.bottom <= box.bottom + 1;
+    })""")
+    check("v5 mobile home: 6 company cards include 'GenRank 원본 ↗' fully inside the card (no overflow)",
+          mp.locator("#panel-company .pick__ext").count() == 6 and all(mext), mext)
+    mp.click('button.pick[data-company-id="sk-hynix"]')
+    mp.wait_for_selector("#quiz-question")
+    profile = profiles["sk-hynix"]
+    click_choice(mp, profile["q1"]["choices"][profile["q1"]["answer"]])
+    mp.click("#btn-next")
+    mp.wait_for_timeout(100)
+    click_choice(mp, sam["name"])
+    mp.click("#btn-next")
+    mp.wait_for_timeout(100)
+    click_choice(mp, trend_option(sk))
+    mp.click("#btn-next")
+    mp.wait_for_timeout(100)
+    click_choice(mp, profile["q4"]["choices"][profile["q4"]["answer"]])
+    mp.click("#btn-next")
+    mp.wait_for_selector("#result-view .scorebadge")
+    mp.wait_for_timeout(400)
+    assert_no_overflow(mp, "v5 mobile result (insight/next/prep blocks)")
+    check("v5 mobile result: 4/4 + insight block, comparison bars (3), next steps (3), prep block all visible with no overflow",
+          mp.inner_text("#result-score").strip() == "4 / 4" and mp.is_visible("#block-insight")
+          and mp.locator("#insight-bars .cmpbar").count() == 3 and mp.locator("#nextlist .nextitem, .nextlist .nextitem").count() == 3
+          and mp.is_visible("#block-prep") and mp.is_visible("#prep-note"))
+    mp.fill("#prep-date", "2026-12-26")
+    mp.dispatch_event("#prep-date", "change")
+    mp.check("#prep-chk-core")
+    mp.fill("#prep-note", "모바일 메모")
+    mp.wait_for_timeout(450)
+    mp.click("#btn-save-prep")
+    mp.wait_for_timeout(200)
+    mp.click("#btn-other")
+    mp.wait_for_timeout(300)
+    assert_no_overflow(mp, "v5 mobile home (prep hub)")
+    check("v5 mobile home: prep hub with saved company + D-day + checklist + 이어서 준비 renders with no overflow",
+          mp.is_visible("#prep-hub") and "SK하이닉스" in mp.inner_text("#prep-hub") and "면접 D-5" in mp.inner_text("#prep-hub")
+          and "체크 1/3" in mp.inner_text("#prep-hub") and mp.is_visible("#btn-prep-open-sk-hynix")
+          and not me, me)
+    mp.close()
+    mctx.close()
 
 
 if __name__ == "__main__":

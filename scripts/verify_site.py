@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lightweight checks for the 「AI 면접 퀴즈」 v4 build (면접 전날, 우리 회사 30초 퀴즈).
+"""Lightweight checks for the 「AI 면접 퀴즈」 v5 build (면접 전날, 우리 회사 30초 퀴즈).
 
     python3 scripts/verify_site.py
 
@@ -15,6 +15,9 @@ Checks (exit code 1 if anything fails):
   * zero "더 자주 추천" copy, zero blog.naver.com on visible result cards
   * OG PNGs are 1200x630, sitemap + robots are consistent, 404 falls back
   * workflow template, README and v4 screenshots exist
+  * v5: home/category cards expose GenRank 원본 ↗ links, prep-hub placeholder on every page,
+    v5 app.js features (data insight, localStorage 준비함/복습, loading/error states, no new API calls),
+    README documents every /api/v2/... path called by scripts/build_data.py + v5 features
 """
 from __future__ import annotations
 
@@ -210,6 +213,31 @@ def parse_picks(block: str) -> list[dict]:
             "go": go.group(1) if go else "",
         })
     return out
+
+
+def parse_pick_exts(block: str) -> list[dict]:
+    """v5: <a class="pick__ext" href="..." target="_blank" rel="noopener">GenRank 원본 ↗</a>"""
+    out = []
+    for m in re.finditer(r'<a\b[^>]*class="pick__ext"[^>]*>([^<]*)</a>', block):
+        tag = m.group(0)
+        href = re.search(r'href="([^"]*)"', tag)
+        target = re.search(r'target="([^"]*)"', tag)
+        rel = re.search(r'rel="([^"]*)"', tag)
+        out.append({
+            "href": href.group(1) if href else "",
+            "target": target.group(1) if target else "",
+            "rel": rel.group(1) if rel else "",
+            "text": m.group(1).strip(),
+        })
+    return out
+
+
+def panel_slice(html_text: str, start_marker: str, end_marker: str) -> str:
+    i = html_text.find(start_marker)
+    if i == -1:
+        return ""
+    j = html_text.find(end_marker, i + len(start_marker))
+    return html_text[i:j if j != -1 else len(html_text)]
 
 
 def main() -> int:
@@ -466,7 +494,7 @@ def main() -> int:
             meta_bad.append((k, "title", pg.title))
         if c["name"] not in pg.h1_text:
             meta_bad.append((k, "h1", pg.h1_text))
-        m = re.search(r'<div class="picker picker--cat" id="panel-[^"]+">(.*?)</div>', raw, re.S)
+        m = re.search(r'<div class="picker picker--cat" id="panel-[^"]+">(.*?)</div>\s*</section>', raw, re.S)
         picks = parse_picks(m.group(1)) if m else []
         if len(picks) != 8 or [x["name"] for x in picks] != [b["name"] for b in c["pool"]]:
             meta_bad.append((k, "8 picks", [x["name"] for x in picks]))
@@ -577,10 +605,10 @@ def main() -> int:
           all(t in idx_html for t in ('data-tab="company"', 'data-tab="tech"', 'href="#topics"'))
           and ">기업<" in idx_html and ">AI·테크<" in idx_html and "전체 18개 주제" in idx_html)
 
-    m_company = re.search(r'<div class="picker" id="panel-company"[^>]*>(.*?)</div>', idx_html, re.S)
-    m_tech = re.search(r'<div class="picker" id="panel-tech"[^>]*>(.*?)</div>', idx_html, re.S)
-    company_picks = parse_picks(m_company.group(1)) if m_company else []
-    tech_picks = parse_picks(m_tech.group(1)) if m_tech else []
+    panel_company = panel_slice(idx_html, '<div class="picker" id="panel-company"', '<div class="picker" id="panel-tech"')
+    panel_tech = panel_slice(idx_html, '<div class="picker" id="panel-tech"', '</section>')
+    company_picks = parse_picks(panel_company)
+    tech_picks = parse_picks(panel_tech)
     check("v4 homepage 기업 tab: 6 featured companies in order (SK하이닉스·애플·Samsung Electronics·엔비디아·아마존·알파벳)",
           [x["name"] for x in company_picks] == EXPECTED_COMPANY_PICKS, [x["name"] for x in company_picks])
     check("v4 homepage AI·테크 tab: 12 companies in order (AI 4 + 통신 3 + 은행 5)",
@@ -658,6 +686,113 @@ def main() -> int:
         if fp.exists() and "더 자주 추천" in fp.read_text(encoding="utf-8"):
             forbidden_hits.append(fp.name)
     check("zero '더 자주 추천' copy in source, profiles, build script and README", not forbidden_hits, forbidden_hits)
+
+    # ------------------------------------------------------------------ v5 checks
+    v5_js_needs = [
+        "ai-interview-quiz:v5:store", "localStorage", "데이터로 찾은 면접 포인트", "바로 이어서 할 일",
+        "내 면접 준비함", "복습할 오답", "복습할 오답 ", "면접일 미입력", "D-DAY",
+        "핵심 사업 암기", "경쟁사 차별점 정리", "모의 질문 답변 작성",
+        "다시 시도", "홈으로", "저장됨 ✓", "새 API 호출 없음", "statepanel--loading", "notice--loading",
+        "dataInsight", "bothSurfaces", "scoreDeltaOf", "rivalChallengeList", "ddayInfo",
+        "renderPrepHub", "startReviewFromStore", "finishReview", "startRestored", "storageUsable",
+        "block-insight", "block-next", "block-prep", "btn-review-wrong", "btn-rival-", "prep-note",
+        "prep-date", "prep-chk-", "prep-dday", "prep-prev",
+        "insight-line", "insight-bars", "cmpbar", "btn-save-prep", "btn-review-home",
+    ]
+    missing_v5_js = [n for n in v5_js_needs if n not in js]
+    check("v5 app.js implements data insight, localStorage 준비함/오답 복습/D-day/체크리스트/메모, next steps, error+loading states",
+          not missing_v5_js, missing_v5_js)
+    check("v5 app.js data insight values are derived from the snapshot (no hardcoded sample numbers or brand names)",
+          not any(x in js for x in ("33.0", "160.1", "26.0%", "Samsung Electronics", "SK하이닉스", "2026-12-20")))
+    check("v5 app.js makes zero new API calls (no api/v2 or genrank API URL; only PAGE.dataPath fetch)",
+          "api/v2" not in js and "genrank.com/api" not in js and js.count("fetch(") == 1 and "PAGE.dataPath" in js,
+          js.count("fetch("))
+    check("v5 app.js never renders cited domains / blog.naver.com and never says '더 자주 추천'",
+          "blog.naver.com" not in js and "cited_domains" not in js and "더 자주 추천" not in js)
+
+    v5_css_needs = [".prephub", ".prephub__reviewbtn", ".prepitem", ".dday", ".pickcard", ".pick__ext",
+                    ".cmpbars", ".cmpbar", ".cmpbar__fill", ".cmpbar.is-self", ".evchip", ".insight__line",
+                    ".nextitem", ".nextitem--go", ".prep__check", ".prep__date", ".prep__prev",
+                    ".statepanel--loading", ".skel", ".skel__bar", ".spinner", ".toast"]
+    missing_v5_css = [n for n in v5_css_needs if n not in css_lower]
+    check("v5 styles.css adds prep hub, comparison bars, next steps, prep block, loading skeleton and toast (same palette)",
+          not missing_v5_css, missing_v5_css)
+
+    # v5 home + category GenRank 원본 ↗ links use the real snapshot gr_url
+    all_brand_urls = {}
+    for c in cats:
+        for b in c["pool"]:
+            all_brand_urls[(c["key"], b["name"])] = b["gr_url"]
+    home_exts = parse_pick_exts(panel_company) + parse_pick_exts(panel_tech)
+    home_expect = []
+    for tab_key in ("company", "tech"):
+        for pid in tabs_data[tab_key]["ids"]:
+            p = profiles[pid]
+            home_expect.append(all_brand_urls[(p["category"], p["name"])])
+    check("v5 home: all 18 company cards expose a small 'GenRank 원본 ↗' link to the real brand gr_url (new tab, noopener)",
+          len(home_exts) == 18 and [e["href"] for e in home_exts] == home_expect
+          and all(e["text"] == "GenRank 원본 ↗" and e["target"] == "_blank" and "noopener" in e["rel"] for e in home_exts),
+          [(e["href"], e["text"]) for e in home_exts[:3]])
+    cat_ext_bad = []
+    for c in cats:
+        raw_c = (DIST / "c" / c["key"] / "index.html").read_text(encoding="utf-8")
+        exts = parse_pick_exts(raw_c)
+        expect = [b["gr_url"] for b in c["pool"]]
+        if [e["href"] for e in exts] != expect or not all(e["text"] == "GenRank 원본 ↗" and e["target"] == "_blank" for e in exts):
+            cat_ext_bad.append(c["key"])
+    check("v5 category pages: all 8 brand cards expose 'GenRank 원본 ↗' with the real brand gr_url", not cat_ext_bad, cat_ext_bad[:5])
+
+    hub_missing = []
+    if 'id="prep-hub"' not in idx_html:
+        hub_missing.append("index")
+    for k in keys:
+        if 'id="prep-hub"' not in (DIST / "c" / k / "index.html").read_text(encoding="utf-8"):
+            hub_missing.append(k)
+    check("v5 every page has the #prep-hub (내 면접 준비함) placeholder right under the hero", not hub_missing, hub_missing[:5])
+    check("v5 index prep-hub sits inside #home-view right after .hero (before tabs)",
+          idx_html.find('id="prep-hub"') > idx_html.find('id="hero-title"') and idx_html.find('id="prep-hub"') < idx_html.find('data-tab="company"'))
+
+    readme_v5_needs = {
+        "v5 title": "(v5)",
+        "data insight": "데이터로 찾은 면접 포인트",
+        "prep hub": "내 면접 준비함",
+        "wrong review": "복습할 오답",
+        "localStorage": "localStorage",
+        "dday": "D-day",
+        "checklist": "경쟁사 차별점 정리",
+        "memo": "1줄 면접 답변 메모",
+        "error states": "다시 시도",
+        "api base": "https://www.genrank.com/api/v2",
+        "api runs": "/api/v2/runs",
+        "api methodology": "/api/v2/methodology",
+        "api models": "/api/v2/models",
+        "api categories": "/api/v2/categories",
+        "api rankings": "/api/v2/categories/{key}/rankings",
+        "api history": "/api/v2/categories/{key}/history",
+        "api matrix": "/api/v2/categories/{key}/matrix",
+        "api graph": "/api/v2/categories/{key}/graph",
+        "api questions": "/api/v2/categories/{key}/questions",
+        "v5 insight screenshot": "desktop-insight-1280x800.png",
+        "v5 next screenshot": "desktop-next-1280x800.png",
+    }
+    missing_readme_v5 = [k for k, needle in readme_v5_needs.items() if needle not in readme]
+    check("v5 README documents data insight, 준비함/오답/D-day/체크리스트/메모, error states and full /api/v2/... paths",
+          not missing_readme_v5, missing_readme_v5)
+
+    # every API path actually called in scripts/build_data.py must appear in README as /api/v2/...
+    bd_calls = re.findall(r'api\.get\([^,]+,\s*(f?"(?:/[^"?]+)")', bd)
+    bd_paths = []
+    for raw_path in bd_calls:
+        pth = raw_path.strip('f"')
+        pth = pth.replace("{", "{").replace("}", "}")
+        bd_paths.append("/api/v2" + pth)
+    missing_api_docs = [p for p in sorted(set(bd_paths)) if p not in readme]
+    check("v5 README lists every GenRank API v2 path actually called by scripts/build_data.py (no guessed paths)",
+          len(bd_paths) == 9 and not missing_api_docs, (len(bd_paths), missing_api_docs))
+
+    for shot in ("desktop-insight-1280x800.png", "desktop-next-1280x800.png", "desktop-prep-1280x800.png",
+                 "desktop-quiz-q4-feedback-1280x800.png"):
+        check(f"docs/screenshots/{shot} exists", (ROOT / "docs" / "screenshots" / shot).exists())
 
     return print_report()
 

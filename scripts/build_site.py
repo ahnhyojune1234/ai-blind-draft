@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Build the static site (dist/) for 「AI 면접 퀴즈」 v4
+"""Build the static site (dist/) for 「AI 면접 퀴즈」 v5
 (면접 전날, 우리 회사 30초 퀴즈) from data/snapshot.json (real GenRank.com API v2
 data, 0 API calls at build time) + src/company_profiles.json (curated public
 company summaries and practice interview prompts).
 
-v4 = company-first 4-question quiz: pick a company -> answer 4 quick questions
-(핵심 사업·특징 / 함께 언급되는 경쟁사 / 최근 AI 언급 추세 / 면접 실전 포인트)
--> get a clean interview summary card (and a 1080x1350 PNG).
+v5 = v4 company-first 4-question quiz + 실측에서 자동 계산한 「데이터로 찾은 면접 포인트」
+(inline comparison bars) + localStorage 「내 면접 준비함」 (오답 복습 큐 · 면접 D-day ·
+체크리스트 · 이전 기록 비교 · 1줄 메모) + 결과 후 바로 이어서 할 일 3가지 +
+홈 카드의 GenRank 원본 링크 + 로딩·오류·저장소 비활성 안내.
 
 Outputs:
     dist/index.html                    homepage: company picker + 4-question quiz
@@ -290,6 +291,7 @@ def topbar_html(root: str, snapshot: dict) -> str:
 def pick_card_html(brand: dict, cat: dict, *, company_id: str, sector: str) -> str:
     aria = f"{brand['name']}, {sector}. 4문제 퀴즈 시작하기."
     return (
+        f'<div class="pickcard" data-card="{esc(company_id)}">'
         f'<button type="button" class="pick" data-company-id="{esc(company_id)}" '
         f'data-category="{esc(cat["key"])}" data-entity-id="{esc(brand["id"])}" aria-label="{esc(aria)}">'
         f'<span class="pick__top"><span class="pick__name">{esc(brand["name"])}</span>'
@@ -297,6 +299,9 @@ def pick_card_html(brand: dict, cat: dict, *, company_id: str, sector: str) -> s
         f'<span class="pick__sector">{esc(sector)}</span>'
         f'<span class="pick__go">시작하기 →</span>'
         f'</button>'
+        f'<a class="pick__ext" href="{esc(brand["gr_url"])}" target="_blank" rel="noopener" '
+        f'aria-label="{esc(brand["name"])} GenRank 원본 보기 (새 탭)">GenRank 원본 ↗</a>'
+        f'</div>'
     )
 
 
@@ -416,7 +421,8 @@ def howto_section() -> str:
       <li><span><b>회사 고르기.</b> 지원할 회사를 고르면 바로 첫 문제가 열려요. 홈에서는 기업 6곳·AI·테크 12곳, 주제 페이지에서는 그 카테고리의 실제 GenRank 순위 8곳 중 아무 곳이나 고를 수 있어요.</span></li>
       <li><span><b>4문제 풀기.</b> ① 핵심 사업·특징 ② 함께 언급되는 경쟁사 ③ 최근 AI 언급 추세 ④ 면접 실전 포인트. 보기를 누르면 바로 정답과 한 줄 해설이 뜨고, 「다음 문제」로 넘어가요.</span></li>
       <li><span><b>면접 전날 요약 카드.</b> 4문제를 마치면 점수와 함께 핵심 사업·키워드, 함께 언급되는 경쟁사, 이번 주 AI 언급 현황, 모의 면접 연습 질문 1개가 카드 한 장으로 정리돼요.</span></li>
-      <li><span><b>저장·공유.</b> 「면접 카드 이미지 저장」으로 1080×1350 PNG를 받거나 「공유」로 링크를 복사할 수 있어요. 「다시 풀기」로 같은 회사를 한 번 더, 「다른 회사 풀기」로 다른 회사를 골라요.</span></li>
+      <li><span><b>저장·이어하기.</b> 「면접 카드 이미지 저장」으로 1080×1350 PNG를 받거나 「공유」로 링크를 복사할 수 있어요. 결과 화면의 「내 면접 준비함에 저장」을 누르면 면접 날짜(D-day)·체크리스트·1줄 메모·틀린 문제가 이 브라우저에만 저장되어, 첫 화면 상단 「내 면접 준비함」에서 바로 이어서 볼 수 있어요.</span></li>
+      <li><span><b>데이터로 찾은 면접 포인트.</b> 결과 화면에서 경쟁사와의 점수 격차(점·%), 함께 언급된 답변 수, AI 6곳 중 두 회사가 모두 언급된 곳 수, 지난주 대비 변동을 비교 막대와 한 줄 면접 포인트로 보여 줘요. 모두 이미 받아 둔 스냅샷에서 계산하며 새 API 호출은 0회예요.</span></li>
     </ol>
     <div>
       <h3 class="directory__sub" style="margin-top:0">무엇이 실측이고 무엇이 참고용인가요?</h3>
@@ -451,6 +457,7 @@ def about_section(snapshot: dict) -> str:
       <p><b>실측으로 쓰는 값</b> — 이번 주 순위·점수(score), 지난주 대비 변동, 함께 언급되는 경쟁사(답변 수)는 모두 GenRank.com API v2 응답에서 그대로 가져옵니다. 2번·3번 문제의 정답과 해설도 이 값으로 만들며, 게임이 따로 추정하지 않습니다.</p>
       <p><b>참고용으로 쓰는 값</b> — 1번 핵심 사업·특징 문제, 4번 면접 실전 포인트 질문, 결과 카드의 핵심 사업·키워드 요약은 공개된 회사 정보를 바탕으로 정리한 참고 내용입니다(<code>src/company_profiles.json</code>). 실적·점유율 같은 수치는 넣지 않았어요.</p>
       <p><b>점수(score)</b>는 답변 순위와 AI 서비스별 가중치를 더한 값이라 카테고리 안에서만 비교할 수 있습니다. 그래서 결과 카드에는 점수를 반올림해 1자리까지 보여 주고, 순위는 그 카테고리 안의 순위로 적습니다.</p>
+      <p><b>이 브라우저에만 저장</b> — 「내 면접 준비함」·오답 복습 큐·1줄 메모·이전 풀이 기록은 서버로 보내지 않고 이 브라우저의 <code>localStorage</code>에만 저장됩니다. 저장되지 않는 환경에서는 안내와 「다시 시도」 버튼을 보여 주고 퀴즈는 그대로 동작합니다.</p>
       <p>순위는 매주 갱신됩니다. 이 사이트는 <b>측정 주 {esc(snapshot['week_start'])} (제{esc(snapshot['edition'])}주)</b> 스냅샷을 쓰고 있으며, 스냅샷 생성 시각은 {esc(gen_txt)}입니다. 새 측정 주가 시작되면 화면 위에 안내가 뜹니다.</p>
       <ul class="panel-list" aria-label="GenRank.com이 세는 AI 서비스 6곳과 가중치">{panel_html}</ul>
       <p><a href="{esc(snapshot.get('api_docs', 'https://www.genrank.com/api/v2/docs.md'))}" target="_blank" rel="noopener">GenRank.com API v2 문서 ↗</a> · <a href="{esc(snapshot.get('methodology_url', 'https://www.genrank.com/methodology?hl=ko'))}" target="_blank" rel="noopener">측정 방법론 v{esc(snapshot['methodology_version'])} ↗</a></p>
@@ -582,6 +589,7 @@ def build_index(snapshot: dict, config: dict, profiles_data: dict) -> str:
 <main class="wrap">
   <section class="home" id="home-view">
     {hero_html_index()}
+    <section class="prephub" id="prep-hub" aria-label="내 면접 준비함" hidden></section>
     {tabs}
     <p class="picker__hint"><b>회사</b>를 고르면 바로 1번 문제가 시작돼요 · 4문제 · 약 30초</p>
     {pickers}
@@ -656,6 +664,7 @@ def build_category(snapshot: dict, config: dict, profiles_data: dict, cat: dict)
   </nav>
   <section class="home" id="picker-wrap">
     {hero_html_category(cat, snapshot)}
+    <section class="prephub" id="prep-hub" aria-label="내 면접 준비함" hidden></section>
     {category_picker_html(cat, profiles_data)}
   </section>
   <section class="quiz" id="quiz-view" hidden aria-live="polite" aria-label="30초 퀴즈"></section>
