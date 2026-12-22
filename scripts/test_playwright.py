@@ -381,7 +381,7 @@ def main() -> int:
               and "39답변 ÷ 합집합 63답변 (50 + 52 − 39)" in page.inner_text("#lock-formula")
               and "4주 창 2026-11-29~2026-12-20" in page.inner_text("#lock-formula"), page.inner_text("#lock-card"))
         check("SK report: 카테고리 중앙값 57.9% 대비 +4.0%p · 8곳 중 1위 + 4주 흐름 안정형 +3.4%",
-              "57.9% 대비 +4.0%p" in page.inner_text("#lock-median") and "8곳 중 1위" in page.inner_text("#lock-median")
+              "57.9% 대비 +4.0%p" in page.inner_text("#lock-median") and "8곳 중 공동 1위" in page.inner_text("#lock-median")
               and "안정형" in page.inner_text("#momentum-line") and "+3.4%" in page.inner_text("#momentum-line"), page.inner_text("#lock-card"))
         check("SK report: lock advice = 다른 지원자와 달리 ‘Samsung Electronics’과 직접 비교하는 질문",
               "다른 지원자와 달리 ‘Samsung Electronics’과 직접 비교하는 질문이 나올 가능성이 높아요" in page.inner_text("#lock-advice"))

@@ -429,31 +429,43 @@ def momentum_of(brand: dict) -> dict:
 
 
 def enrich_with_graph(snapshot: dict) -> dict:
-    """v12: attach rival-lock + momentum derived fields to every brand (in memory + dist snapshot)."""
+    """v12: attach rival-lock + momentum derived fields to every brand (in memory + dist snapshot).
+    Numbers come from data/raw/{key}_graph.json (cached GenRank /graph, 4-week window) when present;
+    otherwise from graph_answers / co_top.rival_answers already stored in data/snapshot.json, so CI
+    builds without the gitignored data/raw/ checkout reproduce exactly the same indices."""
     for cat in snapshot["categories"]:
         gp = GRAPH_DIR / f"{cat['key']}_graph.json"
-        graph = json.loads(gp.read_text(encoding="utf-8"))
-        win = graph.get("window") or {}
-        nodes = {n["id"]: n for n in graph.get("nodes", [])}
-        by_name = {n["name"]: n for n in graph.get("nodes", [])}
+        graph = json.loads(gp.read_text(encoding="utf-8")) if gp.exists() else None
+        win = (graph.get("window") or {}) if graph else {
+            "from_week": snapshot.get("previous_week") or "2026-11-29",
+            "to_week": snapshot.get("week_start"), "weeks": 4}
+        nodes = {n["id"]: n for n in graph.get("nodes", [])} if graph else {}
+        by_name = {n["name"]: n for n in graph.get("nodes", [])} if graph else {}
         lk_rows: list[tuple[str, float]] = []
         for b in cat["pool"]:
             node = nodes.get(b["id"])
-            b["graph_answers"] = int(node["answers"]) if node and isinstance(node.get("answers"), (int, float)) else None
+            if node is not None and isinstance(node.get("answers"), (int, float)):
+                b["graph_answers"] = int(node["answers"])
+            if b.get("graph_answers") is None:
+                raise SystemExit(f"missing graph_answers for {cat['key']} / {b['name']}: "
+                                 f"data/raw graph is absent and snapshot has no graph_answers (run scripts/build_data.py)")
             ct = b.get("co_top")
-            if ct and node and ct.get("name") in by_name:
-                rn = by_name[ct["name"]]
+            if ct and isinstance(ct.get("answers"), (int, float)):
+                rn = by_name.get(ct.get("name"))
+                if rn is not None and isinstance(rn.get("answers"), (int, float)):
+                    ct["rival_answers"] = int(rn["answers"])
+                rival_a = ct.get("rival_answers")
                 shared = int(ct["answers"])
-                self_a = int(node["answers"])
-                rival_a = int(rn["answers"])
-                union = self_a + rival_a - shared
-                if union > 0 and 0 <= shared <= min(self_a, rival_a):
-                    pct = round(shared / union * 100.0, 1)
-                    ct["rival_answers"] = rival_a
-                    ct["lock"] = {"pct": pct, "shared": shared, "self": self_a, "rival": rival_a,
-                                  "union": union, "window_from": win.get("from_week"),
-                                  "window_to": win.get("to_week"), "weeks": win.get("weeks")}
-                    lk_rows.append((b["id"], pct))
+                self_a = int(b["graph_answers"])
+                if isinstance(rival_a, (int, float)):
+                    rival_a = int(rival_a)
+                    union = self_a + rival_a - shared
+                    if union > 0 and 0 <= shared <= min(self_a, rival_a):
+                        pct = round(shared / union * 100.0, 1)
+                        ct["lock"] = {"pct": pct, "shared": shared, "self": self_a, "rival": rival_a,
+                                      "union": union, "window_from": win.get("from_week"),
+                                      "window_to": win.get("to_week"), "weeks": win.get("weeks")}
+                        lk_rows.append((b["id"], pct))
             b["momentum"] = momentum_of(b)
         if lk_rows:
             vals = sorted(v for _, v in lk_rows)
@@ -465,6 +477,7 @@ def enrich_with_graph(snapshot: dict) -> dict:
                 lk["median"] = med
                 lk["delta"] = round(pct - med, 1)
                 lk["rank"] = 1 + sum(1 for _, v in lk_rows if v > pct)
+                lk["tied"] = sum(1 for _, v in lk_rows if v == pct) > 1
                 lk["n"] = n
                 lk["type"] = "focus" if pct >= LOCK_FOCUS_PCT else "broad"
             cat["lock_stats"] = {"median": med, "n": n,
@@ -1255,7 +1268,7 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
             f'<p class="fact__label">경쟁사 묶임 지수 · 독자 계산 <span class="src src--gr">GenRank 실측 4주 그래프</span></p>'
             f'<p class="fact__big"><b>{lk["pct_txt"]}%</b> <span class="locktype locktype--{lk["type"]}">{esc(lk["type_label"])}</span></p>'
             f'<p class="fact__sub">‘{esc(lk["rival_name"])}’와 함께 언급 <b>{lk["shared"]}답변</b> ÷ 합집합 <b>{lk["union"]}답변</b> ({lk["self"]} + {lk["rival"]} − {lk["shared"]}) · 4주 창 {esc(lk["window_from"])}~{esc(lk["window_to"])}</p>'
-            f'<p class="fact__sub">카테고리 중앙값 {lk["median"]:.1f}% 대비 <b>{dsign}{lk["delta"]:.1f}%p</b> · 이 주제 {lk["n"]}곳 중 {lk["rank"]}위</p>'
+            f'<p class="fact__sub">카테고리 중앙값 {lk["median"]:.1f}% 대비 <b>{dsign}{lk["delta"]:.1f}%p</b> · 이 주제 {lk["n"]}곳 중 {"공동 " if lk.get("tied") else ""}{lk["rank"]}위</p>'
             f'<p class="fact__sub">{esc(lk["advice"])}</p>'
             f'</div>'
         )

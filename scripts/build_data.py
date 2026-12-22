@@ -274,6 +274,9 @@ def build_snapshot(api: Api, catalog: dict, models: dict, methodology: dict, run
         pool_pos = {b["id"]: i for i, b in enumerate(pool)}
         name_by_id = {b["id"]: b["name"] for b in pool}
 
+        # v12: 4-week graph node answers (answers naming the entity in the window) for rival-lock index
+        node_answers = {n["id"]: n.get("answers") for n in graph.get("nodes", [])}
+
         # co-mention edges inside the pool
         edges = []
         for e in graph.get("edges", []):
@@ -336,6 +339,7 @@ def build_snapshot(api: Api, catalog: dict, models: dict, methodology: dict, run
                     "answers": co["answers"],
                     "surfaces": co["surfaces"],
                     "questions": co["questions"],
+                    "rival_answers": node_answers.get(partner_id),
                     "gr_url": gurl("/e/" + urllib.parse.quote(next(x["slug"] for x in pool if x["id"] == partner_id))),
                 }
 
@@ -359,6 +363,7 @@ def build_snapshot(api: Api, catalog: dict, models: dict, methodology: dict, run
                     if top_cell else None
                 ),
                 "co_top": co_top,
+                "graph_answers": node_answers.get(bid),
                 "cited_domains": cited.get(bid, [])[:3],
                 "cited_domain_count": len(cited.get(bid, [])),
             })
