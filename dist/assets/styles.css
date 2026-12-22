@@ -1,7 +1,7 @@
 /* ==========================================================================
    AI 면접 퀴즈 · 면접 전날, 3분 실전 훈련 (v11)
-   Same ultra-clean v3 visual language — crisp #FAFAFA paper, white hairline
-   cards, deep ink #111827, one warm coral accent #E05A2B, sans-serif only.
+   Same ultra-clean v3 visual language — crisp #f6f3ec paper, white hairline
+   cards, deep ink #17191c, one warm coral accent #1B4332, sans-serif only.
    No hard offset shadows, no double borders, no dashed boxes, no gradients.
    v5 adds: 내 면접 준비함(prep hub) · 데이터로 찾은 면접 포인트(insight) ·
    바로 이어서 할 일(next steps) · loading skeleton / toast.
@@ -19,29 +19,37 @@
    ========================================================================== */
 
 :root {
-  --bg: #fafafa;
-  --card: #ffffff;
-  --ink: #111827;
-  --ink-2: #374151;
-  --ink-3: #4b5563;
-  --muted: #5f6775;
-  --muted-2: #6b7280;
-  --faint: #9ca3af;
-  --line: #e5e7eb;
-  --line-2: #d1d5db;
-  --soft: #f3f4f6;
-  --soft-2: #f9fafb;
-  --accent: #e05a2b;
-  --accent-dark: #c94a1f;
-  --accent-ink: #b8431b;
-  --accent-ink-hover: #9c3714;
-  --accent-soft: #fdf0ea;
-  --ok: #15803d;
-  --ok-soft: #ecfdf5;
-  --bad: #b91c1c;
-  --bad-soft: #fef2f2;
+  /* v12 「면접 패스 (Interview Pass)」 — warm editorial palette.
+     Paper ivory #F6F3EC · crisp card #FFFEFB · charcoal ink #17191C ·
+     interview-suit forest green #1B4332 (signature accent) ·
+     vermilion ink stamp #C84B31 (key metrics & D-DAY seals only).
+     ZERO AI purple / neon / gradients. */
+  --bg: #f6f3ec;
+  --card: #fffefb;
+  --ink: #17191c;
+  --ink-2: #525866;
+  --ink-3: #525866;
+  --muted: #525866;
+  --muted-2: #5b6270;
+  --faint: #8b919d;
+  --line: #ded8cc;
+  --line-2: #c8c0b0;
+  --soft: #efeae0;
+  --soft-2: #f3efe6;
+  --accent: #1b4332;
+  --accent-dark: #133024;
+  --accent-ink: #1b4332;
+  --accent-ink-hover: #133024;
+  --accent-soft: #e7eee9;
+  --stamp: #c84b31;
+  --stamp-ink: #a63a24;
+  --ok: #1b4332;
+  --ok-soft: #e9f0ea;
+  --bad: #a63a24;
+  --bad-soft: #fbefea;
 
   --sans: "Pretendard", "Noto Sans KR", "Noto Sans CJK KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", "IBM Plex Mono", "SFMono-Regular", ui-monospace, "Noto Sans Mono CJK KR", Consolas, monospace;
 
   --maxw: 1040px;
   --pad-x: 18px;
@@ -110,10 +118,10 @@ code { font-family: var(--sans); font-size: 0.92em; background: var(--card); bor
 .notice-root { width: 100%; max-width: var(--maxw); margin-inline: auto; padding-inline: var(--pad-x); }
 .notice {
   margin-top: 14px; padding: 11px 14px;
-  border: 1px solid #fed7aa; background: #fff7ed; color: var(--ink-2);
+  border: 1px solid #e8d5b5; background: #fbf5e9; color: var(--ink-2);
   border-radius: 14px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center;
 }
-.notice--error { border-color: #fecaca; background: #fef2f2; }
+.notice--error { border-color: #ebc9c2; background: #fbefea; }
 .notice__text { flex: 1 1 220px; }
 .notice__action {
   background: var(--ink); color: #fff; border: 0; border-radius: 999px;
@@ -289,8 +297,8 @@ code { font-family: var(--sans); font-size: 0.92em; background: var(--card); bor
 .choice.is-wrong { border-color: var(--bad); background: var(--bad-soft); }
 .choice.is-wrong .choice__mark { background: var(--bad); color: #fff; }
 .feedback { margin-top: 14px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg); }
-.feedback--ok { border-color: #86efac; background: var(--ok-soft); }
-.feedback--bad { border-color: #fca5a5; background: var(--bad-soft); }
+.feedback--ok { border-color: #9cc4ae; background: var(--ok-soft); }
+.feedback--bad { border-color: #d9a69b; background: var(--bad-soft); }
 .feedback__title { font-size: 14px; font-weight: 800; letter-spacing: -0.01em; }
 .feedback--ok .feedback__title { color: var(--ok); }
 .feedback--bad .feedback__title { color: var(--bad); }
@@ -434,7 +442,7 @@ code { font-family: var(--sans); font-size: 0.92em; background: var(--card); bor
 /* ---------- v5 바로 이어서 할 일 ---------- */
 .nextlist { display: grid; gap: 9px; margin-top: 10px; }
 .nextitem { border: 1px solid var(--line); border-radius: 14px; padding: 11px 13px; background: var(--bg); }
-.nextitem--go { border-color: #f3c5b4; background: var(--accent-soft); }
+.nextitem--go { border-color: #c9d8ce; background: var(--accent-soft); }
 .nextitem__title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 13px; font-weight: 800; letter-spacing: -0.01em; color: var(--ink); }
 .nextitem__note { margin-top: 6px; font-size: 12.5px; color: var(--ink-2); word-break: keep-all; }
 .nextitem .btn { margin-top: 8px; }
@@ -486,7 +494,7 @@ code { font-family: var(--sans); font-size: 0.92em; background: var(--card); bor
 .btn:active { transform: scale(0.98); }
 .btn:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 .btn--primary { background: var(--ink); color: #fff; border-color: var(--ink); }
-.btn--primary:hover { background: #1f2937; color: #fff; border-color: #1f2937; }
+.btn--primary:hover { background: #133024; color: #fff; border-color: #133024; }
 .btn--ghost { background: transparent; border-color: transparent; color: var(--muted); }
 .btn--ghost:hover { background: var(--soft); color: var(--ink); border-color: transparent; }
 .btn--sm { min-height: 38px; padding: 0 14px; font-size: 12.5px; }
@@ -530,7 +538,7 @@ details[open] > summary::before { content: "–"; }
   margin: 14px 0; border: 1px solid var(--line); border-radius: 18px; padding: 16px;
   background: var(--card); display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center;
 }
-.statepanel--error { border-color: #fecaca; background: #fef2f2; }
+.statepanel--error { border-color: #ebc9c2; background: #fbefea; }
 .statepanel--loading { border-color: var(--line); background: var(--card); }
 .statepanel__text { flex: 1 1 240px; font-size: 13.5px; color: var(--ink-2); }
 .statepanel__text b { display: block; font-size: 15px; font-weight: 800; color: var(--ink); margin-bottom: 2px; }
@@ -871,7 +879,7 @@ details[open] > summary::before { content: "–"; }
 
 /* ==========================================================================
    v11: 3턴 실전 훈련 · 내 면접 피드백 리포트 · 도전장 · 심화 50문제+
-   Same minimal system: #FAFAFA / white hairline cards / #111827 ink / single #E05A2B accent.
+   Same minimal system: #f6f3ec / white hairline cards / #17191c ink / single #1B4332 accent.
    ========================================================================== */
 .challenge-root { width: 100%; max-width: var(--maxw); margin-inline: auto; padding-inline: var(--pad-x); }
 .challenge {
@@ -906,7 +914,7 @@ details[open] > summary::before { content: "–"; }
 .biasbars { display: grid; gap: 5px; margin-top: 6px; }
 .biasbar { display: grid; grid-template-columns: minmax(0, 118px) minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: 12px; }
 .biasbar__name { color: var(--muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.biasbar__track { display: block; height: 9px; background: #e9e4df; border-radius: 999px; overflow: hidden; }
+.biasbar__track { display: block; height: 9px; background: #e7e1d5; border-radius: 999px; overflow: hidden; }
 .biasbar__fill { display: block; height: 100%; background: var(--line-2); border-radius: 999px; }
 .biasbar.is-high .biasbar__name { color: var(--ink); font-weight: 800; }
 .biasbar.is-high .biasbar__fill { background: var(--accent); }
@@ -939,7 +947,7 @@ details[open] > summary::before { content: "–"; }
 .receipt__stamp.is-perfect { background: var(--accent); }
 .receipt__duel {
   margin-top: 8px; padding: 8px 11px; border-radius: 12px; background: var(--accent-soft);
-  border: 1px solid #f3c5b4; font-size: 13px; font-weight: 700; color: var(--ink); word-break: keep-all;
+  border: 1px solid #c9d8ce; font-size: 13px; font-weight: 700; color: var(--ink); word-break: keep-all;
 }
 .receipt__turns { display: grid; gap: 7px; margin-top: 12px; }
 .rturn { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 13px; background: var(--card); }
@@ -989,7 +997,7 @@ details[open] > summary::before { content: "–"; }
   background: var(--soft); border: 1px solid var(--line); font-size: 11.5px; font-weight: 700; color: var(--muted); white-space: nowrap;
 }
 .drilltopic.is-active { background: var(--ink); border-color: var(--ink); color: #fff; }
-.drilltopic--solid { background: var(--accent-soft); border-color: #f3c5b4; color: var(--accent-ink); }
+.drilltopic--solid { background: var(--accent-soft); border-color: #c9d8ce; color: var(--accent-ink); }
 .dquestion { margin-top: 12px; padding: 13px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--bg); }
 .dquestion__badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .dquestion .quiz__q { margin-top: 9px; }
@@ -1066,4 +1074,216 @@ details[open] > summary::before { content: "–"; }
   }
   body.drill-print #drill-view > *:not(#drill-print-sheet) { display: none !important; }
   body.drill-print #drill-print-sheet { display: block !important; }
+}
+
+/* ==========================================================================
+   v12: 「면접 패스 (Interview Pass)」 — editorial ticket system
+   - Wordmark + mono serial (NO. 0249 · 2026-W52) · rotated vermilion stamp
+   - Ticket-stub company cards with dashed perforation + side notches
+   - 경쟁사 묶임 지수 lock card · 1분 답변 조립기 chip builder
+   - Mobile 390×844: sticky bottom progress/action pill, 48px touch targets
+   ========================================================================== */
+.nn { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+/* ---- wordmark + serial ---- */
+.wordmark { display: inline-flex; align-items: baseline; gap: 8px; }
+.wordmark__en { font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: 0.09em; color: var(--stamp-ink); }
+.topbar__serial { font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; color: var(--ink-2); }
+
+/* ---- hero: editorial display + serial chips ---- */
+.hero--pass { padding: 22px 0 12px; }
+.hero__eyebrow { font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 0.09em; color: var(--accent); }
+.hero--pass h1 { margin-top: 6px; font-size: clamp(28px, 4.9vw, 44px); font-weight: 800; letter-spacing: -0.048em; line-height: 1.08; word-break: keep-all; }
+.hero__serial { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.serial__chip {
+  display: inline-flex; align-items: center; min-height: 26px; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--card);
+  font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.03em; color: var(--ink-2);
+}
+.serial__chip--stamp { border: 1.5px solid var(--stamp); color: var(--stamp-ink); font-weight: 800; letter-spacing: 0.1em; transform: rotate(-3deg); }
+
+/* ---- ticket-stub company cards ---- */
+.pickcard--ticket .pick { position: relative; min-height: 142px; padding: 13px 14px 34px; gap: 4px; border-radius: 16px; background: var(--card); }
+.pickcard--ticket .pick > * { flex-shrink: 0; }
+.pickcard--ticket .pick:hover, .pickcard--ticket .pick:focus-within { box-shadow: 0 10px 24px rgba(23, 25, 28, 0.08); }
+.pick__badge {
+  display: inline-flex; align-items: center; min-height: 20px; padding: 1px 6px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--soft-2); color: var(--accent);
+  font-size: 10px; font-weight: 800; letter-spacing: 0.02em; white-space: nowrap;
+}
+.pick__rank { font-family: var(--mono); font-size: 10.5px; font-weight: 700; color: var(--muted-2); white-space: nowrap; letter-spacing: 0.03em; }
+.pick__perf { position: relative; display: block; margin: 5px -14px 5px; border-top: 1.5px dashed var(--line-2); }
+.pick__perf::before, .pick__perf::after {
+  content: ""; position: absolute; top: -8px; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--bg); border: 1px solid var(--line);
+}
+.pick__perf::before { left: -7px; }
+.pick__perf::after { right: -7px; }
+.pick__stub { display: flex; align-items: center; justify-content: space-between; gap: 5px 6px; flex-wrap: wrap; margin-top: 1px; }
+.pick__lock {
+  display: inline-flex; align-items: center; max-width: 100%; padding: 2px 7px; border-radius: 999px;
+  font-size: 10.5px; font-weight: 800; line-height: 1.35; letter-spacing: -0.01em;
+  background: var(--accent-soft); color: var(--accent); word-break: keep-all;
+}
+.pick__lock--broad { background: var(--soft); color: var(--ink-2); }
+.pick__lock--none { background: var(--soft); color: var(--muted); }
+.pick__go { margin-top: 0; padding-top: 0; font-size: 12px; font-weight: 800; color: var(--accent); white-space: nowrap; }
+
+/* ---- training screen ticket strip ---- */
+.quiz__ticket {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: -4px 0 12px; padding-bottom: 10px; border-bottom: 1px dashed var(--line-2);
+  font-family: var(--mono); font-size: 10.5px; font-weight: 600; letter-spacing: 0.05em; color: var(--muted-2);
+}
+.quiz__serial { color: var(--ink-2); font-weight: 700; }
+.quiz__ticketlabel { color: var(--stamp-ink); font-weight: 700; }
+
+/* ---- 면접 패스 (result ticket) ---- */
+.receipt--pass { position: relative; overflow: hidden; border-radius: 22px; padding-top: 24px; }
+.receipt--pass::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 6px; background: var(--accent); }
+.receipt__kicker { font-family: var(--mono); font-size: 11px; font-weight: 800; letter-spacing: 0.07em; color: var(--stamp-ink); }
+.receipt__no { font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.03em; color: var(--ink-2); padding-top: 4px; white-space: nowrap; }
+.receipt__meta { color: var(--muted); }
+
+.perf { position: relative; margin: 14px 0 12px; border-top: 1.5px dashed var(--line-2); }
+.perf::before, .perf::after {
+  content: ""; position: absolute; top: -10px; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--bg); border: 1.5px solid var(--line-2);
+}
+.perf::before { left: -33px; }
+.perf::after { right: -33px; }
+
+.receipt__stamp {
+  flex: none; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  width: 74px; height: 74px; padding: 4px; border-radius: 14px;
+  background: var(--card); color: var(--stamp); border: 4px double var(--stamp);
+  transform: rotate(-5deg); text-align: center; line-height: 1.05;
+}
+.receipt__stamp.is-perfect { background: #fdf3ef; color: var(--stamp); border-color: var(--stamp); }
+.receipt__stamptop { font-size: 15px; font-weight: 800; letter-spacing: 0.05em; }
+.receipt__stampsub { font-family: var(--mono); font-size: 11px; font-weight: 700; }
+
+/* ---- 독자 계산 인사이트: 경쟁사 묶임 지수 ---- */
+.lockcard {
+  margin-top: 12px; padding: 13px 14px 12px; border: 1px solid var(--line); border-radius: 16px;
+  background: var(--card); border-left: 4px solid var(--accent);
+}
+.lockcard--focus { border-left-color: var(--stamp); }
+.lockcard--none { border-left-color: var(--line-2); }
+.lockcard__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.lockcard__kicker { font-size: 11px; font-weight: 800; letter-spacing: 0.01em; color: var(--accent); }
+.lockcard__badge {
+  display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 999px;
+  background: var(--accent); color: #fffefb; font-size: 11.5px; font-weight: 800; white-space: nowrap;
+}
+.lockcard__badge--focus { background: var(--stamp); }
+.lockcard__badge--none { background: var(--soft); color: var(--ink-2); }
+.lockcard__row { display: flex; align-items: flex-start; gap: 14px; margin-top: 8px; }
+.lockcard__num { flex: none; font-family: var(--mono); font-size: clamp(34px, 7vw, 46px); font-weight: 800; letter-spacing: -0.04em; color: var(--ink); line-height: 1; }
+.lockcard__body { min-width: 0; flex: 1; }
+.lockcard__main { font-size: 13.5px; font-weight: 800; color: var(--ink); letter-spacing: -0.01em; word-break: keep-all; }
+.lockcard__formula { margin-top: 2px; font-size: 11.5px; line-height: 1.5; color: var(--ink-2); font-variant-numeric: tabular-nums; word-break: keep-all; }
+.lockcard__median { margin-top: 2px; font-size: 11.5px; color: var(--muted); line-height: 1.5; font-variant-numeric: tabular-nums; word-break: keep-all; }
+.lockcard__advice { margin-top: 8px; font-size: 13.5px; font-weight: 700; line-height: 1.55; color: var(--ink); word-break: keep-all; }
+.lockcard__momentum { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 9px; padding-top: 8px; border-top: 1px dashed var(--line-2); }
+.lockcard__momchip { display: inline-flex; align-items: center; min-height: 22px; padding: 0 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 800; white-space: nowrap; }
+.lockcard__momtxt { font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; word-break: keep-all; }
+
+/* ---- 1분 답변 조립기 (interactive chip builder) ---- */
+.abuilder {
+  margin-top: 12px; padding: 14px 14px 12px; border: 1.5px solid var(--accent); border-radius: 18px;
+  background: var(--card); box-shadow: 0 10px 24px rgba(27, 67, 50, 0.07);
+}
+.abuilder__kicker { font-family: var(--mono); font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; color: var(--accent); }
+.abuilder__title { margin-top: 3px; font-size: clamp(16px, 2.5vw, 19px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.3; word-break: keep-all; }
+.abuilder__group { margin-top: 11px; }
+.abuilder__glabel { font-size: 12px; font-weight: 800; color: var(--ink-2); }
+.abuilder__chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.abchip {
+  display: inline-flex; align-items: center; min-height: 40px; padding: 6px 12px;
+  border: 1px solid var(--line-2); border-radius: 999px; background: var(--card);
+  font-size: 12.5px; font-weight: 700; color: var(--ink-2); line-height: 1.35; text-align: left; cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+.abchip:hover { border-color: var(--accent); color: var(--ink); }
+.abchip:active { transform: scale(0.98); }
+.abchip.is-on { background: var(--accent); border-color: var(--accent); color: #fffefb; }
+.abchip.is-on::before { content: "✓"; margin-right: 5px; font-size: 11px; }
+.abuilder__draftlabel { margin-top: 14px; font-size: 11px; font-weight: 800; letter-spacing: 0.04em; color: var(--accent); }
+.abdraft { margin-top: 6px; padding: 12px 13px; border-radius: 14px; background: var(--accent-soft); border: 1px solid #c9d8ce; }
+.abdraft__sent { display: flex; gap: 8px; font-size: 14.5px; font-weight: 700; line-height: 1.6; color: var(--ink); letter-spacing: -0.015em; word-break: keep-all; }
+.abdraft__sent + .abdraft__sent { margin-top: 6px; }
+.abdraft__num {
+  flex: none; width: 20px; height: 20px; margin-top: 2px; border-radius: 50%;
+  background: var(--accent); color: #fffefb; font-family: var(--mono); font-size: 11px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.abuilder__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 10px; }
+.abuilder__copy { min-height: 44px; }
+.abuilder__msg { margin: 0; font-size: 12px; color: var(--muted); }
+.abuilder__msg.is-ok { color: var(--ok); font-weight: 700; }
+.abuilder__msg.is-warn { color: var(--bad); font-weight: 600; }
+
+/* ---- brand page lock fact ---- */
+.fact--lock .locktype {
+  display: inline-flex; align-items: center; min-height: 22px; padding: 0 9px; border-radius: 999px;
+  background: var(--accent); color: #fffefb; font-size: 11px; font-weight: 800; white-space: nowrap;
+}
+.fact--lock .locktype--focus { background: var(--stamp); }
+.fact--lock .locktype--none { background: var(--soft); color: var(--ink-2); }
+.fact--lock { border-left: 4px solid var(--stamp); }
+.fact--lock[data-lock-type="broad"] { border-left-color: var(--accent); }
+.fact--lock[data-lock-type="none"] { border-left-color: var(--line-2); }
+
+/* ---- mobile sticky progress / action pill (hidden on desktop) ---- */
+.mobilebar { display: none; }
+
+@media (max-width: 599px) {
+  .wordmark__en { display: none; }
+  .hero--pass { padding: 14px 0 8px; }
+  .hero__eyebrow { font-size: 10px; letter-spacing: 0.07em; }
+  .hero--pass h1 { font-size: clamp(25px, 7vw, 31px); }
+  .hero__serial { margin-top: 10px; }
+  .serial__chip { min-height: 24px; font-size: 10px; padding: 0 8px; }
+  .pickcard--ticket .pick { padding: 11px 11px 34px; min-height: 152px; border-radius: 14px; }
+  .pick__badge { font-size: 9.5px; padding: 1px 5px; }
+  .pick__name { font-size: 15.5px; }
+  .pick__sector { font-size: 11.5px; }
+  .pick__perf { margin: 4px -11px 4px; }
+  .pick__lock { font-size: 10px; padding: 2px 6px; }
+  .pick__go { font-size: 11.5px; }
+  .receipt--pass { padding: 20px 14px 16px; }
+  .receipt__stamp { width: 62px; height: 62px; border-radius: 12px; }
+  .receipt__stamptop { font-size: 13px; }
+  .receipt__stampsub { font-size: 10px; }
+  .lockcard { padding: 11px 12px; }
+  .lockcard__num { font-size: 34px; }
+  .lockcard__advice { font-size: 13px; }
+  .abuilder { padding: 12px 12px 10px; }
+  .abdraft__sent { font-size: 14px; }
+  .abuilder__copy { min-height: 48px; }
+
+  /* generous 48px touch targets for v12 controls */
+  .abchip { min-height: 48px; padding: 8px 14px; font-size: 13px; }
+  .btn { min-height: 48px; }
+  .tab { min-height: 48px; }
+
+  .mobilebar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 90;
+    display: flex; align-items: center; gap: 7px;
+    padding: 9px 14px calc(9px + env(safe-area-inset-bottom, 0px));
+    background: rgba(255, 254, 251, 0.96); border-top: 1px solid var(--line);
+    box-shadow: 0 -8px 24px rgba(23, 25, 28, 0.08);
+  }
+  .mobilebar[hidden] { display: none; }
+  .mobilebar__step { font-family: var(--mono); font-size: 11.5px; font-weight: 700; color: var(--ink-2); white-space: nowrap; }
+  .mobilebar__dots { display: inline-flex; gap: 4px; align-items: center; }
+  .mbdot { width: 7px; height: 7px; border-radius: 50%; background: var(--line-2); }
+  .mbdot.is-done { background: var(--accent); }
+  .mbdot.is-now { background: var(--stamp); transform: scale(1.2); }
+  .mobilebar__btn { flex: 1 1 auto; min-height: 48px; padding: 0 12px; font-size: 13px; white-space: nowrap; }
+  #mobile-next { flex: 1.4 1 auto; }
+  .mobilebar__btn[disabled] { opacity: 0.5; }
+  body.has-mobilebar { padding-bottom: 86px; }
+  body.has-mobilebar .toast { bottom: 92px; }
 }

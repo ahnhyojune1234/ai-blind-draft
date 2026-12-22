@@ -1,23 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="외식 프랜차이즈 — 면접 전날 3분 훈련">
-  <rect width="1200" height="630" fill="#fafafa"/>
-  <text x="72" y="77" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="25" fill="#111827">면접 전날 3분 훈련</text>
-  <text x="1128" y="77" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="19" fill="#6b7280">출처 GenRank · 12.20</text>
-  <text x="72" y="139" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="22" fill="#e05a2b">면접 전날 · 3턴 · 약 3분</text>
-  <text x="72" y="236" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="82" fill="#111827">외식 프랜차이즈</text>
-  <text x="72" y="289" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="600" font-size="29" fill="#374151">치킨·버거·떡볶이, AI가 추천하는 프랜차이즈</text>
-  <rect x="72" y="319" width="373" height="46" rx="23" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
-  <text x="96" y="349" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="21" fill="#6b7280">질문 · “치킨 프랜차이즈 순위 알려줘”</text>
-  <rect x="72" y="430" width="256" height="64" rx="16" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
-  <text x="200" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#374151">1턴 경쟁사 차별화</text>
-  <rect x="338" y="430" width="256" height="64" rx="16" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
-  <text x="466" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#374151">2턴 핵심 사실</text>
-  <rect x="604" y="430" width="256" height="64" rx="16" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
-  <text x="732" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#374151">3턴 실전 답변</text>
-  <rect x="870" y="430" width="256" height="64" rx="16" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
-  <text x="998" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#374151">피드백 리포트</text>
-  <line x1="72" y1="520" x2="1128" y2="520" stroke="#e5e7eb" stroke-width="2"/>
-  <text x="72" y="564" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="24" fill="#111827">출처: GenRank.com</text>
-  <text x="72" y="592" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="16" fill="#9ca3af">ahnhyojune1234.github.io/ai-blind-draft/c/services-restaurant-brands/</text>
-  <text x="1128" y="560" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="17" fill="#6b7280">AI 추천 빈도 지수이며 품질·판매 순위가 아닙니다.</text>
-  <text x="1128" y="592" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="16" fill="#9ca3af">AI 언급 순위·경쟁사는 GenRank.com API 실측 · 핵심 사업·연습 질문은 참고용</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="외식 프랜차이즈 — 면접 패스">
+  <rect width="1200" height="630" fill="#f6f3ec"/>
+  <text x="72" y="77" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="26" fill="#17191c">면접 패스</text>
+  <text x="204" y="77" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="15" fill="#c84b31">INTERVIEW PASS</text>
+  <text x="1128" y="77" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="19" fill="#525866">출처 GenRank · 12.20</text>
+  <line x1="72" y1="92" x2="1128" y2="92" stroke="#ded8cc" stroke-width="3" stroke-dasharray="10 8"/>
+  <circle cx="72" cy="92" r="13" fill="#f6f3ec" stroke="#ded8cc" stroke-width="2"/>
+  <circle cx="1128" cy="92" r="13" fill="#f6f3ec" stroke="#ded8cc" stroke-width="2"/>
+  <text x="72" y="139" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="22" fill="#1b4332">INTERVIEW PASS · 면접 패스 · 3턴 · 약 3분</text>
+  <text x="72" y="236" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="82" fill="#17191c">외식 프랜차이즈</text>
+  <text x="72" y="289" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="600" font-size="29" fill="#525866">치킨·버거·떡볶이, AI가 추천하는 프랜차이즈</text>
+  <rect x="72" y="319" width="373" height="46" rx="23" fill="#fffefb" stroke="#ded8cc" stroke-width="2"/>
+  <text x="96" y="349" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="21" fill="#525866">질문 · “치킨 프랜차이즈 순위 알려줘”</text>
+  <rect x="72" y="430" width="256" height="64" rx="16" fill="#fffefb" stroke="#ded8cc" stroke-width="2"/>
+  <text x="200" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#525866">1턴 경쟁사 차별화</text>
+  <rect x="338" y="430" width="256" height="64" rx="16" fill="#fffefb" stroke="#ded8cc" stroke-width="2"/>
+  <text x="466" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#525866">2턴 핵심 사실</text>
+  <rect x="604" y="430" width="256" height="64" rx="16" fill="#fffefb" stroke="#ded8cc" stroke-width="2"/>
+  <text x="732" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#525866">3턴 실전 답변</text>
+  <rect x="870" y="430" width="256" height="64" rx="16" fill="#fffefb" stroke="#ded8cc" stroke-width="2"/>
+  <text x="998" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#525866">면접 패스 발급</text>
+  <line x1="72" y1="520" x2="1128" y2="520" stroke="#ded8cc" stroke-width="2"/>
+  <text x="72" y="564" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="24" fill="#17191c">출처: GenRank.com</text>
+  <text x="72" y="592" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="16" fill="#767c89">ahnhyojune1234.github.io/ai-blind-draft/c/services-restaurant-brands/</text>
+  <text x="1128" y="560" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="17" fill="#525866">AI 추천 빈도 지수이며 품질·판매 순위가 아닙니다.</text>
+  <text x="1128" y="592" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="16" fill="#767c89">AI 언급 순위·경쟁사는 GenRank.com API 실측 · 핵심 사업·연습 질문은 참고용</text>
 </svg>

@@ -374,6 +374,154 @@ def data_insight(cat: dict, brand: dict) -> dict:
 
 
 # --------------------------------------------------------------------------- #
+# v12: 독자 계산 인사이트 — 「경쟁사 묶임 지수」 + 「4주 흐름 성향」
+#   캐시된 data/raw/{key}_graph.json (GenRank /categories/{key}/graph, 4주 창
+#   2026-11-29~2026-12-20)의 node.answers(그 4주 동안 회사를 언급한 AI 답변 수)와
+#   edge.answers(두 회사를 함께 언급한 답변 수)만으로 결정적으로 계산한다 (0 API calls).
+#
+#   경쟁사 묶임 지수(%) = shared ÷ (self + rival − shared) × 100
+#     shared = 두 회사가 함께 언급된 답변 수 (co_top.answers, 4주)
+#     self   = 이 회사를 언급한 답변 수 (graph node answers, 4주)
+#     rival  = 1위 경쟁사를 언급한 답변 수 (graph node answers, 4주)
+#     합집합(self + rival − shared) 중 함께 언급된 비율(Jaccard) → 항상 0~100%.
+#     ※ 한 주 언급 수(mentions_total)와는 측정 창이 달라 분모로 쓰지 않는다.
+#       (4주 edge answers ÷ 한 주 mentions_total 은 31개 브랜드에서 100%를 넘어 부적절)
+#   ≥ 50% 「비교 집중형」 / < 50% 「독립 인지도형」 / co_top 없음 → 「기록 없음」.
+#   4주 흐름 성향: 최근 5개 측정 주(4주 변화) 점수 변화율 ≥ +20% → 급상승형,
+#     아니면서 변동폭(최대−최소)/평균 ≥ 15% → 변동형, 그 외 → 안정형.
+# --------------------------------------------------------------------------- #
+GRAPH_DIR = ROOT / "data" / "raw"
+LOCK_FOCUS_PCT = 50.0
+LOCK_TYPE_LABEL = {"focus": "비교 집중형", "broad": "독립 인지도형", "none": "기록 없음"}
+
+
+def lock_type_label(kind: str) -> str:
+    return LOCK_TYPE_LABEL.get(kind, "기록 없음")
+
+
+def lock_advice(kind: str, rival_name: str) -> str:
+    if kind == "focus":
+        return (f"다른 지원자와 달리 ‘{rival_name}’과 직접 비교하는 질문이 나올 가능성이 높아요. "
+                f"차별화 한 문장을 꼭 준비하세요.")
+    if kind == "broad":
+        return "단일 경쟁사보다 산업 전반의 역할과 최근 성과를 묻는 질문이 중심이 되기 쉬워요."
+    return "이번 주 동반 언급 경쟁사 기록이 없어요. 산업 전반의 역할과 최근 성과를 묻는 질문이 중심이 되기 쉬워요."
+
+
+def momentum_of(brand: dict) -> dict:
+    hist = [h for h in (brand.get("history") or []) if isinstance(h.get("score"), (int, float))]
+    pts = hist[-5:]
+    if len(pts) < 2 or not pts[0]["score"]:
+        return {"label": "기록 없음", "change_pct": None, "range_pct": None,
+                "points": len(pts), "from_week": None, "to_week": None}
+    sc = [float(p["score"]) for p in pts]
+    mean = sum(sc) / len(sc)
+    change = (sc[-1] - sc[0]) / sc[0] * 100.0
+    rng = (max(sc) - min(sc)) / mean * 100.0 if mean else 0.0
+    if change >= 20.0:
+        label = "급상승형"
+    elif rng >= 15.0:
+        label = "변동형"
+    else:
+        label = "안정형"
+    return {"label": label, "change_pct": round(change, 1), "range_pct": round(rng, 1),
+            "points": len(pts), "from_week": pts[0]["week_start"], "to_week": pts[-1]["week_start"]}
+
+
+def enrich_with_graph(snapshot: dict) -> dict:
+    """v12: attach rival-lock + momentum derived fields to every brand (in memory + dist snapshot)."""
+    for cat in snapshot["categories"]:
+        gp = GRAPH_DIR / f"{cat['key']}_graph.json"
+        graph = json.loads(gp.read_text(encoding="utf-8"))
+        win = graph.get("window") or {}
+        nodes = {n["id"]: n for n in graph.get("nodes", [])}
+        by_name = {n["name"]: n for n in graph.get("nodes", [])}
+        lk_rows: list[tuple[str, float]] = []
+        for b in cat["pool"]:
+            node = nodes.get(b["id"])
+            b["graph_answers"] = int(node["answers"]) if node and isinstance(node.get("answers"), (int, float)) else None
+            ct = b.get("co_top")
+            if ct and node and ct.get("name") in by_name:
+                rn = by_name[ct["name"]]
+                shared = int(ct["answers"])
+                self_a = int(node["answers"])
+                rival_a = int(rn["answers"])
+                union = self_a + rival_a - shared
+                if union > 0 and 0 <= shared <= min(self_a, rival_a):
+                    pct = round(shared / union * 100.0, 1)
+                    ct["rival_answers"] = rival_a
+                    ct["lock"] = {"pct": pct, "shared": shared, "self": self_a, "rival": rival_a,
+                                  "union": union, "window_from": win.get("from_week"),
+                                  "window_to": win.get("to_week"), "weeks": win.get("weeks")}
+                    lk_rows.append((b["id"], pct))
+            b["momentum"] = momentum_of(b)
+        if lk_rows:
+            vals = sorted(v for _, v in lk_rows)
+            n = len(vals)
+            med = round((vals[(n - 1) // 2] + vals[n // 2]) / 2 if n % 2 == 0 else vals[n // 2], 1)
+            for bid, pct in lk_rows:
+                b = next(x for x in cat["pool"] if x["id"] == bid)
+                lk = b["co_top"]["lock"]
+                lk["median"] = med
+                lk["delta"] = round(pct - med, 1)
+                lk["rank"] = 1 + sum(1 for _, v in lk_rows if v > pct)
+                lk["n"] = n
+                lk["type"] = "focus" if pct >= LOCK_FOCUS_PCT else "broad"
+            cat["lock_stats"] = {"median": med, "n": n,
+                                 "focus_count": sum(1 for _, v in lk_rows if v >= LOCK_FOCUS_PCT),
+                                 "window_from": win.get("from_week"), "window_to": win.get("to_week"),
+                                 "weeks": win.get("weeks")}
+        else:
+            cat["lock_stats"] = None
+        for b in cat["pool"]:
+            lk = (b.get("co_top") or {}).get("lock")
+            b["lock_type"] = lk["type"] if lk else "none"
+    return snapshot
+
+
+def rival_lock_of(cat: dict, brand: dict) -> dict:
+    """v12 derived insight view-model for one brand — matches src/app.js rivalLockInfo()."""
+    ct = brand.get("co_top") or {}
+    lk = ct.get("lock")
+    if not lk:
+        return {"has": False, "pct": None, "pct_txt": "—", "type": "none", "type_label": lock_type_label("none"),
+                "rival_name": ct.get("name") or "", "advice": lock_advice("none", ct.get("name") or ""),
+                "median": (cat.get("lock_stats") or {}).get("median"), "delta": None, "rank": None, "n": None}
+    kind = lk["type"]
+    return {"has": True, "pct": lk["pct"], "pct_txt": f"{lk['pct']:.1f}", "type": kind, "type_label": lock_type_label(kind),
+            "rival_name": ct.get("name", ""), "shared": lk["shared"], "self": lk["self"], "rival": lk["rival"],
+            "union": lk["union"], "median": lk.get("median"), "delta": lk.get("delta"), "rank": lk.get("rank"),
+            "n": lk.get("n"), "window_from": lk.get("window_from"), "window_to": lk.get("window_to"),
+            "advice": lock_advice(kind, ct.get("name", ""))}
+
+
+def lock_badge_text(cat: dict, brand: dict) -> str:
+    """Short home-card badge: ‘Samsung Electronics 동반 62%’ or ‘독립 인지도형 · 12%’ or ‘기록 없음’."""
+    lk = rival_lock_of(cat, brand)
+    if not lk["has"]:
+        return "경쟁사 기록 없음"
+    if lk["type"] == "focus":
+        return f"{lk['rival_name']} 동반 {round(lk['pct']):.0f}%"
+    return f"독립 인지도형 · 동반 {round(lk['pct']):.0f}%"
+
+
+def momentum_line(brand: dict) -> str:
+    m = brand.get("momentum") or {}
+    if not m.get("change_pct") and m.get("change_pct") != 0:
+        return "최근 4주 기록 없음"
+    sign = "+" if m["change_pct"] >= 0 else ""
+    return f"{m['label']} · 최근 4주 점수 {sign}{m['change_pct']}% · 변동폭 {m['range_pct']}%"
+
+
+def serial_no(snapshot: dict, config: dict | None = None) -> str:
+    edition = str(snapshot.get("edition", ""))
+    if len(edition) == 7 and edition[4] == "-":
+        edition = edition[:4] + "-W" + edition[5:]
+    participant = (config or {}).get("participant", "0249")
+    return f"NO. {participant} · {edition}"
+
+
+# --------------------------------------------------------------------------- #
 # v7 deterministic ASCII slugs for 144 individual brand pages
 # --------------------------------------------------------------------------- #
 _CHOSEONG = ["g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h"]
@@ -544,30 +692,37 @@ def head_html(*, title: str, desc: str, canonical: str, og_image: str, og_title:
 </head>'''
 
 
-def topbar_html(root: str, snapshot: dict) -> str:
-    """One tiny clean line: wordmark left, 출처 GenRank · 12.20 right."""
+def topbar_html(root: str, snapshot: dict, config: dict | None = None) -> str:
+    """v12 ticket header: 면접 패스 wordmark + serial NO. 0249 · 2026-W52 + 출처 GenRank."""
     return f'''<header class="topbar">
   <div class="wrap topbar__inner">
-    <a class="wordmark" href="{root}index.html">면접 전날 3분 훈련</a>
-    <p class="topbar__meta">출처 <a href="https://www.genrank.com/ko-kr" target="_blank" rel="noopener">GenRank</a> · {esc(short_date(snapshot['week_start']))}</p>
+    <a class="wordmark" href="{root}index.html">면접 패스<span class="wordmark__en" aria-hidden="true">INTERVIEW PASS</span></a>
+    <p class="topbar__meta"><span class="topbar__serial">{esc(serial_no(snapshot, config))}</span> · 출처 <a href="https://www.genrank.com/ko-kr" target="_blank" rel="noopener">GenRank</a> · {esc(short_date(snapshot['week_start']))}</p>
   </div>
 </header>'''
 
 
 def pick_card_html(brand: dict, cat: dict, *, company_id: str, sector: str, page_href: str = "") -> str:
-    aria = f"{brand['name']}, {sector}. 3턴 실전 면접 훈련 시작하기."
+    """v12 ticket-stub company card: category badge, serial, computed rival-lock badge, 패스 발급 →."""
+    lk = rival_lock_of(cat, brand)
+    lock_cls = lk["type"] if lk["type"] in ("focus", "broad") else "none"
+    badge = lock_badge_text(cat, brand)
+    aria = f"{brand['name']}, {sector}. {badge}. 3턴 실전 면접 훈련으로 면접 패스 발급받기."
     page_link = (
         f'<a class="pick__page" href="{esc(page_href)}" aria-label="{esc(brand["name"])} 전용 페이지 — 이번 주 순위·실측 요약">회사 페이지</a>'
         if page_href else ""
     )
     return (
-        f'<div class="pickcard" data-card="{esc(company_id)}">'
+        f'<div class="pickcard pickcard--ticket" data-card="{esc(company_id)}" data-lock-type="{esc(lk["type"])}">'
         f'<button type="button" class="pick" data-company-id="{esc(company_id)}" '
         f'data-category="{esc(cat["key"])}" data-entity-id="{esc(brand["id"])}" aria-label="{esc(aria)}">'
-        f'<span class="pick__top"><span class="pick__name">{esc(brand["name"])}</span>'
-        f'<span class="pick__rank">{brand["rank"]}위</span></span>'
+        f'<span class="pick__top"><span class="pick__badge">{esc(dir_label(cat))}</span>'
+        f'<span class="pick__rank">NO. {brand["rank"]:02d}</span></span>'
+        f'<span class="pick__name">{esc(brand["name"])}</span>'
         f'<span class="pick__sector">{esc(sector)}</span>'
-        f'<span class="pick__go">3분 훈련 시작 →</span>'
+        f'<span class="pick__perf" aria-hidden="true"></span>'
+        f'<span class="pick__stub"><span class="pick__lock pick__lock--{lock_cls}" data-lock-badge="1">{esc(badge)}</span>'
+        f'<span class="pick__go">패스 발급 →</span></span>'
         f'</button>'
         f'{page_link}'
         f'<a class="pick__ext" href="{esc(brand["gr_url"])}" target="_blank" rel="noopener" '
@@ -607,21 +762,24 @@ def homepage_pickers_html(snapshot: dict, profiles_data: dict, slug_map: dict) -
 
 
 def interview_intro_html(snapshot: dict) -> str:
-    """v11: one subtle line explaining the 3-turn training loop (no dashboard bloat)
-    + optional random company start. Default instant start stays the 3-turn training."""
+    """v12: one subtle line explaining the 3-turn training -> 면접 패스 -> 1분 답변 조립기 loop."""
     total_brands = sum(len(c["pool"]) for c in snapshot["categories"])
-    return f'''<section class="home-intro" id="interview-intro" aria-label="면접 전날 3분 실전 훈련 3턴 구성">
-  <p class="home-intro__text">회사를 고르면 <b>핵심 3턴 훈련</b>이 바로 시작돼요 — ① 경쟁사 차별화 ② 시장 관심도·핵심 사실 ③ 실전 질문 답변. 마치면 <b>내 면접 피드백 리포트</b>(면접 준비도 % · 1분 답변 핵심 키워드 3개 · 경쟁사 차별화 메모 · 보완 포인트)와 <b>D-day 복습 일정(.ics)</b>을 받아요. <b>심화 50문제+</b>는 회사를 고른 뒤 선택할 수 있어요.</p>
-  <button type="button" class="btn btn--sm home-intro__btn" id="btn-random-quiz">랜덤 회사로 3분 훈련 →</button>
+    return f'''<section class="home-intro" id="interview-intro" aria-label="면접 패스 3턴 훈련 구성">
+  <p class="home-intro__text">회사를 고르면 <b>3턴 훈련</b>이 바로 시작돼요 — ① 경쟁사 차별화 ② 시장 관심도·핵심 사실 ③ 실전 질문 답변. 마치면 <b>경쟁사 묶임 지수</b>·<b>4주 흐름 성향</b>·<b>1분 답변 조립기</b>(3문장 초안)까지 담긴 <b>내 면접 패스</b>와 <b>D-day 복습 일정(.ics)</b>을 받아요. <b>심화 50문제+</b>는 회사를 고른 뒤 선택할 수 있어요.</p>
+  <button type="button" class="btn btn--sm home-intro__btn" id="btn-random-quiz">랜덤 회사로 면접 패스 발급 →</button>
   <span class="sr-only">스냅샷 {total_brands}개 브랜드 · 측정 주 {esc(snapshot['week_start'])} · 출처 GenRank.com</span>
 </section>'''
 
 
-def hero_html_index() -> str:
-    # v11: 면접 전날, 3분 실전 훈련. 6 company cards sit right at the top of the first viewport.
-    return '''<section class="hero">
-    <h1 id="hero-title">면접 전날, 3분 실전 훈련</h1>
-    <p class="hero__sub" id="hero-sub">회사를 고르면 핵심 3턴 훈련 → 나만의 1분 답변 피드백 → D-day 복습 일정(.ics)까지</p>
+def hero_html_index(snapshot: dict | None = None, config: dict | None = None) -> str:
+    # v12: 「면접 패스 (Interview Pass)」 — editorial ticket hero, 6 ticket-stub cards right below.
+    week = snapshot["week_start"] if snapshot else ""
+    serial = serial_no(snapshot, config) if snapshot else "NO. 0249 · 2026-W52"
+    return f'''<section class="hero hero--pass">
+    <p class="hero__eyebrow">INTERVIEW PASS · GENRANK 실측 · 측정 주 {esc(week)}</p>
+    <h1 id="hero-title">면접 전날, 3분 면접 패스</h1>
+    <p class="hero__sub" id="hero-sub">회사를 고르면 3턴 훈련 → 독자 계산 「경쟁사 묶임 지수」 → 1분 답변 조립기까지, 한 장의 면접 패스로</p>
+    <p class="hero__serial" aria-hidden="true"><span class="serial__chip">{esc(serial)}</span><span class="serial__chip">3턴 · 약 3분</span><span class="serial__chip serial__chip--stamp">D-DAY</span></p>
   </section>'''
 
 
@@ -629,9 +787,10 @@ def hero_html_category(cat: dict, snapshot: dict) -> str:
     q0 = cat["questions"][0] if cat["questions"] else None
     q_href = q0["gr_url"] if q0 else cat["gr_url"]
     q_text = q0["text"] if q0 else cat["name"]
-    return f'''<section class="hero">
+    return f'''<section class="hero hero--pass">
+    <p class="hero__eyebrow">{esc(serial_no(snapshot))} · {esc(cat['name'])} · 8곳</p>
     <h1 id="hero-title">{esc(cat['name'])}</h1>
-    <p class="hero__sub" id="hero-sub">{esc(cat['tagline'])} · 아래 8곳 중 하나를 골라 <b>3턴 실전 면접 훈련</b>을 시작하세요.</p>
+    <p class="hero__sub" id="hero-sub">{esc(cat['tagline'])} · 아래 8곳 중 하나를 골라 <b>면접 패스</b>를 발급받으세요.</p>
     <p><a class="qpill" id="question-pill" href="{esc(q_href)}" target="_blank" rel="noopener"><span class="qpill__cat" id="pill-cat">{esc(cat['name'])}</span><span class="qpill__sep" aria-hidden="true">·</span><span class="qpill__text" id="pill-text">“{esc(q_text)}”</span><span class="qpill__arrow" aria-hidden="true">↗</span></a></p>
   </section>'''
 
@@ -707,7 +866,8 @@ def howto_section() -> str:
       <li><span><b>1턴 — 경쟁사 차별화.</b> “우리 회사 경쟁사, 어디라고 생각하세요?” 4곳 중 하나를 고르면, 실제 GenRank 동반 언급 데이터(1위 경쟁사 · 답변 수 · surfaces · questions)를 <b>면접 차별화 답변 포인트</b>로 정리해 줘요.</span></li>
       <li><span><b>2턴 — 시장 관심도·핵심 사실 체크.</b> 18개 프로필 회사는 핵심 사업·특징(공개 정보 기반)과 GenRank 실측 근거(순위·점수·변동·언급 지표)를, 그 외 회사는 이번 주 GenRank 순위와 지난주 대비 변동을 확인해요.</span></li>
       <li><span><b>3턴 — 실전 질문 답변 체크.</b> 18개 프로필 회사는 실제 면접 질문 형식(공개 정보 기반), 그 외 회사는 같은 카테고리 안에서의 위치(GenRank 실측)로 면접 준비를 점검해요.</span></li>
-      <li><span><b>내 면접 피드백 리포트.</b> 3턴을 마치면 <b>면접 준비도 %</b>·<b>1분 답변 핵심 키워드 3개</b>·<b>경쟁사 차별화 메모</b>·<b>보완 포인트</b>·GenRank 실측 3칸이 피드백 리포트로 정리돼요. <b>친구에게 도전장 보내기</b>(?challenge=링크), <b>피드백 카드 PNG 저장</b>(1080×1350), <b>면접 복습 일정 .ics</b>, <b>A4 1장 치트시트</b>, <b>내 면접 준비함(localStorage)</b>으로 이어져요.</span></li>
+      <li><span><b>독자 계산 — 경쟁사 묶임 지수와 4주 흐름 성향.</b> GenRank 4주 동반 언급 그래프(2026-11-29~2026-12-20)의 답변 수만으로 <b>경쟁사 묶임 지수 = 함께 언급된 답변 ÷ 두 회사 중 하나라도 언급된 답변(합집합)</b>를 계산해 0~100%로 보여 줘요. 예: SK하이닉스 = 39 ÷ (50 + 52 − 39) = 61.9% → 카테고리 중앙값과 비교해 <b>비교 집중형</b>(50% 이상) / <b>독립 인지도형</b>(50% 미만)으로 나눠요. 최근 4주 점수 변화율과 변동폭으로 <b>안정형·급상승형·변동형</b>도 함께 계산합니다. 원문 페이지에는 없는, 두 지표를 교차해 새로 찾은 값이에요.</span></li>
+      <li><span><b>내 면접 패스 + 1분 답변 조립기.</b> 3턴을 마치면 <b>면접 준비도 %</b>·<b>경쟁사 묶임 지수</b>·<b>4주 흐름 성향</b>·<b>보완 포인트</b>가 담긴 「내 면접 패스」(수험표 스타일)를 발급해요. 이어서 <b>1분 답변 조립기</b>에서 강점·차별화 포인트·직무 키워드 칩 3개를 고르면 3문장 1분 자기소개 초안이 바로 만들어지고, <b>답변 복사</b>·<b>면접 패스 PNG 저장</b>(1080×1350)·<b>도전장</b>(?challenge=)·<b>.ics 복습 일정</b>·<b>A4 1장 치트시트 인쇄</b>·<b>내 면접 준비함(localStorage)</b>으로 이어져요.</span></li>
       <li><span><b>선택 — 심화 50문제+ → 최종 모의면접 피드백.</b> 회사 화면과 피드백 리포트의 「심화 50문제+」 버튼으로 들어가는 선택 모드예요. 언급 지표·동반 언급·카테고리 비교·주간 흐름·면접 핵심 5개 주제로 회사마다 50문항 이상(회사에 따라 60~70문항)을 풀고, 주제별 정답률·취약 패턴 피드백·모의면접 예상 질문 3선을 받아요. 최소 10문항부터 피드백이 열리고 진행은 이 브라우저에 저장돼 이어서 풀 수 있어요.</span></li>
     </ol>
     <div>
@@ -744,13 +904,14 @@ def about_section(snapshot: dict) -> str:
       <p><b>참고용으로 쓰는 값</b> — 18개 프로필 회사의 핵심 사업·키워드 요약, 2턴 핵심 사실(Q1)·실전 질문(Q4), 심화 「면접 핵심」의 일부 문항은 공개된 회사 정보를 바탕으로 정리한 참고 내용입니다(<code>src/company_profiles.json</code>). 실적·점유율 같은 수치는 넣지 않았어요.</p>
       <p><b>점수(score)</b>는 답변 순위와 AI 서비스별 가중치를 더한 값이라 카테고리 안에서만 비교할 수 있습니다. 그래서 피드백 리포트에는 점수를 반올림해 1자리까지 보여 주고, 순위는 그 카테고리 안의 순위로 적습니다.</p>
       <p><b>이 브라우저에만 저장</b> — 「내 면접 준비함」·오답 복습 큐·1줄 메모·이전 도전 기록·심화 50문제+ 진행은 서버로 보내지 않고 이 브라우저의 <code>localStorage</code>에만 저장됩니다. 저장되지 않는 환경에서는 안내와 「다시 시도」 버튼을 보여 주고 면접 훈련은 그대로 동작합니다.</p>
+      <p><b>독자 계산 값(새 발견)</b> — 「경쟁사 묶임 지수」는 GenRank <code>/categories/{{key}}/graph</code> 4주 창(2026-11-29~2026-12-20)의 <code>edges[].answers</code>(두 회사가 함께 언급된 답변) ÷ 합집합(<code>nodes[].answers</code>: 두 회사 중 하나라도 언급된 답변)이고, <code>co_top</code>이 없는 3개 브랜드는 「기록 없음」으로 둡니다. 한 주 언급 수(<code>mentions_total</code>)는 측정 창이 달라 분모로 쓰지 않습니다(4주 edge ÷ 한 주 mentions 합은 최대 112.5%가 나와 부적절). 「4주 흐름 성향」은 최근 5개 측정 주 점수 변화율 +20% 이상 → 급상승형, 변동폭(최대−최소)÷평균 15% 이상 → 변동형, 그 외 → 안정형입니다.</p>
       <p>순위는 매주 갱신됩니다. 이 사이트는 <b>측정 주 {esc(snapshot['week_start'])} (제{esc(snapshot['edition'])}주)</b> 스냅샷을 쓰고 있으며, 스냅샷 생성 시각은 {esc(gen_txt)}입니다. 새 측정 주가 시작되면 화면 위에 안내가 뜹니다.</p>
       <ul class="panel-list" aria-label="GenRank.com이 세는 AI 서비스 6곳과 가중치">{panel_html}</ul>
       <p><a href="{esc(snapshot.get('api_docs', 'https://www.genrank.com/api/v2/docs.md'))}" target="_blank" rel="noopener">GenRank.com API v2 문서 ↗</a> · <a href="{esc(snapshot.get('methodology_url', 'https://www.genrank.com/methodology?hl=ko'))}" target="_blank" rel="noopener">측정 방법론 v{esc(snapshot['methodology_version'])} ↗</a></p>
     </div>
     <aside class="maker-note">
       <h3>만든 사람의 한 줄</h3>
-      <p>전기기능사와 Python을 공부하는 고등학생이 만들었습니다. 면접 전날, 지원할 회사의 핵심과 경쟁사 차별점을 3분 만에 정리하고 싶어서 — GenRank.com의 실제 언급 데이터를 「면접 전날 3분 실전 훈련」과 내 면접 피드백 리포트, 심화 50문제+로 바꿨습니다. — 안효준, 참가 번호 0249</p>
+      <p>전기기능사와 Python을 공부하는 고등학생이 만들었습니다. 면접 전날, 한 장의 「면접 패스」로 지원할 회사의 핵심·경쟁사 묶임 지수·1분 답변 초안까지 정리하고 싶어서 — GenRank.com의 실제 언급 데이터를 「면접 패스 — 3분 기업 훈련 & 1분 답변 조립기」로 바꿨습니다. — 안효준, 참가 번호 0249</p>
       <p>GenRank.com 개발·영상 공모전 2027 개발 트랙 참가작입니다. GenRank.com이 운영하는 공식 서비스가 아니며, 브랜드 순위는 GenRank.com의 측정 결과이지 이 면접 훈련의 평가가 아닙니다.</p>
     </aside>
   </div>
@@ -847,16 +1008,15 @@ def build_index(snapshot: dict, config: dict, profiles_data: dict, slug_map: dic
     cats = [cats_by_key[k] for k in HOMEPAGE_CATEGORY_KEYS if k in cats_by_key]
     root = "./"
 
-    title = "면접 전날, 3분 실전 훈련 — AI 면접 퀴즈 | GenRank 실측 기반"
+    title = "면접 패스 — 3분 기업 훈련 & 1분 답변 조립기 | GenRank 실측"
     desc = (
-        f"면접 전날, 3분 실전 훈련. 회사를 고르면 핵심 3턴 훈련이 바로 시작돼요: "
-        f"① 경쟁사 차별화 ② 시장 관심도·핵심 사실 ③ 실전 질문 답변. 마치면 면접 준비도 %·1분 답변 핵심 키워드 3개·"
-        f"경쟁사 차별화 메모·보완 포인트가 담긴 내 면접 피드백 리포트와 D-day 복습 일정(.ics)·A4 1장 치트시트를 받아요. "
-        f"선택 모드로 심화 50문제+ → 최종 피드백까지. "
+        f"면접 패스: 회사를 고르면 3턴 훈련이 바로 시작되고, GenRank 4주 동반 언급 그래프로 계산한 경쟁사 묶임 지수와 "
+        f"4주 흐름 성향까지 담은 수험표형 면접 패스가 발급돼요. 강점·차별화·직무 키워드 칩으로 1분 자기소개 3문장을 바로 조립하고 "
+        f"답변 복사·PNG 저장(1080×1350)·D-day 복습 일정(.ics)·A4 1장 치트시트·선택형 심화 50문제+까지. "
         f"GenRank.com 주간 실측 · 측정 주 {snapshot['week_start']} · 18개 주제 144개 브랜드."
     )
-    og_title = "면접 전날, 3분 실전 훈련 — AI 면접 퀴즈"
-    og_desc = f"회사를 고르면 핵심 3턴 훈련 → 1분 답변 피드백 → D-day 복습(.ics)까지 · GenRank.com 주간 실측 · 측정 주 {snapshot['week_start']}."
+    og_title = "면접 패스 — 3분 기업 훈련 & 1분 답변 조립기"
+    og_desc = f"회사를 고르면 3턴 훈련 → 경쟁사 묶임 지수 → 1분 답변 조립기까지 · GenRank.com 주간 실측 · 측정 주 {snapshot['week_start']}."
 
     canonical = base
     jsonld = {
@@ -885,29 +1045,30 @@ def build_index(snapshot: dict, config: dict, profiles_data: dict, slug_map: dic
     topics = topics_section_html(snapshot, root, title="주제별 데이터 둘러보기")
     body = f'''<body data-page="index">
 <a class="skip" href="#home-view">본문으로</a>
-{topbar_html(root, snapshot)}
+{topbar_html(root, snapshot, config)}
 <div class="notice-root" id="notice-root" aria-live="polite"></div>
 <div class="challenge-root" id="challenge-root"></div>
 <main class="wrap">
   <section class="home" id="home-view">
-    {hero_html_index()}
+    {hero_html_index(snapshot, config)}
     <section class="prephub" id="prep-hub" aria-label="내 면접 준비함" hidden></section>
     {tabs}
-    <p class="picker__hint"><b>회사</b>를 고르면 3턴 실전 훈련이 바로 시작돼요 · 약 3분</p>
+    <p class="picker__hint"><b>회사</b>를 고르면 <b>3턴 훈련</b>이 바로 시작되고, 마치면 <b>면접 패스</b>(1분 답변 조립기 포함)가 발급돼요 · 약 3분</p>
     {pickers}
     {intro}
   </section>
-  <section class="quiz" id="quiz-view" hidden aria-live="polite" aria-label="면접 전날 3분 실전 훈련 3턴"></section>
-  <section class="result" id="result-view" hidden aria-live="polite" aria-label="내 면접 피드백 리포트"></section>
+  <section class="quiz" id="quiz-view" hidden aria-live="polite" aria-label="면접 패스 3턴 실전 훈련"></section>
+  <section class="result" id="result-view" hidden aria-live="polite" aria-label="내 면접 패스"></section>
   <section class="drill" id="drill-view" hidden aria-live="polite" aria-label="심화 50문제+ 연습 및 최종 피드백"></section>
   <noscript>
-    <p class="disclaimer">면접 훈련·피드백 리포트·심화 연습은 JavaScript가 필요합니다. 아래 「주제별 데이터 둘러보기」의 GenRank.com 원문 링크는 그대로 보실 수 있습니다.</p>
+    <p class="disclaimer">면접 훈련·내 면접 패스·심화 연습은 JavaScript가 필요합니다. 아래 「주제별 데이터 둘러보기」의 GenRank.com 원문 링크는 그대로 보실 수 있습니다.</p>
   </noscript>
   {topics}
   {howto_section()}
   {about_section(snapshot)}
 </main>
 {footer_html(root, snapshot, config)}
+<div class="mobilebar" id="mobilebar" hidden></div>
 <script type="application/json" id="abd-page-data">{json_for_script(payload)}</script>
 <script src="{root}assets/app.js" defer></script>
 </body>
@@ -922,15 +1083,15 @@ def build_category(snapshot: dict, config: dict, profiles_data: dict, cat: dict,
     key = cat["key"]
     canonical = base + f"c/{key}/"
     q0 = cat["questions"][0] if cat["questions"] else None
-    title = f"{cat['name']} — 면접 전날 3분 실전 훈련 · AI 면접 퀴즈 (측정 주 {snapshot['week_start']})"
+    title = f"{cat['name']} 면접 패스 — 3분 기업 훈련 & 1분 답변 조립기 (측정 주 {snapshot['week_start']})"
     q_phrase = f"‘{q0['text']}’" if q0 else "질문"
     desc = (
-        f"{cat['name']} 3턴 실전 면접 훈련. {cat['tagline']}. 이 주제의 실제 GenRank.com 순위 8곳 중 한 곳을 골라 "
-        f"1턴 경쟁사 차별화 · 2턴 시장 관심도·핵심 사실 · 3턴 실전 질문 답변에 답하고 내 면접 피드백 리포트를 받아 보세요. "
-        f"선택 모드로 심화 50문제+ → 최종 피드백까지. GenRank.com 주간 실측 · 측정 주 {snapshot['week_start']} · 방법론 v{snapshot['methodology_version']}."
+        f"{cat['name']} 면접 패스. {cat['tagline']}. 이 주제의 실제 GenRank.com 순위 8곳 중 한 곳을 골라 "
+        f"3턴 훈련을 마치면 경쟁사 묶임 지수·4주 흐름 성향·1분 답변 조립기가 담긴 면접 패스가 발급돼요. "
+        f"답변 복사·PNG 저장(1080×1350)·.ics·선택형 심화 50문제+까지. GenRank.com 주간 실측 · 측정 주 {snapshot['week_start']} · 방법론 v{snapshot['methodology_version']}."
     )
-    og_title = f"{cat['name']} · 면접 전날 3분 실전 훈련 — AI 면접 퀴즈"
-    og_desc = f"{cat['tagline']}. 8곳 중 한 곳을 골라 3턴 훈련 · 1분 답변 피드백 리포트 · D-day 복습(.ics). GenRank.com 주간 실측 · 측정 주 {snapshot['week_start']}."
+    og_title = f"{cat['name']} · 면접 패스 — 3분 기업 훈련 & 1분 답변 조립기"
+    og_desc = f"{cat['tagline']}. 8곳 중 한 곳을 골라 3턴 훈련 · 경쟁사 묶임 지수 · 1분 답변 조립기. GenRank.com 주간 실측 · 측정 주 {snapshot['week_start']}."
 
     jsonld = {
         "@context": "https://schema.org",
@@ -956,7 +1117,7 @@ def build_category(snapshot: dict, config: dict, profiles_data: dict, cat: dict,
     theme = themes_by_id[cat["theme"]]
     body = f'''<body data-page="category" data-category="{esc(key)}">
 <a class="skip" href="#picker-view">본문으로</a>
-{topbar_html(root, snapshot)}
+{topbar_html(root, snapshot, config)}
 <div class="notice-root" id="notice-root" aria-live="polite"></div>
 <div class="challenge-root" id="challenge-root"></div>
 <main class="wrap">
@@ -972,11 +1133,11 @@ def build_category(snapshot: dict, config: dict, profiles_data: dict, cat: dict,
     <section class="prephub" id="prep-hub" aria-label="내 면접 준비함" hidden></section>
     {category_picker_html(cat, profiles_data, slug_map)}
   </section>
-  <section class="quiz" id="quiz-view" hidden aria-live="polite" aria-label="면접 전날 3분 실전 훈련 3턴"></section>
-  <section class="result" id="result-view" hidden aria-live="polite" aria-label="내 면접 피드백 리포트"></section>
+  <section class="quiz" id="quiz-view" hidden aria-live="polite" aria-label="면접 패스 3턴 실전 훈련"></section>
+  <section class="result" id="result-view" hidden aria-live="polite" aria-label="내 면접 패스"></section>
   <section class="drill" id="drill-view" hidden aria-live="polite" aria-label="심화 50문제+ 연습 및 최종 피드백"></section>
   <noscript>
-    <p class="disclaimer">면접 훈련·피드백 리포트·심화 연습은 JavaScript가 필요합니다. 질문·브랜드 원문 링크는 그대로 보실 수 있습니다.</p>
+    <p class="disclaimer">면접 훈련·내 면접 패스·심화 연습은 JavaScript가 필요합니다. 질문·브랜드 원문 링크는 그대로 보실 수 있습니다.</p>
   </noscript>
   {srclist_html(cat)}
   {other_categories_details_html(snapshot, key, root)}
@@ -984,6 +1145,7 @@ def build_category(snapshot: dict, config: dict, profiles_data: dict, cat: dict,
   {about_section(snapshot)}
 </main>
 {footer_html(root, snapshot, config)}
+<div class="mobilebar" id="mobilebar" hidden></div>
 <script type="application/json" id="abd-page-data">{json_for_script(payload)}</script>
 <script src="{root}assets/app.js" defer></script>
 </body>
@@ -1014,15 +1176,19 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
     sp = ai_spread_of(brand)
     t4 = trend4_of(brand)
     ins = data_insight(cat, brand)
+    lk = rival_lock_of(cat, brand)
+    mom = brand.get("momentum") or {}
     rival_top = co_mentions_for(cat, brand)
     rival_first = rival_top[0] if rival_top else None
     rival_brand = find_pool_brand(cat, rival_first["name"]) if rival_first else None
 
     cat_label = dir_label(cat)
-    title = f"{brand['name']} — {cat['name']} AI 면접 훈련 · 이번 주 {brand['rank']}위 ({week})"
+    title = f"{brand['name']} 면접 패스 — {cat['name']} AI 면접 훈련 · 이번 주 {brand['rank']}위 ({week})"
     facts_desc_bits = [
         f"{brand['name']}({cat['name']}) GenRank 실측: 이번 주 {brand['rank']}위 · {fmt1(brand['score'])}점 · {tr['long']}.",
     ]
+    if lk["has"]:
+        facts_desc_bits.append(f"경쟁사 묶임 지수 {lk['pct']:.1f}% ({lk['type_label']}, {lk['rival_name']}).")
     if sp:
         facts_desc_bits.append(
             f"AI {sp['total']}곳 언급 분포 {sp['spread']}건({sp['max']['label']} {sp['max']['mentions']}회 vs {sp['min']['label']} {sp['min']['mentions']}회).")
@@ -1032,10 +1198,12 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
         facts_desc_bits.append(f"함께 언급 1위 {ins['peer']['name']}와 {ins['gapAbs']}점 차.")
     elif ins["peer"]:
         facts_desc_bits.append(f"순위 이웃 {ins['peer']['name']}와 {ins['gapAbs']}점 차.")
-    facts_desc_bits.append(f"측정 주 {week}. 면접 전날 3턴 실전 훈련 + 선택형 심화 50문제+.")
+    facts_desc_bits.append(f"측정 주 {week}. 면접 패스 3턴 훈련 + 1분 답변 조립기 + 선택형 심화 50문제+.")
     desc = " ".join(facts_desc_bits)
-    og_title = f"{brand['name']} — 이번 주 {cat['name']} {brand['rank']}위 · 면접 전날 3분 훈련"
+    og_title = f"{brand['name']} — 이번 주 {cat['name']} {brand['rank']}위 · 면접 패스"
     og_bits = [f"{brand['rank']}위 {fmt1(brand['score'])}점", f"지난주 {tr['word']}"]
+    if lk["has"]:
+        og_bits.append(f"경쟁사 묶임 {lk['pct']:.0f}% {lk['type_label']}")
     if sp:
         og_bits.append(f"AI 6곳 언급 분포 {sp['spread']}건")
     if t4:
@@ -1043,7 +1211,7 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
     if ins["peer"]:
         og_bits.append(f"1위 경쟁사 {ins['peer']['name']} {ins['gapAbs']}점 차")
     og_bits.append(f"측정 주 {week}")
-    og_desc = " · ".join(og_bits) + " · 3턴 실전 훈련"
+    og_desc = " · ".join(og_bits) + " · 면접 패스 3턴 훈련"
 
     jsonld = {
         "@context": "https://schema.org",
@@ -1080,6 +1248,37 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
         f'<p class="fact__sub">AI {brand.get("ai_surfaces", 0)}/{brand.get("ai_surfaces_total", 6)}곳 언급 · 답변 {brand.get("mentions_total", 0)}/{brand.get("trials_total", 0)}회 · 측정 주 {esc(week)}</p>'
         f'</div>'
     )
+    if lk["has"]:
+        dsign = "+" if lk["delta"] >= 0 else ""
+        lock_card = (
+            f'<div class="fact fact--lock" id="brand-lock" data-lock-type="{lk["type"]}">'
+            f'<p class="fact__label">경쟁사 묶임 지수 · 독자 계산 <span class="src src--gr">GenRank 실측 4주 그래프</span></p>'
+            f'<p class="fact__big"><b>{lk["pct_txt"]}%</b> <span class="locktype locktype--{lk["type"]}">{esc(lk["type_label"])}</span></p>'
+            f'<p class="fact__sub">‘{esc(lk["rival_name"])}’와 함께 언급 <b>{lk["shared"]}답변</b> ÷ 합집합 <b>{lk["union"]}답변</b> ({lk["self"]} + {lk["rival"]} − {lk["shared"]}) · 4주 창 {esc(lk["window_from"])}~{esc(lk["window_to"])}</p>'
+            f'<p class="fact__sub">카테고리 중앙값 {lk["median"]:.1f}% 대비 <b>{dsign}{lk["delta"]:.1f}%p</b> · 이 주제 {lk["n"]}곳 중 {lk["rank"]}위</p>'
+            f'<p class="fact__sub">{esc(lk["advice"])}</p>'
+            f'</div>'
+        )
+    else:
+        lock_card = (
+            '<div class="fact fact--lock" id="brand-lock" data-lock-type="none">'
+            '<p class="fact__label">경쟁사 묶임 지수 · 독자 계산 <span class="src src--gr">GenRank 실측 4주 그래프</span></p>'
+            '<p class="fact__main">기록 없음</p>'
+            '<p class="fact__sub">이번 주 동반 언급 1위 기록이 없어 4주 동반 언급 그래프 지수를 계산할 수 없어요.</p>'
+            f'<p class="fact__sub">{esc(lk["advice"])}</p>'
+            '</div>'
+        )
+    mom_card = ""
+    if mom.get("label") and mom.get("label") != "기록 없음":
+        msign = "+" if mom["change_pct"] >= 0 else ""
+        mom_card = (
+            f'<div class="fact" id="brand-momentum">'
+            f'<p class="fact__label">4주 흐름 성향 · 독자 계산 <span class="src src--gr">GenRank 실측</span></p>'
+            f'<p class="fact__big"><b>{esc(mom["label"])}</b></p>'
+            f'<p class="fact__sub">최근 {mom["points"]}개 측정 주 점수 변화 <b>{msign}{mom["change_pct"]}%</b> · 변동폭 <b>{mom["range_pct"]}%</b> ({esc(mom["from_week"])} → {esc(mom["to_week"])})</p>'
+            f'<p class="fact__sub">급상승형: 4주 변화 +20% 이상 · 변동형: 변동폭 15% 이상 · 그 외 안정형</p>'
+            f'</div>'
+        )
     ai_card = ""
     if sp:
         ai_card = (
@@ -1160,7 +1359,7 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
 
     body = f'''<body data-page="brand" data-category="{esc(key)}" data-brand="{esc(slug)}">
 <a class="skip" href="#picker-wrap">본문으로</a>
-{topbar_html(root, snapshot)}
+{topbar_html(root, snapshot, config)}
 <div class="notice-root" id="notice-root" aria-live="polite"></div>
 <div class="challenge-root" id="challenge-root"></div>
 <main class="wrap">
@@ -1172,11 +1371,11 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
     <span>제{esc(sid)}주</span>
   </nav>
   <section class="home" id="picker-wrap">
-    <section class="hero brandhero">
-      <p class="brandhero__kicker">{esc(cat_label)} · GenRank 실측 · 측정 주 {esc(week)}</p>
+    <section class="hero brandhero hero--pass">
+      <p class="brandhero__kicker">{esc(serial_no(snapshot, config))} · {esc(cat_label)} · 측정 주 {esc(week)}</p>
       <h1 id="hero-title">{esc(brand["name"])}</h1>
       <p class="hero__sub" id="hero-sub">이번 주 {brand["rank"]}위 · {fmt1(brand["score"])}점 · {esc(tr["long"])} · AI {brand.get("ai_surfaces", 0)}/{brand.get("ai_surfaces_total", 6)}곳 언급</p>
-      <p class="brandhero__cta"><a class="btn btn--primary" id="brand-start" href="./?start=1">3턴 실전 훈련 바로 시작 →</a>
+      <p class="brandhero__cta"><a class="btn btn--primary" id="brand-start" href="./?start=1">면접 패스 발급 — 3턴 훈련 시작 →</a>
         <button type="button" class="btn btn--sm" id="btn-open-drill-brand">심화 50문제+ 연습 (선택)</button>
         <span class="brandhero__hint">JavaScript가 켜지면 바로 1턴 훈련 질문으로 이어집니다.</span></p>
     </section>
@@ -1186,13 +1385,13 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
         <h2 id="brand-facts-title">이번 주 {esc(brand["name"])} 실측 요약</h2>
         <p>측정 주 {esc(week)} · 방법론 v{esc(mv)} · 출처: GenRank.com</p>
       </div>
-      <div class="factgrid">{rank_card}{ai_card}{t4_card}{rival_card}</div>
+      <div class="factgrid">{rank_card}{lock_card}{mom_card}{ai_card}{t4_card}{rival_card}</div>
       <div class="corelines">{''.join(core_parts)}</div>
       <p class="brandfacts__links">
         <a class="btn btn--sm" id="brand-gr-link" href="{esc(brand["gr_url"])}" target="_blank" rel="noopener">GenRank 원본 ↗</a>
-        <a class="btn btn--sm btn--primary" href="{root}index.html">다른 회사 3분 훈련 보기</a>
+        <a class="btn btn--sm btn--primary" href="{root}index.html">다른 회사 면접 패스 보기</a>
       </p>
-      <p class="disclaimer">AI 언급 순위·경쟁사·언급 분포·최근 4주 점수 추세는 GenRank.com API 실측(측정 주 {esc(week)} · 방법론 v{esc(mv)})에서 계산했고, 핵심 사업·연습 질문 요약은 공개 정보 기반 참고용입니다. AI 추천 빈도 지수이며 품질·판매 순위가 아닙니다.</p>
+      <p class="disclaimer">AI 언급 순위·경쟁사·언급 분포·최근 4주 점수 추세·경쟁사 묶임 지수는 GenRank.com API v2 실측(측정 주 {esc(week)} · 방법론 v{esc(mv)})에서 계산했고, 핵심 사업·연습 질문 요약은 공개 정보 기반 참고용입니다. AI 추천 빈도 지수이며 품질·판매 순위가 아닙니다.</p>
     </section>
     <section class="brandmore" id="brand-others" aria-labelledby="brandmore-title">
       <h2 id="brandmore-title">같은 주제 8곳</h2>
@@ -1201,8 +1400,8 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
       <p class="brandmore__back"><a class="btn btn--sm" href="{root}c/{esc(key)}/">← {esc(cat["name"])} 8곳 전체 보기</a></p>
     </section>
   </section>
-  <section class="quiz" id="quiz-view" hidden aria-live="polite" aria-label="면접 전날 3분 실전 훈련 3턴"></section>
-  <section class="result" id="result-view" hidden aria-live="polite" aria-label="내 면접 피드백 리포트"></section>
+  <section class="quiz" id="quiz-view" hidden aria-live="polite" aria-label="면접 패스 3턴 실전 훈련"></section>
+  <section class="result" id="result-view" hidden aria-live="polite" aria-label="내 면접 패스"></section>
   <section class="drill" id="drill-view" hidden aria-live="polite" aria-label="심화 50문제+ 연습 및 최종 피드백"></section>
   <noscript>
     <p class="disclaimer">JavaScript를 켜면 {esc(brand["name"])}의 3턴 실전 면접 훈련이 바로 시작됩니다. 위 실측 요약은 JavaScript 없이도 그대로 볼 수 있습니다.</p>
@@ -1219,6 +1418,7 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
   </section>
 </main>
 {footer_html(root, snapshot, config)}
+<div class="mobilebar" id="mobilebar" hidden></div>
 <script type="application/json" id="abd-page-data">{json_for_script(payload)}</script>
 <script src="{root}assets/app.js" defer></script>
 </body>
@@ -1238,7 +1438,7 @@ def build_404(config: dict, snapshot: dict) -> str:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>페이지를 찾지 못했습니다 — AI 면접 퀴즈</title>
+<title>페이지를 찾지 못했습니다 — 면접 패스</title>
 <meta name="robots" content="noindex, follow">
 <meta name="theme-color" content="#fafafa">
 <link rel="icon" href="{base}favicon.svg" type="image/svg+xml">
@@ -1263,7 +1463,7 @@ h2{{font-size:16px;font-weight:800;letter-spacing:-.02em;margin:44px 0 0}}
 </style>
 </head>
 <body>
-<header class="topbar"><div class="wrap"><a class="wordmark" href="{base}">AI 면접 퀴즈</a><span class="topmeta">출처 GenRank · {esc(short_date(snapshot['week_start']))}</span></div></header>
+<header class="topbar"><div class="wrap"><a class="wordmark" href="{base}">면접 패스</a><span class="topmeta">출처 GenRank · {esc(short_date(snapshot['week_start']))}</span></div></header>
 <main class="wrap">
   <p class="code">404</p>
   <h1>이 회사는 목록에 없습니다</h1>
@@ -1327,12 +1527,13 @@ def build_robots(config: dict) -> str:
 
 
 FAVICON = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="15" fill="#111827"/>
-  <rect x="13" y="15" width="38" height="34" rx="9" fill="#ffffff"/>
-  <circle cx="24" cy="30" r="4" fill="#e05a2b"/>
-  <rect x="32" y="25" width="13" height="3.6" rx="1.8" fill="#111827"/>
-  <rect x="32" y="32" width="9" height="3.6" rx="1.8" fill="#d1d5db"/>
-  <rect x="20" y="40" width="24" height="3.6" rx="1.8" fill="#e5e7eb"/>
+  <rect width="64" height="64" rx="15" fill="#1b4332"/>
+  <rect x="11" y="15" width="42" height="34" rx="8" fill="#fffefb"/>
+  <circle cx="11" cy="32" r="4" fill="#1b4332"/>
+  <circle cx="53" cy="32" r="4" fill="#1b4332"/>
+  <rect x="17" y="20" width="30" height="4" rx="2" fill="#17191c"/>
+  <rect x="17" y="28" width="18" height="3.6" rx="1.8" fill="#525866"/>
+  <rect x="17" y="36" width="24" height="3.6" rx="1.8" fill="#c84b31"/>
 </svg>
 '''
 
@@ -1342,6 +1543,8 @@ def main() -> int:
     config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     profiles_data = load_profiles()
     validate_profiles(snapshot, profiles_data)
+    # v12: attach rival-lock + momentum derived fields (from cached data/raw/*_graph.json, 0 API calls)
+    snapshot = enrich_with_graph(snapshot)
     slug_map = build_slug_map(snapshot, profiles_data)
     base = config["base_url"]
     if not base.endswith("/"):
@@ -1359,7 +1562,8 @@ def main() -> int:
 
     shutil.copy2(SRC / "styles.css", DIST / "assets" / "styles.css")
     shutil.copy2(SRC / "app.js", DIST / "assets" / "app.js")
-    shutil.copy2(SNAPSHOT_PATH, DIST / "data" / "snapshot.json")
+    (DIST / "data" / "snapshot.json").write_text(
+        json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     shutil.copy2(PROFILES_PATH, DIST / "data" / "company_profiles.json")
     (DIST / "favicon.svg").write_text(FAVICON, encoding="utf-8")
     (DIST / "robots.txt").write_text(build_robots(config), encoding="utf-8")
@@ -1411,11 +1615,11 @@ def main() -> int:
         home_names = [profiles_data["profiles"][pid]["name"] for pid in profiles_data["tabs"]["company"]["ids"]]
         home_spec = {
             "file_stem": "home.png",
-            "kicker": "면접 전날 · 3턴 · 약 3분",
-            "title": "면접 전날, 3분 실전 훈련",
-            "tagline": "회사를 고르면 핵심 3턴 훈련 → 1분 답변 피드백 → D-day 복습 일정(.ics)까지",
+            "kicker": "INTERVIEW PASS · 면접 패스 · 3턴 · 약 3분",
+            "title": "면접 전날, 3분 면접 패스",
+            "tagline": "회사를 고르면 3턴 훈련 → 경쟁사 묶임 지수 → 1분 답변 조립기까지",
             "pill": " · ".join(home_names),
-            "steps": ["1턴 경쟁사 차별화", "2턴 핵심 사실", "3턴 실전 답변", "피드백 리포트"],
+            "steps": ["1턴 경쟁사 차별화", "2턴 핵심 사실", "3턴 실전 답변", "면접 패스 발급"],
             "meta_right": f"출처 GenRank · {short_date(snapshot['week_start'])}",
             "footer_url": base.replace("https://", "").rstrip("/"),
         }
@@ -1424,11 +1628,11 @@ def main() -> int:
             q0 = c["questions"][0]["text"] if c["questions"] else ""
             spec = {
                 "file_stem": f"{c['key']}.png",
-                "kicker": "면접 전날 · 3턴 · 약 3분",
+                "kicker": "INTERVIEW PASS · 면접 패스 · 3턴 · 약 3분",
                 "title": c["name"],
                 "tagline": c["tagline"],
                 "pill": ("질문 · “" + q0 + "”") if q0 else "",
-                "steps": ["1턴 경쟁사 차별화", "2턴 핵심 사실", "3턴 실전 답변", "피드백 리포트"],
+                "steps": ["1턴 경쟁사 차별화", "2턴 핵심 사실", "3턴 실전 답변", "면접 패스 발급"],
                 "meta_right": f"출처 GenRank · {short_date(snapshot['week_start'])}",
                 "footer_url": base.replace("https://", "").rstrip("/") + f"/c/{c['key']}/",
             }
@@ -1440,7 +1644,7 @@ def main() -> int:
     print(f"dist built: {n_files} files, {len(snapshot['categories'])} category pages, {brand_pages} brand pages "
           f"({1 + len(snapshot['categories']) + brand_pages} index pages), week {snapshot['week_start']}, base {base}")
     print("homepage featured picker:", " / ".join(picker_names))
-    print("homepage v11: 면접 전날, 3분 실전 훈련 — 3턴 실전 훈련 + 내 면접 피드백 리포트 + 심화 50문제+ → 최종 피드백 (선택)")
+    print("homepage v12: 면접 패스 — 3분 기업 훈련 & 1분 답변 조립기 (3턴 훈련 + 경쟁사 묶임 지수 + 수험표형 면접 패스 + 1분 답변 조립기 + 심화 50문제+)")
     return 0
 
 

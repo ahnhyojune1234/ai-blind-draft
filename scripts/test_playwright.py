@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Playwright interaction + layout checks for 「면접 전날, 3분 실전 훈련」 v11.
+"""Playwright interaction + layout checks for 「면접 패스」 v12 (3분 기업 훈련 & 1분 답변 조립기).
 
 Run (needs playwright + chromium):
     python3 scripts/test_playwright.py
@@ -256,22 +256,35 @@ def main() -> int:
         page.goto(base + "/index.html", wait_until="networkidle")
         page.wait_for_timeout(200)
         check("desktop home: no JS errors on load", not errors, errors)
-        check("desktop home: title = 면접 전날, 3분 실전 훈련 — AI 면접 퀴즈 | GenRank 실측 기반",
-              page.title() == "면접 전날, 3분 실전 훈련 — AI 면접 퀴즈 | GenRank 실측 기반", page.title())
-        check("desktop home: topbar wordmark 면접 전날 3분 훈련", page.inner_text(".topbar .wordmark").strip() == "면접 전날 3분 훈련")
-        check("desktop home: h1 면접 전날, 3분 실전 훈련", page.inner_text("#hero-title").strip() == "면접 전날, 3분 실전 훈련")
-        check("desktop home: sub 핵심 3턴 훈련 → 1분 답변 피드백 → D-day 복습(.ics)",
-              page.inner_text("#hero-sub").strip() == "회사를 고르면 핵심 3턴 훈련 → 나만의 1분 답변 피드백 → D-day 복습 일정(.ics)까지")
+        check("desktop home: title = 면접 패스 — 3분 기업 훈련 & 1분 답변 조립기 | GenRank 실측",
+              page.title() == "면접 패스 — 3분 기업 훈련 & 1분 답변 조립기 | GenRank 실측", page.title())
+        check("desktop home: topbar wordmark 면접 패스 + INTERVIEW PASS + serial NO. 0249 · 2026-W52",
+              "면접 패스" in page.inner_text(".topbar .wordmark") and "INTERVIEW PASS" in page.inner_text(".topbar .wordmark")
+              and page.inner_text(".topbar__serial").strip() == "NO. 0249 · 2026-W52", page.inner_text(".topbar"))
+        check("desktop home: h1 면접 전날, 3분 면접 패스", page.inner_text("#hero-title").strip() == "면접 전날, 3분 면접 패스")
+        check("desktop home: hero eyebrow INTERVIEW PASS + sub 경쟁사 묶임 지수 → 1분 답변 조립기",
+              "INTERVIEW PASS" in page.inner_text(".hero__eyebrow")
+              and page.inner_text("#hero-sub").strip() == "회사를 고르면 3턴 훈련 → 독자 계산 「경쟁사 묶임 지수」 → 1분 답변 조립기까지, 한 장의 면접 패스로")
+        chips = page.locator(".hero__serial .serial__chip").all_inner_texts()
+        check("desktop home: hero serial chips NO. 0249 · 2026-W52 / 3턴 · 약 3분 / D-DAY stamp",
+              [c.strip() for c in chips] == ["NO. 0249 · 2026-W52", "3턴 · 약 3분", "D-DAY"], chips)
         cards = page.locator("#panel-company .pick__name").all_inner_texts()
         check("desktop home: 6 company cards in order", cards == ["SK하이닉스", "애플", "Samsung Electronics", "엔비디아", "아마존", "알파벳"], cards)
         bottoms = page.eval_on_selector_all("#panel-company .pickcard", "els => els.map(e => e.getBoundingClientRect().bottom)")
         check("desktop home: all 6 company cards inside the first viewport (bottom ≤ 800)", all(b <= 800 for b in bottoms), bottoms)
         check("desktop home: 18 topic links", page.locator("#topics .topic").count() == 18)
         intro = page.inner_text("#interview-intro")
-        check("desktop home: intro line explains 핵심 3턴 훈련 · 내 면접 피드백 리포트 · D-day 복습 일정(.ics) · 심화 50문제+",
-              "핵심 3턴 훈련" in intro and "내 면접 피드백 리포트" in intro and "D-day 복습 일정(.ics)" in intro and "심화 50문제+" in intro, intro)
-        check("desktop home: pick buttons say 3분 훈련 시작 →",
-              page.locator("#panel-company .pick__go").first.inner_text().strip() == "3분 훈련 시작 →")
+        check("desktop home: intro line explains 3턴 훈련 · 경쟁사 묶임 지수 · 내 면접 패스 · 1분 답변 조립기 · D-day 복습 일정(.ics) · 심화 50문제+",
+              "3턴 훈련" in intro and "경쟁사 묶임 지수" in intro and "내 면접 패스" in intro and "1분 답변 조립기" in intro
+              and "D-day 복습 일정(.ics)" in intro and "심화 50문제+" in intro, intro)
+        check("desktop home: ticket-stub card — perforation + computed lock badge + 패스 발급 →",
+              page.locator("#panel-company .pick__perf").count() == 6
+              and page.locator("#panel-company [data-lock-badge]").count() == 6
+              and page.locator("#panel-company .pick__lock").first.inner_text().strip() == "Samsung Electronics 동반 62%"
+              and page.locator("#panel-company .pick__go").first.inner_text().strip() == "패스 발급 →",
+              (page.locator("#panel-company .pick__lock").first.inner_text(), page.locator("#panel-company .pick__go").first.inner_text()))
+        panel_h = page.eval_on_selector_all("#panel-company .pickcard", "els => els.map(e => e.getBoundingClientRect().height)")
+        check("desktop home: 6 ticket cards uniform height, stub CTA not overlapping footer links", len(set(round(h) for h in panel_h)) == 1, panel_h)
         check("desktop home: random start button", page.locator("#btn-random-quiz").is_visible())
         check("desktop home: no dashboard bloat (AI 반전 발견 / 리허설 코스 absent)",
               "AI 반전 발견" not in page.inner_text("body") and "리허설 코스" not in page.inner_text("body"))
@@ -360,8 +373,42 @@ def main() -> int:
         # ---- 내 면접 피드백 리포트
         check("SK report: 내 면접 준비도 67% + 2 / 3 완료", page.inner_text("#result-sync").startswith("67%") and "2 / 3 완료" in page.inner_text("#result-turns"),
               (page.inner_text("#result-sync"), page.inner_text("#result-turns")))
-        check("SK report: kicker 면접 피드백 리포트 · 면접 전날 3분 훈련",
-              "면접 피드백 리포트" in page.inner_text("#receipt-card") and "면접 전날 3분 훈련" in page.inner_text("#receipt-card"))
+        check("SK report: 면접 패스 · INTERVIEW PASS kicker + serial NO. 0249 · 2026-W52 + PASS stamp",
+              "면접 패스 · INTERVIEW PASS" in page.inner_text("#receipt-card") and page.inner_text("#result-serial").strip() == "NO. 0249 · 2026-W52"
+              and "PASS" in page.inner_text("#receipt-card .receipt__stamp"))
+        check("SK report: 독자 계산 — 경쟁사 묶임 지수 61.9% · 비교 집중형 · 39답변 ÷ 합집합 63답변 (50 + 52 − 39)",
+              page.inner_text("#lock-pct").strip() == "61.9%" and page.inner_text("#lock-type").strip() == "비교 집중형"
+              and "39답변 ÷ 합집합 63답변 (50 + 52 − 39)" in page.inner_text("#lock-formula")
+              and "4주 창 2026-11-29~2026-12-20" in page.inner_text("#lock-formula"), page.inner_text("#lock-card"))
+        check("SK report: 카테고리 중앙값 57.9% 대비 +4.0%p · 8곳 중 1위 + 4주 흐름 안정형 +3.4%",
+              "57.9% 대비 +4.0%p" in page.inner_text("#lock-median") and "8곳 중 1위" in page.inner_text("#lock-median")
+              and "안정형" in page.inner_text("#momentum-line") and "+3.4%" in page.inner_text("#momentum-line"), page.inner_text("#lock-card"))
+        check("SK report: lock advice = 다른 지원자와 달리 ‘Samsung Electronics’과 직접 비교하는 질문",
+              "다른 지원자와 달리 ‘Samsung Electronics’과 직접 비교하는 질문이 나올 가능성이 높아요" in page.inner_text("#lock-advice"))
+        check("SK report: 1분 답변 조립기 — 9 chips (3 groups × 3) + 3-sentence draft",
+              page.locator("#answer-builder .abchip").count() == 9 and page.locator("#answer-draft .abdraft__sent").count() == 3)
+        d0 = page.inner_text("#answer-draft")
+        check("SK draft default: D램 · HBM · 낸드 / Samsung Electronics 4주 답변 62% 공동 언급 / 데이터 기반 문제 해결",
+              "D램 · HBM · 낸드를 핵심 강점으로 봅니다" in d0 and "4주 답변 62% 공동 언급 부분을 차별화 포인트로 강조하겠습니다" in d0
+              and "데이터 기반 문제 해결 역량으로 ‘SK하이닉스’의 반도체 · 메모리 현장에 바로 기여하겠습니다" in d0, d0)
+        page.click('#answer-builder .abchip[data-group="s"][data-idx="1"]')
+        page.wait_for_timeout(120)
+        d1 = page.inner_text("#answer-draft")
+        check("SK draft chip swap: AI 6곳 모두에서 언급되는 존재감을 → live 3-sentence update",
+              "AI 6곳 모두에서 언급되는 존재감을 핵심 강점으로 봅니다" in d1 and d1 != d0, d1)
+        check("SK draft selection persists in localStorage drafts['sk-hynix'].s == 1",
+              (store_of(page).get("drafts", {}).get("sk-hynix") or {}).get("s") == 1, store_of(page).get("drafts"))
+        page.click("#btn-answer-copy")
+        page.wait_for_timeout(150)
+        try:
+            ans_clip = page.evaluate("() => navigator.clipboard.readText()")
+        except Exception:
+            ans_clip = ""
+        check("SK 1분 답변 초안 복사: clipboard holds 3 sentences + 복사했어요 message",
+              "핵심 강점으로 봅니다" in ans_clip and "차별화 포인트로 강조하겠습니다" in ans_clip and "바로 기여하겠습니다" in ans_clip
+              and "복사했어요" in page.inner_text("#answer-draft-msg"), (ans_clip[:80], page.inner_text("#answer-draft-msg")))
+        page.click('#answer-builder .abchip[data-group="s"][data-idx="0"]')
+        page.wait_for_timeout(120)
         check("SK report: verdict 잘했어요 + 보완 포인트", "잘했어요" in page.inner_text("#result-comment") and "보완 포인트" in page.inner_text("#result-comment"))
         rows = [page.locator(f"#receipt-turn-{i}").get_attribute("data-correct") for i in (1, 2, 3)]
         check("SK report: 3 turn rows marked wrong/correct/correct", rows == ["0", "1", "1"], rows)
@@ -394,8 +441,8 @@ def main() -> int:
         for bid in ("#btn-challenge", "#btn-png", "#btn-ics", "#btn-copy-cheatsheet", "#btn-print-cheatsheet",
                     "#btn-review-wrong", "#btn-other", "#btn-again", "#btn-drill"):
             check(f"SK report action present: {bid}", page.locator(bid).count() == 1 and page.locator(bid).is_visible())
-        check("SK report actions say 피드백 카드 PNG 저장 · 면접 복습 일정 .ics · A4 1장 치트시트 인쇄 · 선택형 심화 50문제+",
-              "피드백 카드 PNG 저장" in page.inner_text("#btn-png") and ".ics" in page.inner_text("#btn-ics")
+        check("SK report actions say 면접 패스 PNG 저장 · 면접 복습 일정 .ics · A4 1장 치트시트 인쇄 · 선택형 심화 50문제+",
+              "면접 패스 PNG 저장" in page.inner_text("#btn-png") and ".ics" in page.inner_text("#btn-ics")
               and "A4 1장 치트시트 인쇄" in page.inner_text("#btn-print-cheatsheet") and "선택형 심화 50문제+" in page.inner_text("#btn-drill"))
 
         # ---- challenge link copy
@@ -417,8 +464,9 @@ def main() -> int:
         dl_png.value.save_as(str(png_path))
         head = png_path.read_bytes()[:24]
         dims = unpack(">II", head[16:24]) if head[:8] == b"\x89PNG\r\n\x1a\n" else None
-        check("SK report PNG: download interview-feedback_sk-hynix.png 1080×1350",
-              dims == (1080, 1350) and dl_png.value.suggested_filename == "interview-feedback_sk-hynix.png", (dims, dl_png.value.suggested_filename))
+        check("SK report PNG: download interview-pass_sk-hynix.png 1080×1350 (non-trivial printable ticket)",
+              dims == (1080, 1350) and dl_png.value.suggested_filename == "interview-pass_sk-hynix.png" and png_path.stat().st_size > 80000,
+              (dims, dl_png.value.suggested_filename, png_path.stat().st_size))
 
         # ---- .ics
         with page.expect_download(timeout=15000) as dl_ics:
@@ -430,11 +478,12 @@ def main() -> int:
         ics_unfold = ics.replace("\r\n ", "")
         ics_long = [len(l) for l in ics_raw.split(b"\r\n") if len(l) > 75]
         check("SK .ics: RFC 5545 VCALENDAR/VEVENT, CRLF, folded ≤75 octets", ics.startswith("BEGIN:VCALENDAR") and "BEGIN:VEVENT" in ics and "\r\n" in ics and not ics_long, ics_long[:3])
-        check("SK .ics: [면접 복습] SK하이닉스 3분 실전 훈련", "SUMMARY:[면접 복습] SK하이닉스 3분 실전 훈련" in ics_unfold, ics_unfold[:300])
-        check("SK .ics DESCRIPTION: 1턴 경쟁사 39건 + 2턴 핵심 사실 + 3턴 실전 답변 + 언급 지표 + 출처 GenRank.com + 회사 페이지 URL",
-              "Samsung Electronics" in ics_unfold and "동반 언급 답변 39건" in ics_unfold and "2턴 핵심 사실" in ics_unfold
+        check("SK .ics: [면접 패스] SK하이닉스 3분 훈련", "SUMMARY:[면접 패스] SK하이닉스 3분 훈련" in ics_unfold, ics_unfold[:300])
+        check("SK .ics DESCRIPTION: 경쟁사 묶임 지수 61.9% + 1분 답변 초안 + 1턴 경쟁사 39건 + 2턴 핵심 사실 + 3턴 실전 답변 + 언급 지표 + 출처 GenRank.com",
+              "경쟁사 묶임 지수: 61.9% (비교 집중형) = 함께 언급 39 ÷ 합집합 63" in ics_unfold and "1분 답변 초안: 저는 ‘SK하이닉스’의 D램 · HBM · 낸드를" in ics_unfold
+              and "Samsung Electronics" in ics_unfold and "동반 언급 답변 39건" in ics_unfold and "2턴 핵심 사실" in ics_unfold
               and "3턴 실전 답변" in ics_unfold and "언급 지표" in ics_unfold and "11/24" in ics_unfold and "5/24" in ics_unfold
-              and "출처: GenRank.com" in ics_unfold and "c/orgs-companies/sk-hynix/" in ics_unfold, ics_unfold[:500])
+              and "출처: GenRank.com" in ics_unfold and "c/orgs-companies/sk-hynix/" in ics_unfold, ics_unfold[:600])
 
         # ---- cheatsheet copy
         page.click("#btn-copy-cheatsheet")
@@ -443,8 +492,10 @@ def main() -> int:
             sheet_clip = page.evaluate("() => navigator.clipboard.readText()")
         except Exception:
             sheet_clip = ""
-        check("SK cheatsheet copy: includes 3턴 title, 경쟁사, 언급 지표 (11/24 · 5/24)",
-              "[면접 전날 1장 치트시트] SK하이닉스" in sheet_clip and "언급 지표" in sheet_clip and "11/24" in sheet_clip and "5/24" in sheet_clip, sheet_clip[:200])
+        check("SK cheatsheet copy: includes 면접 패스 title, 경쟁사 묶임 지수 61.9%, 1분 답변 초안, 언급 지표 (11/24 · 5/24)",
+              "[면접 패스 · 면접 전날 1장 치트시트] SK하이닉스" in sheet_clip and "경쟁사 묶임 지수: 61.9%" in sheet_clip
+              and "1분 답변 초안: 저는 ‘SK하이닉스’의 D램 · HBM · 낸드를" in sheet_clip
+              and "언급 지표" in sheet_clip and "11/24" in sheet_clip and "5/24" in sheet_clip, sheet_clip[:260])
 
         # ---- print sheet (A4 print media)
         page.emulate_media(media="print")
@@ -990,7 +1041,7 @@ def main() -> int:
         sp.goto(base_sub + "/", wait_until="networkidle")
         sp.wait_for_timeout(200)
         check("subpath /ai-blind-draft/: home loads with hero + 6 picks, no 4xx",
-              sp.inner_text("#hero-title").strip() == "면접 전날, 3분 실전 훈련" and sp.locator("#panel-company .pick").count() == 6 and not sub_reqs, sub_reqs[:4])
+              sp.inner_text("#hero-title").strip() == "면접 전날, 3분 면접 패스" and sp.locator("#panel-company .pick").count() == 6 and not sub_reqs, sub_reqs[:4])
         sp.click('button.pick[data-company-id="sk-hynix"]')
         sp.wait_for_selector("#quiz-question")
         check("subpath: interview starts (1턴 question)", sp.inner_text("#quiz-question") == "우리 회사 경쟁사, 어디라고 생각하세요?")
@@ -1018,6 +1069,15 @@ def main() -> int:
             ok_samples.append((name, name in ctx_txt and bp.inner_text("#quiz-count") == "1 / 3", ctx_txt))
         check("6 sampled brand pages auto-start Turn 1 for their own brand", all(x[1] for x in ok_samples), [x for x in ok_samples if not x[1]])
         check("brand pages: zero JS errors", not berrs, berrs)
+        # v12 SSR: brand page shows computed 경쟁사 묶임 지수 + 4주 흐름 성향
+        bp0 = bctx.new_page()
+        bp0.goto(base + "/c/orgs-companies/sk-hynix/", wait_until="domcontentloaded")
+        bp0.wait_for_timeout(150)
+        svtxt = bp0.locator("#brand-facts").text_content() or ""
+        check("brand page: 경쟁사 묶임 지수 61.9% · 비교 집중형 · 39답변 ÷ 합집합 63답변 + 4주 흐름 성향 안정형",
+              "경쟁사 묶임 지수" in svtxt and "61.9%" in svtxt and "비교 집중형" in svtxt
+              and "39답변" in svtxt and "합집합 63답변" in svtxt and "4주 흐름 성향" in svtxt and "안정형" in svtxt, svtxt[:200])
+        bp0.close()
         bctx.close()
 
         # =============================================================
@@ -1035,13 +1095,23 @@ def main() -> int:
               mp.locator("#panel-company .pick").count() == 6)
         tap_bad = mp.eval_on_selector_all(".tab, #btn-random-quiz, #panel-company .pick", "els => els.filter(e => e.offsetParent && e.getBoundingClientRect().height < 44).map(e => e.textContent.trim().slice(0,20))")
         check("mobile home: primary controls ≥44px touch target", not tap_bad, tap_bad)
+        check("mobile home: ticket-stub lock badge + 패스 발급 → visible",
+              "Samsung Electronics 동반 62%" in mp.inner_text("#panel-company .pick__lock") and "패스 발급 →" in mp.inner_text("#panel-company .pick__go"))
         mp.click('button.pick[data-company-id="sk-hynix"]')
         mp.wait_for_selector("#quiz-question")
         assert_no_overflow(mp, "mobile Turn 1")
+        check("mobile Turn 1: sticky bottom progress pill visible (턴 1 / 3 + disabled mobile-next)",
+              mp.locator("#mobilebar").is_visible() and "턴 1 / 3" in mp.inner_text("#mobilebar")
+              and mp.locator("#mobile-next").is_disabled() and mp.locator("#mobilebar .mbdot").count() == 3,
+              mp.inner_text("#mobilebar") if mp.locator("#mobilebar").count() else "no mobilebar")
+        mb_h = mp.eval_on_selector("#mobile-next", "e => e.getBoundingClientRect().height")
+        check("mobile mobilebar button ≥48px touch target", mb_h >= 48, mb_h)
         click_wrong_choice(mp, sam["name"])
         mp.wait_for_selector("#quiz-feedback:not([hidden])")
         assert_no_overflow(mp, "mobile Turn 1 feedback")
-        mp.click("#btn-next")
+        check("mobile Turn 1 after answer: mobile-next enabled with 다음 턴 →",
+              not mp.locator("#mobile-next").is_disabled() and "다음 턴 →" in mp.inner_text("#mobile-next"))
+        mp.click("#mobile-next")
         mp.wait_for_selector("#quiz-question")
         click_choice_text(mp, turn2_correct(org_cat, sk, sk_p))
         mp.wait_for_selector("#feedback-evidence")
@@ -1062,6 +1132,17 @@ def main() -> int:
               and mp.locator("#receipt-keywords-list .chip").count() == 3)
         small = mp.eval_on_selector_all("#receipt-actions button, #receipt-actions-sub button, #btn-challenge, #btn-png", "els => els.filter(e => e.offsetParent && e.getBoundingClientRect().height < 44).map(e => e.textContent.trim())")
         check("mobile report: all action buttons ≥44px", not small, small)
+        check("mobile report: 면접 패스 ticket + lock card 61.9% + 1분 답변 조립기 3-sentence draft",
+              "면접 패스 · INTERVIEW PASS" in mp.inner_text("#receipt-card") and mp.inner_text("#lock-pct").strip() == "61.9%"
+              and mp.locator("#answer-draft .abdraft__sent").count() == 3 and mp.locator("#answer-builder .abchip").count() == 9)
+        chip_h = mp.eval_on_selector_all("#answer-builder .abchip", "els => els.map(e => e.getBoundingClientRect().height)")
+        check("mobile 1분 답변 조립기 chips ≥48px touch target", len(chip_h) == 9 and min(chip_h) >= 48, chip_h)
+        check("mobile report: sticky action pill (답변 복사 · 패스 PNG · 도전장) visible",
+              mp.locator("#mobilebar").is_visible() and mp.locator("#mobile-copy-answer").count() == 1
+              and mp.locator("#mobile-png").count() == 1 and mp.locator("#mobile-challenge").count() == 1,
+              mp.inner_text("#mobilebar") if mp.locator("#mobilebar").count() else "no mobilebar")
+        mb_btn_h = mp.eval_on_selector_all("#mobilebar .mobilebar__btn", "els => els.map(e => e.getBoundingClientRect().height)")
+        check("mobile report: mobilebar buttons ≥48px", len(mb_btn_h) == 3 and min(mb_btn_h) >= 48, mb_btn_h)
         # drill on mobile: 10 answers → feedback
         mp.evaluate("() => document.querySelector('#btn-drill').scrollIntoView({block:'center'})")
         mp.wait_for_timeout(120)
@@ -1095,7 +1176,7 @@ def main() -> int:
 
     passed = sum(1 for _, ok, _ in results if ok)
     failed = [(n, d) for n, ok, d in results if not ok]
-    print(f"\n=== test_playwright v11: {passed}/{len(results)} checks passed ===")
+    print(f"\n=== test_playwright v12: {passed}/{len(results)} checks passed ===")
     if failed:
         print("FAILED:")
         for n, d in failed:

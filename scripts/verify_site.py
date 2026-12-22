@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static checks for the 「면접 전날, 3분 실전 훈련 — AI 면접 퀴즈」 v11 build.
+"""Static checks for the 「면접 패스 — 3분 기업 훈련 & 1분 답변 조립기」 v12 build.
 
     python3 scripts/verify_site.py
 
@@ -82,21 +82,22 @@ EXPECTED_API_PATHS = [
     "/api/v2/categories/{key}/matrix", "/api/v2/categories/{key}/graph",
     "/api/v2/categories/{key}/questions",
 ]
-V11_DOWNLOADS = {
-    "v11-home-desktop.png": (1280, 800),
-    "v11-home-mobile.png": (390, 844),
-    "v11-turn2-evidence-desktop.png": (1280, 800),
-    "v11-result-desktop.png": (1280, 800),
-    "v11-result-mobile.png": (390, 844),
-    "v11-card-1080x1350.png": (1080, 1350),
-    "v11-drill50-feedback-mobile.png": (390, 844),
-    "v11-error-state.png": (1280, 800),
+V12_DOWNLOADS = {
+    "v12-home-desktop.png": (1280, 800),
+    "v12-home-mobile.png": (390, 844),
+    "v12-result-desktop.png": (1280, 800),
+    "v12-result-mobile.png": (390, 844),
+    "v12-pass-mobile.png": (390, 844),
+    "v12-card-1080x1350.png": (1080, 1350),
+    "v12-drill50-feedback-mobile.png": (390, 844),
+    "v12-error-state.png": (1280, 800),
 }
-V11_DOCS_SCREENSHOTS = [
-    "v11-home-desktop.png", "v11-home-mobile.png", "v11-turn1-desktop.png",
-    "v11-turn2-evidence-desktop.png", "v11-result-desktop.png", "v11-result-mobile.png",
-    "v11-card-1080x1350.png", "v11-drill50-feedback-mobile.png", "v11-error-state.png",
-    "v11-brand-sk-hynix-noscript.png",
+V12_DOCS_SCREENSHOTS = [
+    "v12-home-desktop.png", "v12-home-mobile.png", "v12-turn1-desktop.png",
+    "v12-result-desktop.png", "v12-result-mobile.png", "v12-pass-mobile.png",
+    "v12-answer-builder-mobile.png", "v12-card-1080x1350.png",
+    "v12-drill50-feedback-mobile.png", "v12-error-state.png",
+    "v12-brand-sk-hynix-noscript.png",
 ]
 
 results: list[tuple[str, bool, str]] = []
@@ -422,11 +423,11 @@ def check_pages(snapshot: dict, config: dict) -> None:
         lds = p.jsonld()
         if not lds or not any("@graph" in x for x in lds):
             bad.append(f"{rel}:jsonld")
-        for need in ("challenge-root", "drill-view", "prep-hub", "quiz-view", "result-view", "notice-root"):
+        for need in ("challenge-root", "drill-view", "prep-hub", "quiz-view", "result-view", "notice-root", "mobilebar"):
             if need not in p.ids:
                 bad.append(f"{rel}:missing#{need}")
         txt = p.visible_text
-        if "면접 전날 3분 훈련" not in txt:
+        if "면접 패스" not in txt or "NO. 0249 · 2026-W52" not in txt:
             bad.append(f"{rel}:wordmark")
         if "출처 GenRank" not in txt and "출처: GenRank.com" not in txt:
             bad.append(f"{rel}:source")
@@ -477,13 +478,15 @@ def check_pages(snapshot: dict, config: dict) -> None:
     # ---- homepage
     hp = parse(home)
     htxt = hp.visible_text
-    hero_slice = panel_slice(home.read_text(encoding="utf-8"), '<section class="hero">', "</section>")
-    check("home hero h1 = 면접 전날, 3분 실전 훈련", "<h1 id=\"hero-title\">면접 전날, 3분 실전 훈련</h1>" in hero_slice, hero_slice[:120])
-    check("home hero sub = 회사를 고르면 핵심 3턴 훈련 → 나만의 1분 답변 피드백 → D-day 복습 일정(.ics)까지",
-          "회사를 고르면 핵심 3턴 훈련 → 나만의 1분 답변 피드백 → D-day 복습 일정(.ics)까지" in hero_slice)
-    check("home title contains 면접 전날, 3분 실전 훈련 + AI 면접 퀴즈", "면접 전날, 3분 실전 훈련" in hp.title and "AI 면접 퀴즈" in hp.title, hp.title)
-    check("home has #interview-intro explaining 핵심 3턴 훈련 + 내 면접 피드백 리포트 + D-day 복습 일정(.ics)",
-          "interview-intro" in hp.ids and "핵심 3턴 훈련" in htxt and "내 면접 피드백 리포트" in htxt and "D-day 복습 일정(.ics)" in htxt)
+    hero_slice = panel_slice(home.read_text(encoding="utf-8"), '<section class="hero hero--pass">', "</section>")
+    check("home hero h1 = 면접 전날, 3분 면접 패스", "<h1 id=\"hero-title\">면접 전날, 3분 면접 패스</h1>" in hero_slice, hero_slice[:120])
+    check("home hero eyebrow + sub = INTERVIEW PASS · 회사를 고르면 3턴 훈련 → 독자 계산 「경쟁사 묶임 지수」 → 1분 답변 조립기까지",
+          "INTERVIEW PASS" in hero_slice and "회사를 고르면 3턴 훈련 → 독자 계산 「경쟁사 묶임 지수」 → 1분 답변 조립기까지, 한 장의 면접 패스로" in hero_slice)
+    check("home hero serial chips = NO. 0249 · 2026-W52 + D-DAY stamp", "NO. 0249 · 2026-W52" in hero_slice and "serial__chip--stamp" in hero_slice and "D-DAY" in hero_slice)
+    check("home title = 면접 패스 — 3분 기업 훈련 & 1분 답변 조립기", "면접 패스" in hp.title and "3분 기업 훈련" in hp.title and "1분 답변 조립기" in hp.title, hp.title)
+    check("home has #interview-intro explaining 3턴 훈련 + 경쟁사 묶임 지수 + 내 면접 패스 + 1분 답변 조립기 + D-day 복습 일정(.ics)",
+          "interview-intro" in hp.ids and "3턴 훈련" in htxt and "경쟁사 묶임 지수" in htxt and "내 면접 패스" in htxt
+          and "1분 답변 조립기" in htxt and "D-day 복습 일정(.ics)" in htxt)
     check("home intro mentions 심화 50문제+ is optional after picking a company", "심화 50문제+" in htxt and "회사를 고른 뒤 선택" in htxt)
     check("home has #btn-random-quiz", "btn-random-quiz" in hp.ids)
     check("home does NOT contain v7/v8 dashboard blocks (AI 반전 발견 / 리허설 코스)", "AI 반전 발견" not in htxt and "리허설 코스" not in htxt)
@@ -498,7 +501,11 @@ def check_pages(snapshot: dict, config: dict) -> None:
     check("homepage picks include 18 GenRank 원본 ↗ links", company_panel.count("GenRank 원본 ↗") + tech_panel.count("GenRank 원본 ↗") == 18)
     home_topics = re.findall(r'<a class="topic" href="\./c/([^/]+)/"', home.read_text(encoding="utf-8"))
     check("homepage 주제별 데이터 둘러보기 links all 18 categories", len(home_topics) == 18, len(home_topics))
-    check("homepage pick buttons say 3분 훈련 시작 →", company_panel.count("3분 훈련 시작 →") == 6 and tech_panel.count("3분 훈련 시작 →") == 12)
+    check("homepage pick buttons say 패스 발급 → (ticket-stub CTA)", company_panel.count('<span class="pick__go">패스 발급 →</span>') == 6 and tech_panel.count('<span class="pick__go">패스 발급 →</span>') == 12)
+    check("home ticket cards: 18 perforations + 18 computed lock badges + 18 패스 발급 → CTAs",
+          company_panel.count("pick__perf") == 6 and tech_panel.count("pick__perf") == 12
+          and company_panel.count("data-lock-badge") == 6 and tech_panel.count("data-lock-badge") == 12
+          and "Samsung Electronics 동반 62%" in company_panel and "패스 발급 →" in company_panel)
 
     # ---- category pages
     cat_bad = []
@@ -516,7 +523,7 @@ def check_pages(snapshot: dict, config: dict) -> None:
             if must not in html:
                 cat_bad.append(c["key"] + ":link")
                 break
-        if "3턴 실전 면접 훈련" not in cp.visible_text:
+        if "면접 패스" not in cp.visible_text or "패스 발급" not in cp.visible_text or "data-lock-badge" not in html:
             cat_bad.append(c["key"] + ":copy")
     check("18 category pages: 8 picks + category/question/brand GenRank links", not cat_bad, cat_bad[:6])
 
@@ -545,15 +552,17 @@ def check_pages(snapshot: dict, config: dict) -> None:
                 brand_bad.append(slug + ":ai-spread")
             if "최근 4주 점수 추세" not in vtxt:
                 brand_bad.append(slug + ":trend4")
-            if "3턴 실전 훈련 바로 시작" not in vtxt or "심화 50문제+ 연습" not in vtxt:
+            if "면접 패스 발급 — 3턴 훈련 시작" not in vtxt or "심화 50문제+ 연습" not in vtxt:
                 brand_bad.append(slug + ":cta")
+            if "경쟁사 묶임 지수" not in vtxt or "4주 흐름 성향" not in vtxt or 'id="brand-lock"' not in txt:
+                brand_bad.append(slug + ":lock-ssr")
             if "GenRank 원본 ↗" not in txt or "challenge-root" not in bp.ids or "drill-view" not in bp.ids:
                 brand_bad.append(slug + ":ids")
             if len(re.findall(r'class="brandpill', txt)) < 7:
                 brand_bad.append(slug + ":peers")
             if any(bad_t.lower() in bp.h1_text.lower() for bad_t in BANNED_TERMS) and not any(bad_t.lower() in b["name"].lower() for bad_t in BANNED_TERMS):
                 brand_bad.append(slug + ":banned-hero")
-    check("144 brand pages: SSR facts, 3턴 CTA + 심화 button, peer pills, no banned names", not brand_bad, brand_bad[:8])
+    check("144 brand pages: SSR facts + 경쟁사 묶임 지수/4주 흐름 + 면접 패스 CTA + 심화 button + peer pills", not brand_bad, brand_bad[:8])
 
     # ---- sitemap / robots / 404 / payload
     sm = ET.fromstring((DIST / "sitemap.xml").read_text(encoding="utf-8"))
@@ -585,33 +594,123 @@ def check_app_and_css() -> None:
         "renderChallengeBanner", "drawReceiptCard", "savePng", "receipt-card",
         "우리 회사 경쟁사, 어디라고 생각하세요?", "시장 관심도 체크", "실전 질문 답변",
         "1분 답변 핵심 키워드 3개", "경쟁사 차별화 메모", "보완 포인트", "내 면접 준비도",
-        "친구에게 도전장 보내기", "피드백 카드 PNG 저장",
+        "친구에게 도전장 보내기", "면접 패스 PNG 저장",
+        # v12 markers: computed rival lock, 1-minute answer builder, mobile bar, ticket pass
+        "rivalLockInfo", "lockTypeLabel", "lockAdvice", "lockBadgeText", "serialNo", "momentumText",
+        "answerBuilderOptions", "assembleAnswer", "draftSelFor", "buildAnswerBuilder",
+        "renderMobileBar", "mobile-next", "mobile-copy-answer", "answer-draft", "answer-builder",
+        "경쟁사 묶임 지수", "1분 자기소개 답변 조립기", "면접 패스 · INTERVIEW PASS",
+        "비교 집중형", "독립 인지도형", "기록 없음",
         "showCompanyNotFoundPanel", "showSnapshotFailureNotice", "showSnapshotFormatErrorNotice",
         "showStorageDisabledPanel", "showEmptyRivalsBlock", "showLoadingNotice", "showCompanyLoadingPanel",
         "window.__abd = { buildDrill: buildDrill",
     ]
     missing = [m for m in markers if m not in app]
-    check("src/app.js contains all v11 markers (3턴 훈련 · 피드백 리포트 · 도전장 · 심화 50+ · 오류 핸들러)", not missing, missing[:6])
+    check("src/app.js contains all v12 markers (3턴 훈련 · 경쟁사 묶임 지수 · 1분 답변 조립기 · 면접 패스 · 모바일 바 · 오류 핸들러)", not missing, missing[:6])
     check("app.js has no misleading '더 자주 추천' copy", ("더 자주 " + "추천") not in app)
     check("app.js has zero banned framing copy", not [b for b in BANNED_FRAMING + BANNED_FRAMING_SUB if b in app], [b for b in BANNED_FRAMING + BANNED_FRAMING_SUB if b in app])
-    check("app.js localStorage key stays stable v5 store (+drills)", "ai-interview-quiz:v5:store" in app and "o.drills" in app)
+    check("app.js localStorage key stays stable v5 store (+drills +drafts)", "ai-interview-quiz:v5:store" in app and "o.drills" in app and "o.drafts" in app and "store.drafts" in app)
     css_markers = [".receipt__score", ".biasbars", ".biasbar.is-high", ".challenge {", ".drill {", ".topicbar", ".srcbadge--genrank",
-                   ".srcbadge--profile", "body.drill-print", ".asker__avatar", ".rturn", ".evidence", ".tipslist", ".receipt__chips"]
+                   ".srcbadge--profile", "body.drill-print", ".asker__avatar", ".rturn", ".evidence", ".tipslist", ".receipt__chips",
+                   # v12 ticket system
+                   ".hero--pass", ".hero__eyebrow", ".serial__chip--stamp", ".pick__perf", ".pick__perf::before",
+                   ".pick__lock", ".pickcard--ticket", ".quiz__ticket", ".receipt--pass", ".perf::before",
+                   ".receipt__stamp", ".receipt__stamptop", ".lockcard", ".lockcard__num", ".lockcard__momentum",
+                   ".abuilder", ".abchip", ".abchip.is-on", ".abdraft", ".abdraft__sent", ".mobilebar", ".mbdot",
+                   ".fact--lock", ".locktype--focus"]
     missing_css = [m for m in css_markers if m not in css]
-    check("src/styles.css contains all v11 component styles + print drill rules", not missing_css, missing_css)
+    check("src/styles.css contains all v12 ticket components + print drill rules", not missing_css, missing_css)
     check("styles.css has zero banned framing copy", not [b for b in BANNED_FRAMING + BANNED_FRAMING_SUB if b in css], [b for b in BANNED_FRAMING + BANNED_FRAMING_SUB if b in css])
-    check("styles.css keeps minimal tokens (#fafafa bg, #ffffff card, #111827 ink, #e05a2b accent)",
-          "--bg: #fafafa" in css and "--card: #ffffff" in css and "--ink: #111827" in css and "--accent: #e05a2b" in css)
-    # WCAG AA contrast for core text tokens
-    pairs = [("#111827", "#fafafa", "ink on bg"), ("#111827", "#ffffff", "ink on card"),
-             ("#5f6775", "#ffffff", "muted on card"), ("#5f6775", "#fafafa", "muted on bg"),
-             ("#b8431b", "#ffffff", "accent-ink on card"), ("#b8431b", "#fdf0ea", "accent-ink on accent-soft")]
+    check("styles.css uses v12 warm editorial tokens (paper #f6f3ec, card #fffefb, ink #17191c, forest #1b4332, stamp #c84b31, line #ded8cc)",
+          "--bg: #f6f3ec" in css and "--card: #fffefb" in css and "--ink: #17191c" in css
+          and "--accent: #1b4332" in css and "--stamp: #c84b31" in css and "--line: #ded8cc" in css
+          and "--mono:" in css)
+    check("styles.css has zero AI purple/neon accents and zero gradients",
+          "#7c3aed" not in css.lower() and "#8b5cf6" not in css.lower() and "gradient(" not in css.lower())
+    # WCAG AA contrast for core text tokens (v12 palette)
+    pairs = [("#17191c", "#f6f3ec", "ink on paper"), ("#17191c", "#fffefb", "ink on card"),
+             ("#525866", "#fffefb", "ink-2/muted on card"), ("#525866", "#f6f3ec", "ink-2/muted on paper"),
+             ("#5b6270", "#f6f3ec", "muted-2 on paper"),
+             ("#1b4332", "#fffefb", "accent on card"), ("#1b4332", "#e7eee9", "accent on accent-soft"),
+             ("#a63a24", "#fffefb", "stamp-ink on card"), ("#a63a24", "#f6f3ec", "stamp-ink on paper"),
+             ("#c84b31", "#fffefb", "stamp on card (seal)"), ("#525866", "#e7eee9", "ink-2 on accent-soft")]
     lowc = [(a, b, round(contrast_ratio(a, b), 2)) for a, b, _ in pairs if contrast_ratio(a, b) < 4.5]
-    check("WCAG AA (≥4.5:1) for core text colour tokens", not lowc, lowc)
-    check("mobile media query covers 390×844 touch targets (44px) for v11 controls",
-          "@media (max-width: 599px)" in css and "min-height: 44px" in css)
+    check("WCAG AA (≥4.5:1) for core v12 text colour tokens (incl. vermilion stamp-ink)", not lowc, lowc)
+    check("mobile media query covers 390×844 touch targets (48px) + sticky mobilebar pill",
+          "@media (max-width: 599px)" in css and "min-height: 48px" in css and ".mobilebar {" in css
+          and ".mbdot" in css and "body.has-mobilebar" in css)
     check("print media query has A4 1-page cheatsheet and drill feedback print sheet",
           "@page { size: A4 portrait" in css and "#drill-print-sheet" in css and "body.drill-print" in css)
+
+
+def check_lock_indices() -> None:
+    """v12 computed insight: 경쟁사 묶임 지수 (Jaccard 4-week co-mention) + 4주 흐름 성향 honesty & bounds."""
+    dist_snap = DIST / "data" / "snapshot.json"
+    if not dist_snap.exists():
+        check("dist/data/snapshot.json exists for lock index checks", False)
+        return
+    ds = json.loads(dist_snap.read_text(encoding="utf-8"))
+    cats = ds["categories"]
+    bad = []
+    n_lock = n_none = 0
+    pcts = []
+    types = Counter()
+    moms = Counter()
+    for c in cats:
+        for b in c["pool"]:
+            if not isinstance(b.get("graph_answers"), int) or b["graph_answers"] < 0:
+                bad.append(f"{b['name']}:graph_answers")
+            ct = b.get("co_top") or {}
+            lk = ct.get("lock")
+            m = b.get("momentum") or {}
+            moms[m.get("label")] += 1
+            if lk:
+                n_lock += 1
+                types[lk.get("type")] += 1
+                pcts.append(lk["pct"])
+                shared, self_a, rival_a, union = lk["shared"], lk["self"], lk["rival"], lk["union"]
+                if union != self_a + rival_a - shared:
+                    bad.append(f"{b['name']}:union")
+                if not (0 <= shared <= min(self_a, rival_a)):
+                    bad.append(f"{b['name']}:bounds")
+                expect = round(shared / union * 100.0, 1)
+                if abs(lk["pct"] - expect) > 0.05:
+                    bad.append(f"{b['name']}:pct {lk['pct']} != {expect}")
+                if not (0.0 <= lk["pct"] <= 100.0):
+                    bad.append(f"{b['name']}:range {lk['pct']}")
+                if (lk["type"] == "focus") != (lk["pct"] >= 50.0):
+                    bad.append(f"{b['name']}:type")
+                if lk.get("median") is None or lk.get("rank") is None or lk.get("n") != (c.get("lock_stats") or {}).get("n"):
+                    bad.append(f"{b['name']}:stats")
+                if b.get("lock_type") != lk["type"]:
+                    bad.append(f"{b['name']}:lock_type")
+            else:
+                n_none += 1
+                if ct.get("name") or b.get("lock_type") != "none":
+                    bad.append(f"{b['name']}:none-mismatch")
+            if m.get("label") not in ("안정형", "급상승형", "변동형", "기록 없음"):
+                bad.append(f"{b['name']}:momentum-label")
+    check("v12 rival-lock derivation: 141 brands with lock, 3 without co_top marked 기록 없음, 0 out-of-range or >100%",
+          n_lock == 141 and n_none == 3 and not bad and max(pcts) <= 100.0 and min(pcts) >= 0.0, [n_lock, n_none, max(pcts), bad[:4]])
+    # exact SK하이닉스 example: 39 ÷ (50 + 52 − 39) = 39 / 63 = 61.9%
+    sk = next((b for c in cats if c["key"] == "orgs-companies" for b in c["pool"] if b["name"] == "SK하이닉스"), None)
+    lk = ((sk or {}).get("co_top") or {}).get("lock") or {}
+    check("SK하이닉스 lock = 61.9% (39 ÷ (50 + 52 − 39) = 63답변 중 39) · 비교 집중형 · 중앙값 57.9% 대비 +4.0%p · 안정형 +3.4%",
+          lk.get("pct") == 61.9 and lk.get("shared") == 39 and lk.get("self") == 50 and lk.get("rival") == 52
+          and lk.get("union") == 63 and lk.get("type") == "focus" and lk.get("median") == 57.9
+          and lk.get("delta") == 4.0 and (sk.get("momentum") or {}).get("label") == "안정형"
+          and (sk.get("momentum") or {}).get("change_pct") == 3.4,
+          [lk, (sk or {}).get("momentum")])
+    # the rejected one-week denominator must never be stored as lock
+    check("lock never divides 4-week edge answers by one-week mentions_total (no >100% ratio)",
+          all(isinstance(lk.get("pct"), (int, float)) and lk["pct"] <= 100.0 for c in cats for b in c["pool"]
+              if (lk := ((b.get("co_top") or {}).get("lock")))))
+    check("lock type distribution: 비교 집중형 77 / 독립 인지도형 64 / 기록 없음 3 + momentum 안정형 75 · 급상승형 35 · 변동형 34",
+          types.get("focus") == 77 and types.get("broad") == 64 and n_none == 3
+          and moms.get("안정형") == 75 and moms.get("급상승형") == 35 and moms.get("변동형") == 34, [dict(types), dict(moms)])
+    check("every category carries lock_stats median/n/window (18)",
+          all((c.get("lock_stats") or {}).get("median") is not None and (c.get("lock_stats") or {}).get("n", 0) >= 6 for c in cats)
+          and sum(1 for c in cats if c.get("lock_stats")) == 18)
 
 
 def check_readme_and_assets() -> None:
@@ -619,64 +718,78 @@ def check_readme_and_assets() -> None:
         check("README.md exists", False)
         return
     rd = README.read_text(encoding="utf-8")
-    head = "\n".join(rd.splitlines()[:60])
-    check("README title/top describes v11 면접 전날, 3분 실전 훈련 + 내 면접 피드백 리포트",
-          "면접 전날, 3분 실전 훈련" in head and "내 면접 피드백 리포트" in head and "v11" in head)
+    head = "\n".join(rd.splitlines()[:70])
+    check("README title/top describes v12 면접 패스 + 경쟁사 묶임 지수 + 1분 답변 조립기",
+          "면접 패스" in head and "경쟁사 묶임 지수" in head and "1분 답변 조립기" in head and "v12" in head)
     check("README lists all 9 verified GenRank API v2 paths", all(p in rd for p in EXPECTED_API_PATHS),
           [p for p in EXPECTED_API_PATHS if p not in rd])
     check("README has error/empty-state handler table (10 functions)",
           all(fn in rd for fn in ("showLoadingNotice", "showCompanyLoadingPanel", "showCompanyNotFoundPanel",
                                   "showSnapshotFailureNotice", "showSnapshotFormatErrorNotice",
                                   "showStorageDisabledPanel", "showEmptyRivalsBlock")))
+    # v12: judges asked for the real handler code and CSS verified directly in README (not only function names)
+    check("README embeds verbatim src/app.js handler code (showCompanyNotFoundPanel / showSnapshotFailureNotice / showStorageDisabledPanel)",
+          "function showCompanyNotFoundPanel(" in rd and "function showSnapshotFailureNotice(" in rd
+          and "function showStorageDisabledPanel(" in rd and "statepanel--error" in rd)
+    check("README embeds verbatim mobile @media (max-width: 599px) CSS (48px targets + sticky .mobilebar)",
+          "@media (max-width: 599px)" in rd and ".mobilebar {" in rd and "min-height: 48px" in rd
+          and "body.has-mobilebar" in rd and ".abchip" in rd)
+    check("README embeds verbatim rival_lock_pct computation (edges ÷ union Jaccard, honest bounds)",
+          "union = self_a + rival_a - shared" in rd and "shared / union * 100.0" in rd
+          and "mentions_total" in rd and "100%" in rd)
     check("README documents 심화 50문제+ → 최종 모의면접 피드백 (GenRank 실측/공개 정보 기반 badges, 10문항 min, localStorage resume)",
           "심화 50문제+" in rd and "최종 모의면접 피드백" in rd and "10문항" in rd and "공개 정보 기반" in rd)
-    check("README documents ?challenge= duel link and feedback card PNG 1080×1350",
+    check("README documents ?challenge= duel link and 면접 패스 PNG 1080×1350",
           "?challenge=" in rd and "1080×1350" in rd and "면접 준비도" in rd)
-    check("README embeds updated v11 desktop + mobile screenshots",
-          "docs/screenshots/v11-home-desktop.png" in rd and "docs/screenshots/v11-result-mobile.png" in rd
-          and "docs/screenshots/v11-turn2-evidence-desktop.png" in rd and "docs/screenshots/v11-drill50-feedback-mobile.png" in rd)
-    check("README mentions real .ics sample (downloads/v11-sample-review.ics)", "v11-sample-review.ics" in rd)
+    check("README embeds updated v12 desktop + mobile screenshots",
+          "docs/screenshots/v12-home-desktop.png" in rd and "docs/screenshots/v12-home-mobile.png" in rd
+          and "docs/screenshots/v12-result-desktop.png" in rd and "docs/screenshots/v12-result-mobile.png" in rd
+          and "docs/screenshots/v12-pass-mobile.png" in rd and "docs/screenshots/v12-card-1080x1350.png" in rd
+          and "docs/screenshots/v12-answer-builder-mobile.png" in rd
+          and "docs/screenshots/v12-drill50-feedback-mobile.png" in rd)
+    check("README mentions real .ics sample (downloads/v12-sample-review.ics)", "v12-sample-review.ics" in rd)
     check("README does not advertise blog.naver.com or '더 자주 추천' or banned framing",
           "blog.naver.com" not in rd and ("더 자주 " + "추천") not in rd
           and not [b for b in BANNED_FRAMING + BANNED_FRAMING_SUB if b in rd],
           [b for b in BANNED_FRAMING + BANNED_FRAMING_SUB if b in rd])
 
     # docs screenshots
-    miss = [n for n in V11_DOCS_SCREENSHOTS if not (ROOT / "docs" / "screenshots" / n).exists()]
-    check("docs/screenshots has all v11 screenshots", not miss, miss)
+    miss = [n for n in V12_DOCS_SCREENSHOTS if not (ROOT / "docs" / "screenshots" / n).exists()]
+    check("docs/screenshots has all v12 screenshots", not miss, miss)
     # downloads (workspace-only delivery folder — not committed to git, so absent in CI)
     if DOWNLOADS.is_dir():
         dl_bad = []
-        for name, dim in V11_DOWNLOADS.items():
+        for name, dim in V12_DOWNLOADS.items():
             f = DOWNLOADS / name
             if not f.exists():
                 dl_bad.append(name + ":missing")
             elif png_size(f) != dim:
                 dl_bad.append(f"{name}:{png_size(f)}!={dim}")
-        check("downloads/v11-*.png exist with exact dimensions (incl. feedback card 1080×1350)", not dl_bad, dl_bad)
-        ics_path = DOWNLOADS / "v11-sample-review.ics"
+        check("downloads/v12-*.png exist with exact dimensions (incl. 면접 패스 1080×1350)", not dl_bad, dl_bad)
+        ics_path = DOWNLOADS / "v12-sample-review.ics"
         if ics_path.exists():
             raw = ics_path.read_bytes()
             txt = raw.decode("utf-8")
             unfolded = txt.replace("\r\n ", "").replace("\r\n\t", "")
             long_lines = [len(l) for l in raw.split(b"\r\n") if len(l) > 75]
-            check("v11-sample-review.ics: valid RFC 5545 calendar (CRLF, folded ≤75 octets)", b"\r\n" in raw and not long_lines and txt.startswith("BEGIN:VCALENDAR") and "END:VCALENDAR" in txt, long_lines[:3])
-            check("v11-sample-review.ics: [면접 복습] SK하이닉스 3분 실전 훈련 + 1턴 경쟁사(39건) + 2턴 핵심 사실 + 출처 GenRank.com",
-                  "SUMMARY:[면접 복습] SK하이닉스 3분 실전 훈련" in unfolded and "1턴 경쟁사(동반 언급)" in unfolded
-                  and "2턴 핵심 사실" in unfolded and "3턴 실전 답변" in unfolded and "언급 지표" in unfolded
+            check("v12-sample-review.ics: valid RFC 5545 calendar (CRLF, folded ≤75 octets)",
+                  b"\r\n" in raw and not long_lines and txt.startswith("BEGIN:VCALENDAR") and "END:VCALENDAR" in txt, long_lines[:3])
+            check("v12-sample-review.ics: [면접 패스] SK하이닉스 3분 훈련 + 경쟁사 묶임 지수 + 1분 답변 초안 + 출처 GenRank.com",
+                  "SUMMARY:[면접 패스] SK하이닉스 3분 훈련" in unfolded and "경쟁사 묶임 지수: 61.9%" in unfolded
+                  and "1분 답변 초안:" in unfolded and "1턴 경쟁사(동반 언급)" in unfolded
                   and "39건" in unfolded and "출처: GenRank.com" in unfolded
                   and "DTSTART:" in unfolded and "DTEND:" in unfolded and "URL:" in unfolded)
         else:
-            check("downloads/v11-sample-review.ics exists", False)
+            check("downloads/v12-sample-review.ics exists", False)
     else:
-        check("downloads/v11-*.png + v11-sample-review.ics: skipped outside workspace (CI checkout has no downloads/)", True)
+        check("downloads/v12-*.png + v12-sample-review.ics: skipped outside workspace (CI checkout has no downloads/)", True)
 
 
 def print_report() -> int:
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)
     failed = [(n, d) for n, ok, d in results if not ok]
-    print(f"\n=== verify_site v11: {passed}/{total} checks passed ===")
+    print(f"\n=== verify_site v12: {passed}/{total} checks passed ===")
     if failed:
         print("FAILED:")
         for n, d in failed:
@@ -690,6 +803,7 @@ def main() -> int:
     config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     check_secrets()
     check_data(snapshot, profiles_data)
+    check_lock_indices()
     check_pages(snapshot, config)
     check_app_and_css()
     check_readme_and_assets()

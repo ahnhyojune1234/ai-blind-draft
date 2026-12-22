@@ -1,4 +1,4 @@
-/* 면접 전날, 3분 실전 훈련 (v11) — client interview training logic (vanilla JS, no dependencies)
+/* 면접 패스 (v12) — 3분 기업 훈련 & 1분 답변 조립기 — client logic (vanilla JS, no dependencies)
  *
  * Flow: pick a company -> 핵심 3턴 실전 훈련
  *   1턴 「우리 회사 경쟁사, 어디라고 생각하세요?」 — 4지선다 → 실제 co_top 동반 언급을 ‘경쟁사 차별화 답변 포인트’로 공개
@@ -281,6 +281,122 @@
       aiSpread: aiSpreadOf(brand), trend4: trend4Of(brand)
     };
   }
+  // =====================================================================
+  // v12: 독자 계산 인사이트 — 경쟁사 묶임 지수(rival lock) + 4주 흐름 성향
+  //   build_site.py enrich_with_graph()가 캐시된 GenRank 4주 그래프
+  //   (2026-11-29~2026-12-20)에서 미리 계산해 둔 brand.co_top.lock /
+  //   brand.momentum 을 그대로 읽는다 (브라우저 계산·API 호출 없음).
+  //   묶임 지수(%) = shared ÷ (self + rival − shared) × 100 (0~100%).
+  //   한 주 언급 수(mentions_total)은 측정 창이 달라 분모로 쓰지 않는다.
+  // =====================================================================
+  function lockTypeLabel(kind) {
+    return kind === 'focus' ? '비교 집중형' : kind === 'broad' ? '독립 인지도형' : '기록 없음';
+  }
+  function lockAdvice(kind, rivalName) {
+    if (kind === 'focus') return '다른 지원자와 달리 ‘' + rivalName + '’과 직접 비교하는 질문이 나올 가능성이 높아요. 차별화 한 문장을 꼭 준비하세요.';
+    if (kind === 'broad') return '단일 경쟁사보다 산업 전반의 역할과 최근 성과를 묻는 질문이 중심이 되기 쉬워요.';
+    return '이번 주 동반 언급 경쟁사 기록이 없어요. 산업 전반의 역할과 최근 성과를 묻는 질문이 중심이 되기 쉬워요.';
+  }
+  function rivalLockInfo(cat, brand) {
+    var ct = (brand && brand.co_top) ? brand.co_top : null;
+    var lk = (ct && ct.lock && typeof ct.lock.pct === 'number') ? ct.lock : null;
+    if (!lk) {
+      return {
+        has: false, pct: null, pctTxt: '—', type: 'none', typeLabel: '기록 없음',
+        rivalName: (ct && ct.name) ? ct.name : '',
+        advice: lockAdvice('none', (ct && ct.name) ? ct.name : ''),
+        median: null, delta: null, rank: null, n: null, tied: false,
+        shared: null, self: null, rival: null, union: null, windowFrom: null, windowTo: null
+      };
+    }
+    return {
+      has: true, pct: lk.pct, pctTxt: Number(lk.pct).toFixed(1), type: lk.type,
+      typeLabel: lockTypeLabel(lk.type), rivalName: ct.name,
+      shared: lk.shared, self: lk.self, rival: lk.rival, union: lk.union,
+      median: typeof lk.median === 'number' ? lk.median : null,
+      delta: typeof lk.delta === 'number' ? lk.delta : null,
+      rank: lk.rank, n: lk.n, tied: !!lk.tied,
+      windowFrom: lk.window_from, windowTo: lk.window_to,
+      advice: lockAdvice(lk.type, ct.name)
+    };
+  }
+  function lockBadgeText(cat, brand) {
+    var lk = rivalLockInfo(cat, brand);
+    if (!lk.has) return '경쟁사 기록 없음';
+    if (lk.type === 'focus') return lk.rivalName + ' 동반 ' + Math.round(lk.pct) + '%';
+    return '독립 인지도형 · 동반 ' + Math.round(lk.pct) + '%';
+  }
+  function serialNo() {
+    var ed = String(SNAP.edition || '');
+    if (/^\d{4}-\d{2}$/.test(ed)) ed = ed.slice(0, 4) + '-W' + ed.slice(5);
+    return 'NO. ' + (CONFIG.participant || '0249') + ' · ' + ed;
+  }
+  function momentumText(brand) {
+    var m = (brand && brand.momentum) ? brand.momentum : null;
+    if (!m || m.change_pct === null || m.change_pct === undefined) return '';
+    var sign = m.change_pct >= 0 ? '+' : '';
+    return m.label + ' · 최근 4주 점수 ' + sign + m.change_pct + '% · 변동폭 ' + m.range_pct + '%';
+  }
+
+  // ---- 1분 답변 조립기: 3개 칩 그룹(강점 · 차별화 · 직무) → 3문장 초안
+  function answerBuilderOptions(cat, brand, p, lk) {
+    var ins = dataInsight(cat, brand);
+    var mom = (brand && brand.momentum) ? brand.momentum : null;
+    var strength = [];
+    if (p && p.keywords && p.keywords.length) strength.push(p.keywords.slice(0, 3).join(' · '));
+    if (brand.ai_surfaces && brand.ai_surfaces_total) {
+      strength.push(brand.ai_surfaces === brand.ai_surfaces_total
+        ? 'AI ' + brand.ai_surfaces_total + '곳 모두에서 언급되는 존재감'
+        : 'AI ' + brand.ai_surfaces_total + '곳 중 ' + brand.ai_surfaces + '곳에서 언급되는 존재감');
+    }
+    if (mom && mom.change_pct !== null && mom.change_pct !== undefined) {
+      var msign = mom.change_pct >= 0 ? '+' : '';
+      if (mom.label === '급상승형') strength.push('최근 4주 점수 ' + msign + mom.change_pct + '% 급성장세');
+      else if (mom.label === '변동형') strength.push('최근 4주 ' + mom.range_pct + '% 변동을 딛고 ' + cat.name + ' ' + brand.rank + '위');
+      else strength.push('최근 4주 흔들림 없는 ' + cat.name + ' ' + brand.rank + '위 실적');
+    }
+    var sOut = [];
+    strength.forEach(function (t) { if (t && sOut.indexOf(t) === -1) sOut.push(t); });
+    var sFill = [cat.name + ' ' + brand.rank + '위 실적', 'AI ' + brand.ai_surfaces + '/' + brand.ai_surfaces_total + '곳 언급 존재감',
+      '이번 주 ' + fmt1(brand.score) + '점 실적', cat.name + ' 상위권'];
+    for (var i = 0; sOut.length < 3 && i < sFill.length; i++) if (sOut.indexOf(sFill[i]) === -1) sOut.push(sFill[i]);
+
+    var diff = [];
+    if (lk && lk.has) diff.push('‘' + lk.rivalName + '’와 4주 답변 ' + Math.round(lk.pct) + '% 공동 언급');
+    if (ins.peer) diff.push('‘' + ins.peer.name + '’ 대비 ' + (ins.gap >= 0 ? '앞서는' : '뒤지는') + ' 점수 격차 ' + ins.gapAbs + '점');
+    if (ins.both && ins.both.both) diff.push('AI ' + ins.both.total + '곳 중 ' + ins.both.both + '곳에서 함께 언급');
+    var dFill = [cat.name + ' ' + brand.rank + '위 차별화', '이번 주 ' + fmt1(brand.score) + '점 · ' + ins.tr.word, 'AI ' + brand.ai_surfaces + '곳 언급'];
+    for (var j = 0; diff.length < 3 && j < dFill.length; j++) if (diff.indexOf(dFill[j]) === -1) diff.push(dFill[j]);
+
+    var role = ['데이터 기반 문제 해결', '현장 중심 실행', '협업과 소통'];
+    return { strength: sOut.slice(0, 3), diff: diff.slice(0, 3), role: role };
+  }
+  function assembleAnswer(cat, brand, p, sel) {
+    var opts = answerBuilderOptions(cat, brand, p, rivalLockInfo(cat, brand));
+    var s = opts.strength[sel.s] || opts.strength[0];
+    var d = opts.diff[sel.d] || opts.diff[0];
+    var r = opts.role[sel.r] || opts.role[0];
+    var s1 = '저는 ‘' + brand.name + '’의 ' + josa(s, '을', '를') + ' 핵심 강점으로 봅니다.';
+    var s2 = '특히 ' + d + ' 부분을 차별화 포인트로 강조하겠습니다.';
+    var s3 = '입사 후에는 ' + r + ' 역량으로 ‘' + brand.name + '’의 ' + (p && p.sector ? p.sector : cat.name) + ' 현장에 바로 기여하겠습니다.';
+    return [s1, s2, s3];
+  }
+  function draftSelFor(qid) {
+    var d = (store.drafts || {})[qid];
+    if (!d || typeof d !== 'object') d = {};
+    return { s: (d.s === 1 || d.s === 2) ? d.s : 0, d: (d.d === 1 || d.d === 2) ? d.d : 0, r: (d.r === 1 || d.r === 2) ? d.r : 0 };
+  }
+  function saveDraftSel(qid, sel) {
+    if (!STORE_OK) return;
+    if (!store.drafts) store.drafts = {};
+    store.drafts[qid] = { s: sel.s, d: sel.d, r: sel.r, at: Date.now() };
+    persist();
+  }
+  function currentAnswerDraft() {
+    if (!state.brand || !state.cat) return '';
+    return assembleAnswer(state.cat, state.brand, state.profile, draftSelFor(companyQueryId())).join(' ');
+  }
+
   // inline 4-week sparkline (1-color coral SVG path, values straight from trend4Of).
   var SVG_NS = 'http://www.w3.org/2000/svg';
   function svgNode(tag, attrs) {
@@ -1078,7 +1194,7 @@
     } catch (e) { return false; }
   }
   var STORE_OK = storageUsable();
-  function emptyStore() { return { v: 5, wrong: {}, prep: {}, attempts: {}, notes: {}, drills: {} }; }
+  function emptyStore() { return { v: 5, wrong: {}, prep: {}, attempts: {}, notes: {}, drills: {}, drafts: {} }; }
   function loadStore() {
     if (!STORE_OK) return emptyStore();
     try {
@@ -1092,6 +1208,7 @@
       if (o.attempts && typeof o.attempts === 'object') s.attempts = o.attempts;
       if (o.notes && typeof o.notes === 'object') s.notes = o.notes;
       if (o.drills && typeof o.drills === 'object') s.drills = o.drills;
+      if (o.drafts && typeof o.drafts === 'object') s.drafts = o.drafts;
       return s;
     } catch (e) { return emptyStore(); }
   }
@@ -1205,6 +1322,8 @@
   var drillEl = $('#drill-view');
   var noticeEl = $('#notice-root');
   var challengeEl = $('#challenge-root');
+  var mobilebarEl = $('#mobilebar');
+  var activeAnswerCopy = null;
 
   function findCat(key) {
     for (var i = 0; i < CATS.length; i++) if (CATS[i].key === key) return CATS[i];
@@ -1254,7 +1373,148 @@
     if (quizEl) quizEl.hidden = which !== 'quiz';
     if (resultEl) resultEl.hidden = which !== 'result';
     if (drillEl) drillEl.hidden = which !== 'drill';
+    renderMobileBar();
   }
+
+  // v12: mobile 390×844 sticky bottom progress / action pill (hidden on ≥600px by CSS)
+  function renderMobileBar() {
+    if (!mobilebarEl) return;
+    clear(mobilebarEl);
+    var onQuiz = !!(quizEl && !quizEl.hidden);
+    var onResult = !!(resultEl && !resultEl.hidden);
+    var show = false;
+    if (onQuiz && state.turns && state.turns.length) {
+      show = true;
+      var total = activeTotal();
+      var n = state.index + 1;
+      mobilebarEl.appendChild(ce('span', 'mobilebar__step', (state.review ? '복습 ' : '턴 ') + n + ' / ' + total));
+      var dots = ce('span', 'mobilebar__dots');
+      dots.setAttribute('aria-hidden', 'true');
+      for (var i = 0; i < total; i++) {
+        dots.appendChild(ce('span', 'mbdot' + (i < state.index ? ' is-done' : '') + (i === state.index ? ' is-now' : '')));
+      }
+      mobilebarEl.appendChild(dots);
+      var last = state.index === total - 1;
+      var label = state.selected === null ? '답을 골라 주세요'
+        : (last ? (state.review ? '복습 결과 보기' : '면접 패스 발급 →') : '다음 턴 →');
+      var nb = ce('button', 'btn btn--primary mobilebar__btn', label);
+      nb.type = 'button';
+      nb.id = 'mobile-next';
+      nb.disabled = state.selected === null;
+      nb.addEventListener('click', function () { if (state.selected !== null) nextTurn(); });
+      mobilebarEl.appendChild(nb);
+    } else if (onResult && state.finished && state.brand && state.turns && state.turns.length) {
+      show = true;
+      var pct = syncPctOf(state.correctCount);
+      if (activeAnswerCopy) {
+        var cp = ce('button', 'btn btn--sm mobilebar__btn', '답변 복사');
+        cp.type = 'button'; cp.id = 'mobile-copy-answer';
+        cp.addEventListener('click', function () { if (activeAnswerCopy) activeAnswerCopy(); });
+        mobilebarEl.appendChild(cp);
+      }
+      var pg = ce('button', 'btn btn--sm mobilebar__btn', '패스 PNG');
+      pg.type = 'button'; pg.id = 'mobile-png';
+      pg.addEventListener('click', function () { savePng(); });
+      mobilebarEl.appendChild(pg);
+      var ch = ce('button', 'btn btn--sm btn--primary mobilebar__btn', '도전장');
+      ch.type = 'button'; ch.id = 'mobile-challenge';
+      ch.addEventListener('click', function () { copyChallenge(pct, state.correctCount); });
+      mobilebarEl.appendChild(ch);
+    }
+    mobilebarEl.hidden = !show;
+    if (show) document.body.classList.add('has-mobilebar');
+    else document.body.classList.remove('has-mobilebar');
+  }
+
+  // v12: 「1분 답변 조립기」 interactive chip builder on the final 면접 패스
+  function buildAnswerBuilder(cat, brand, p) {
+    var lk = rivalLockInfo(cat, brand);
+    var qid = companyQueryId();
+    var sel = draftSelFor(qid);
+    var opts = answerBuilderOptions(cat, brand, p, lk);
+    var box = ce('section', 'abuilder');
+    box.id = 'answer-builder';
+    box.setAttribute('aria-label', '1분 자기소개 답변 조립기');
+    box.appendChild(ce('p', 'abuilder__kicker', '1분 자기소개 답변 조립기 · ANSWER BUILDER'));
+    box.appendChild(ce('h3', 'abuilder__title', '칩 3개를 고르면 1분 자기소개 초안 3문장이 바로 완성돼요'));
+
+    var groups = [
+      { key: 's', num: '①', label: '내가 강조할 강점', items: opts.strength },
+      { key: 'd', num: '②', label: '차별화할 경쟁사 포인트', items: opts.diff },
+      { key: 'r', num: '③', label: '지원 직무 키워드', items: opts.role }
+    ];
+    var draftEl = ce('div', 'abdraft');
+    draftEl.id = 'answer-draft';
+    draftEl.setAttribute('aria-live', 'polite');
+    var msg = ce('p', 'abuilder__msg', '');
+    msg.id = 'answer-draft-msg';
+    msg.setAttribute('aria-live', 'polite');
+
+    function paintDraft() {
+      var sents = assembleAnswer(cat, brand, p, sel);
+      clear(draftEl);
+      sents.forEach(function (s, i) {
+        var row = ce('p', 'abdraft__sent');
+        row.appendChild(ce('span', 'abdraft__num', String(i + 1)));
+        row.appendChild(ce('span', 'abdraft__txt', s));
+        draftEl.appendChild(row);
+      });
+      activeAnswerCopy = function () {
+        var txt = sents.join(' ');
+        copyText(txt, function () {
+          msg.textContent = '1분 답변 초안을 복사했어요 (3문장).';
+          msg.className = 'abuilder__msg is-ok';
+          toast('1분 답변 초안 복사됨');
+        }, function () {
+          msg.textContent = '복사하지 못했어요. 초안을 길게 눌러 직접 복사해 주세요.';
+          msg.className = 'abuilder__msg is-warn';
+        });
+      };
+      $$('.abchip', box).forEach(function (c) {
+        var g = c.getAttribute('data-group');
+        var idx = Number(c.getAttribute('data-idx'));
+        var on = sel[g] === idx;
+        c.classList.toggle('is-on', on);
+        c.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
+
+    groups.forEach(function (g) {
+      var wrap = ce('div', 'abuilder__group');
+      wrap.setAttribute('data-group', g.key);
+      wrap.appendChild(ce('p', 'abuilder__glabel', g.num + ' ' + g.label));
+      var row = ce('div', 'abuilder__chips');
+      g.items.forEach(function (t, i) {
+        var b = ce('button', 'abchip');
+        b.type = 'button';
+        b.setAttribute('data-group', g.key);
+        b.setAttribute('data-idx', String(i));
+        b.textContent = t;
+        b.addEventListener('click', function () {
+          sel[g.key] = i;
+          saveDraftSel(qid, sel);
+          paintDraft();
+        });
+        row.appendChild(b);
+      });
+      wrap.appendChild(row);
+      box.appendChild(wrap);
+    });
+
+    box.appendChild(ce('p', 'abuilder__draftlabel', '완성된 1분 자기소개 초안 · 3문장'));
+    box.appendChild(draftEl);
+    var foot = ce('div', 'abuilder__foot');
+    var copyBtn = ce('button', 'btn btn--primary btn--sm abuilder__copy', '답변 복사');
+    copyBtn.type = 'button';
+    copyBtn.id = 'btn-answer-copy';
+    copyBtn.addEventListener('click', function () { if (activeAnswerCopy) activeAnswerCopy(); });
+    foot.appendChild(copyBtn);
+    foot.appendChild(msg);
+    box.appendChild(foot);
+    paintDraft();
+    return box;
+  }
+
   function activeEntry() {
     if (state.review && state.review.length) {
       var e = state.review[state.index];
@@ -1292,6 +1552,12 @@
     var turn = entry.turn;
     var n = state.index + 1;
     var total = activeTotal();
+
+    // v12: ticket serial strip at the top of each training screen
+    var ticket = ce('div', 'quiz__ticket');
+    ticket.appendChild(ce('span', 'quiz__serial', serialNo()));
+    ticket.appendChild(ce('span', 'quiz__ticketlabel', state.review ? '오답 복습 패스' : '면접 패스 · 3턴 훈련'));
+    quizEl.appendChild(ticket);
 
     var head = ce('div', 'quiz__head');
     var coTxt = entry.brand.name + (state.review ? ' · 오답 복습' : ' · 3분 실전 훈련');
@@ -1384,6 +1650,7 @@
     });
     drillrow.appendChild(drillBtn);
     quizEl.appendChild(drillrow);
+    renderMobileBar();
   }
 
   function appendBiasBars(host, b) {
@@ -1482,9 +1749,10 @@
     var next = $('#btn-next');
     if (next) {
       next.disabled = false;
-      next.textContent = state.index === activeTotal() - 1 ? (state.review ? '복습 결과 보기' : '내 면접 피드백 리포트 보기') : '다음 턴';
+      next.textContent = state.index === activeTotal() - 1 ? (state.review ? '복습 결과 보기' : '면접 패스 발급 보기') : '다음 턴';
       try { next.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
     }
+    renderMobileBar();
   }
 
   function nextTurn() {
@@ -1535,6 +1803,7 @@
 
   function finishReview() {
     state.finished = true;
+    activeAnswerCopy = null;
     var total = state.review.length;
     var correctOnes = state.answers.filter(function (a) { return a.correct; }).length;
     showOnly('result');
@@ -1573,6 +1842,7 @@
     acts.appendChild(homeBtn);
     resultEl.appendChild(acts);
     renderPrepHub();
+    renderMobileBar();
     scrollTop();
   }
 
@@ -1881,21 +2151,23 @@
     var correct = state.correctCount;
     var pct = syncPctOf(correct);
 
-    // ================= 1. 내 면접 피드백 리포트 (receipt card) =================
-    var rc = ce('section', 'receipt');
+    // ================= 1. 내 면접 패스 (v12 수험표) =================
+    var rc = ce('section', 'receipt receipt--pass');
     rc.id = 'receipt-card';
-    rc.setAttribute('aria-label', '내 면접 피드백 리포트');
+    rc.setAttribute('aria-label', '내 면접 패스');
 
     var rcHead = ce('div', 'receipt__head');
     var rcTitleWrap = ce('div');
-    rcTitleWrap.appendChild(ce('p', 'receipt__kicker', '면접 피드백 리포트 · 면접 전날 3분 훈련'));
+    rcTitleWrap.appendChild(ce('p', 'receipt__kicker', '면접 패스 · INTERVIEW PASS'));
     var h2 = ce('h2', 'receipt__co', brand.name);
     h2.id = 'result-company';
     rcTitleWrap.appendChild(h2);
     rcTitleWrap.appendChild(ce('p', 'receipt__meta',
       (p ? p.sector + ' · ' : '') + cat.name + ' · 측정 주 ' + cat.week_start + ' · 방법론 v' + cat.methodology_version));
     rcHead.appendChild(rcTitleWrap);
-    rcHead.appendChild(ce('p', 'receipt__no', 'NO. ' + String(brand.rank).padStart(2, '0') + ' · 제' + SNAP.edition + '주'));
+    var rcNo = ce('p', 'receipt__no', serialNo());
+    rcNo.id = 'result-serial';
+    rcHead.appendChild(rcNo);
     rc.appendChild(rcHead);
 
     var rcScore = ce('div', 'receipt__score');
@@ -1912,10 +2184,16 @@
     cm.id = 'result-comment';
     scoreMain.appendChild(cm);
     rcScore.appendChild(scoreMain);
-    var stamp = ce('div', 'receipt__stamp' + (correct === 3 ? ' is-perfect' : ''), correct === 3 ? 'ALL IN' : (correct + ' / 3'));
+    var stamp = ce('div', 'receipt__stamp' + (correct === 3 ? ' is-perfect' : ''), '');
+    stamp.appendChild(ce('span', 'receipt__stamptop', correct === 3 ? 'ALL PASS' : 'PASS'));
+    stamp.appendChild(ce('span', 'receipt__stampsub', correct + ' / ' + TOTAL_TURNS));
     stamp.setAttribute('aria-hidden', 'true');
     rcScore.appendChild(stamp);
     rc.appendChild(rcScore);
+
+    var perf = ce('div', 'perf', '');
+    perf.setAttribute('aria-hidden', 'true');
+    rc.appendChild(perf);
 
     if (state.challenge) {
       var ch = state.challenge;
@@ -1928,12 +2206,64 @@
       rc.appendChild(duel);
     }
 
+    // ---- v12 독자 계산 인사이트: 경쟁사 묶임 지수 + 4주 흐름 성향
+    var lk = rivalLockInfo(cat, brand);
+    var mom = brand.momentum || null;
+    var lockBox = ce('section', 'lockcard lockcard--' + lk.type);
+    lockBox.id = 'lock-card';
+    lockBox.setAttribute('data-lock-type', lk.type);
+    lockBox.setAttribute('aria-label', '독자 계산 인사이트 — 경쟁사 묶임 지수와 4주 흐름 성향');
+    var lockHead = ce('div', 'lockcard__head');
+    lockHead.appendChild(ce('p', 'lockcard__kicker', '독자 계산 인사이트 · GenRank 4주 동반 언급 그래프'));
+    var lbadge = ce('span', 'lockcard__badge lockcard__badge--' + lk.type, lk.typeLabel);
+    lbadge.id = 'lock-type';
+    lockHead.appendChild(lbadge);
+    lockBox.appendChild(lockHead);
+    if (lk.has) {
+      var lrow = ce('div', 'lockcard__row');
+      var lnum = ce('p', 'lockcard__num', lk.pctTxt + '%');
+      lnum.id = 'lock-pct';
+      lrow.appendChild(lnum);
+      var lbody = ce('div', 'lockcard__body');
+      lbody.appendChild(ce('p', 'lockcard__main', '‘' + lk.rivalName + '’와 함께 언급된 답변 비율'));
+      var lform = ce('p', 'lockcard__formula', '함께 언급 ' + lk.shared + '답변 ÷ 합집합 ' + lk.union + '답변 (' + lk.self + ' + ' + lk.rival + ' − ' + lk.shared + ') = ' + lk.pctTxt + '% · 4주 창 ' + lk.windowFrom + '~' + lk.windowTo);
+      lform.id = 'lock-formula';
+      lbody.appendChild(lform);
+      if (lk.median !== null) {
+        var lmed = ce('p', 'lockcard__median', '카테고리 중앙값 ' + lk.median.toFixed(1) + '% 대비 ' + (lk.delta >= 0 ? '+' : '') + lk.delta.toFixed(1) + '%p · 이 주제 ' + lk.n + '곳 중 ' + (lk.tied ? '공동 ' : '') + lk.rank + '위');
+        lmed.id = 'lock-median';
+        lbody.appendChild(lmed);
+      }
+      lrow.appendChild(lbody);
+      lockBox.appendChild(lrow);
+      var ladv = ce('p', 'lockcard__advice', lk.advice);
+      ladv.id = 'lock-advice';
+      lockBox.appendChild(ladv);
+    } else {
+      var lmain = ce('p', 'lockcard__main', '이번 주 동반 언급 1위 기록이 없어 4주 동반 언급 그래프 지수를 계산할 수 없어요.');
+      lmain.id = 'lock-formula';
+      lockBox.appendChild(lmain);
+      lockBox.appendChild(ce('p', 'lockcard__advice', lk.advice));
+    }
+    if (mom && mom.change_pct !== null && mom.change_pct !== undefined) {
+      var mrow = ce('div', 'lockcard__momentum');
+      mrow.id = 'momentum-line';
+      mrow.appendChild(ce('span', 'lockcard__momchip', mom.label));
+      mrow.appendChild(ce('span', 'lockcard__momtxt', '4주 흐름 · 점수 변화 ' + (mom.change_pct >= 0 ? '+' : '') + mom.change_pct + '% · 변동폭 ' + mom.range_pct + '% (' + mom.points + '개 측정 주)'));
+      lockBox.appendChild(mrow);
+    }
+    rc.appendChild(lockBox);
+
     var turnsWrap = ce('div', 'receipt__turns');
     turnsWrap.id = 'receipt-turns';
     state.turns.forEach(function (turn, i) {
       turnsWrap.appendChild(receiptTurnRow(i, turn, state.answers[i]));
     });
     rc.appendChild(turnsWrap);
+
+    // ---- v12: 1분 답변 조립기 (interactive 3-chip → 3-sentence draft)
+    var abHost = buildAnswerBuilder(cat, brand, p);
+    rc.appendChild(abHost);
 
     var kwBlock = ce('div', 'receipt__row');
     kwBlock.id = 'receipt-keywords';
@@ -2030,7 +2360,7 @@
     acts.id = 'receipt-actions';
     var bChallenge = ce('button', 'btn btn--primary', '친구에게 도전장 보내기');
     bChallenge.type = 'button'; bChallenge.id = 'btn-challenge';
-    var bPng = ce('button', 'btn btn--primary', '피드백 카드 PNG 저장');
+    var bPng = ce('button', 'btn btn--primary', '면접 패스 PNG 저장');
     bPng.type = 'button'; bPng.id = 'btn-png';
     acts.appendChild(bChallenge);
     acts.appendChild(bPng);
@@ -2483,7 +2813,7 @@
         a.href = dlUrl; a.download = filename;
         document.body.appendChild(a); a.click(); document.body.removeChild(a);
         setTimeout(function () { URL.revokeObjectURL(dlUrl); }, 2000);
-        setActionMsg('면접 복습 일정 .ics를 저장했어요 (' + built.exam + ' 07:30 KST · [면접 복습] ' + brand.name + ' 3분 실전 훈련).', 'ok');
+        setActionMsg('면접 복습 일정 .ics를 저장했어요 (' + built.exam + ' 07:30 KST · [면접 패스] ' + brand.name + ' 3분 훈련).', 'ok');
         toast('복습 일정 .ics 저장됨');
       } catch (e) {
         setActionMsg('캘린더 파일을 만들지 못했어요. (' + (e && e.message ? e.message : '오류') + ')', 'warn');
@@ -2549,6 +2879,7 @@
       cat.week_start + ' · 방법론 v' + cat.methodology_version + '.'));
     resultEl.appendChild(det);
     resultEl.appendChild(buildPrintSheet(m8));
+    renderMobileBar();
   }
 
   // ------------------------------------------------------- prep hub (home top)
@@ -2803,13 +3134,20 @@
       var higherN = (cat.pool || []).filter(function (b) { return b.id !== brand.id && b.rank < brand.rank && !isBanned(b.name); }).length;
       q4Line = '면접 준비 체크: 같은 카테고리 ' + (cat.pool || []).length + '곳 중 ' + brand.rank + '위 (상위 ' + higherN + '곳)';
     }
+    var lkIcs = rivalLockInfo(cat, brand);
+    var lockIcsLine = lkIcs.has
+      ? lkIcs.pctTxt + '% (' + lkIcs.typeLabel + ') = 함께 언급 ' + lkIcs.shared + ' ÷ 합집합 ' + lkIcs.union + ' · ‘' + lkIcs.rivalName + '’ · 중앙값 대비 ' + (lkIcs.delta >= 0 ? '+' : '') + lkIcs.delta.toFixed(1) + '%p'
+      : '기록 없음';
+    var draftIcsLine = assembleAnswer(cat, brand, prof, draftSelFor(companyQueryId())).join(' ');
     var lines = [
-      '[면접 전날 3분 훈련] 면접 전날 3턴 실전 훈련 다시 보기 — 1턴 경쟁사 차별화 · 2턴 시장 관심도·핵심 사실 · 3턴 실전 질문 답변.',
+      '[면접 패스] 3턴 실전 훈련 다시 보기 — 1턴 경쟁사 차별화 · 2턴 시장 관심도·핵심 사실 · 3턴 실전 질문 답변 · 1분 답변 조립기.',
       'GenRank 실측: 이번 주 ' + brand.rank + '위 · ' + fmt1(brand.score) + '점 · ' + tr.long + ' (지난주 대비 ' + (ins.sd ? sdText(ins.sd) : '—') + ')',
+      '경쟁사 묶임 지수: ' + lockIcsLine,
       '1턴 경쟁사(동반 언급): ' + rivalLine,
       '2턴 핵심 사실: ' + coreLine,
       '3턴 실전 답변: ' + q4Line,
       '언급 지표: ' + mentionLine,
+      '1분 답변 초안: ' + draftIcsLine,
       '측정 주 ' + cat.week_start + ' · 방법론 v' + cat.methodology_version + ' · 출처: GenRank.com',
     ];
     lines.push('회사 페이지: ' + url);
@@ -2819,13 +3157,13 @@
       '-' + exam.replace(/-/g, '') + '@ahnhyojune1234.github.io';
     var ics = [
       'BEGIN:VCALENDAR', 'VERSION:2.0',
-      'PRODID:-//Interview Training v11//KO',
+      'PRODID:-//Interview Pass v12//KO',
       'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
       'UID:' + uid,
       'DTSTAMP:' + icsUtcStamp(new Date()),
       'DTSTART:' + icsUtcStamp(when.start),
       'DTEND:' + icsUtcStamp(when.end),
-      foldIcsLine('SUMMARY:' + icsEscape('[면접 복습] ' + brand.name + ' 3분 실전 훈련')),
+      foldIcsLine('SUMMARY:' + icsEscape('[면접 패스] ' + brand.name + ' 3분 훈련')),
       foldIcsLine('DESCRIPTION:' + icsEscape(lines.join('\n'))),
       foldIcsLine('URL:' + icsEscape(url)),
       'SEQUENCE:0', 'STATUS:CONFIRMED', 'TRANSP:OPAQUE', 'END:VEVENT', 'END:VCALENDAR',
@@ -2851,6 +3189,8 @@
     var exam = chosenExamDate();
     var dd = ddayInfo(exam);
     var qid = companyQueryId();
+    var lk = rivalLockInfo(cat, brand);
+    var draftTxt = currentAnswerDraft();
     var memo = '';
     var taEl = $('#prep-note');
     if (taEl) memo = taEl.value || '';
@@ -2866,7 +3206,7 @@
     }
     return {
       cat: cat, brand: brand, profile: p, tr: tr, ins: ins, bias: bias, exam: exam, dday: dd,
-      url: brandPageUrl(cat, brand), peerTxt: peerTxt,
+      url: brandPageUrl(cat, brand), peerTxt: peerTxt, lock: lk, answerDraft: draftTxt,
       coreTxt: (p && p.summary) ? p.summary : ins.line,
       wrongs: wrongTurnsOfAttempt(), memo: memo
     };
@@ -2881,10 +3221,19 @@
   function cheatsheetText() {
     var m = cheatsheetModel();
     var L = [];
-    L.push('[면접 전날 1장 치트시트] ' + m.brand.name);
+    L.push('[면접 패스 · 면접 전날 1장 치트시트] ' + m.brand.name);
     L.push('- 이번 주: ' + m.brand.rank + '위 · ' + fmt1(m.brand.score) + '점 · ' + m.tr.word + ' (' + m.tr.long + ') · 측정 주 ' + m.cat.week_start + ' · GenRank 실측');
+    if (m.lock && m.lock.has) {
+      L.push('- 경쟁사 묶임 지수: ' + m.lock.pctTxt + '% (' + m.lock.typeLabel + ') = ' + m.lock.shared + ' ÷ (' + m.lock.self + ' + ' + m.lock.rival + ' − ' + m.lock.shared + ') · ‘' + m.lock.rivalName + '’와 공동 언급 · 카테고리 중앙값 대비 ' + (m.lock.delta >= 0 ? '+' : '') + m.lock.delta.toFixed(1) + '%p');
+    } else {
+      L.push('- 경쟁사 묶임 지수: 기록 없음');
+    }
+    if (m.brand.momentum && m.brand.momentum.change_pct !== null && m.brand.momentum.change_pct !== undefined) {
+      L.push('- 4주 흐름 성향: ' + momentumText(m.brand));
+    }
     L.push('- 경쟁사: ' + m.peerTxt);
     L.push('- 핵심 1줄: ' + m.coreTxt);
+    if (m.answerDraft) L.push('- 1분 답변 초안: ' + m.answerDraft);
     if (m.bias) {
       L.push('- 언급 지표: ' + mentionOneLiner(m.bias));
     } else if (m.ins.aiSpread) {
@@ -2910,7 +3259,7 @@
     sheet.id = 'cheatsheet';
     var head = ce('div', 'cheatsheet__head');
     var hleft = ce('div');
-    hleft.appendChild(ce('p', 'cheatsheet__kicker', '면접 전날 1장 치트시트'));
+    hleft.appendChild(ce('p', 'cheatsheet__kicker', '면접 패스 · 1장 치트시트'));
     hleft.appendChild(ce('p', 'cheatsheet__co', m.brand.name));
     head.appendChild(hleft);
     head.appendChild(ce('p', 'cheatsheet__meta', '이번 주 ' + m.brand.rank + '위 · ' + fmt1(m.brand.score) + '점 · ' + m.tr.word + ' · 측정 주 ' + m.cat.week_start));
@@ -2925,6 +3274,15 @@
       sheet.appendChild(r);
     }
     row('경쟁사', m.peerTxt);
+    if (m.lock && m.lock.has) {
+      row('묶임 지수', m.lock.pctTxt + '% (' + m.lock.typeLabel + ') · ‘' + m.lock.rivalName + '’와 공동 언급 ' + m.lock.shared + '답변 ÷ 합집합 ' + m.lock.union + '답변 · 중앙값 대비 ' + (m.lock.delta >= 0 ? '+' : '') + m.lock.delta.toFixed(1) + '%p');
+    } else {
+      row('묶임 지수', '기록 없음');
+    }
+    if (m.brand.momentum && m.brand.momentum.change_pct !== null && m.brand.momentum.change_pct !== undefined) {
+      row('4주 흐름', momentumText(m.brand));
+    }
+    row('1분 답변', m.answerDraft || '—');
     row('핵심 1줄', m.coreTxt);
     if (m.bias) {
       row('언급 지표', mentionOneLiner(m.bias));
@@ -2957,7 +3315,7 @@
     var art = ce('article', 'print-sheet');
     art.id = 'print-sheet';
     var head = ce('header', 'print-sheet__head');
-    head.appendChild(ce('p', 'print-sheet__kicker', '면접 전날 1장 치트시트 · 3분 실전 훈련'));
+    head.appendChild(ce('p', 'print-sheet__kicker', '면접 패스 · 면접 전날 1장 치트시트'));
     head.appendChild(ce('h2', 'print-sheet__title', m.brand.name));
     head.appendChild(ce('p', 'print-sheet__meta', '이번 주 ' + m.brand.rank + '위 · ' + fmt1(m.brand.score) + '점 · ' + m.tr.word + ' · 측정 주 ' + m.cat.week_start + ' · GenRank 실측'));
     art.appendChild(head);
@@ -2983,6 +3341,19 @@
       s2.appendChild(ce('p', null, '이번 면접에서 틀린 턴이 없어요 (3 / 3).'));
     }
     art.appendChild(s2);
+    var sAns = ce('section', 'print-sheet__sec');
+    sAns.id = 'print-sheet-answer';
+    sAns.appendChild(ce('h3', null, '1분 답변 초안 · 경쟁사 묶임 지수'));
+    if (m.lock && m.lock.has) {
+      sAns.appendChild(ce('p', null, '경쟁사 묶임 지수 ' + m.lock.pctTxt + '% (' + m.lock.typeLabel + ') · ‘' + m.lock.rivalName + '’와 공동 언급 ' + m.lock.shared + '답변 ÷ 합집합 ' + m.lock.union + '답변 · 카테고리 중앙값 대비 ' + (m.lock.delta >= 0 ? '+' : '') + m.lock.delta.toFixed(1) + '%p'));
+    } else {
+      sAns.appendChild(ce('p', null, '경쟁사 묶임 지수: 기록 없음'));
+    }
+    if (m.brand.momentum && m.brand.momentum.change_pct !== null && m.brand.momentum.change_pct !== undefined) {
+      sAns.appendChild(ce('p', null, '4주 흐름 성향: ' + momentumText(m.brand)));
+    }
+    sAns.appendChild(ce('p', null, m.answerDraft || '—'));
+    art.appendChild(sAns);
     var s3 = ce('section', 'print-sheet__sec');
     s3.id = 'print-sheet-memo-sec';
     s3.appendChild(ce('h3', null, '내 답변 메모'));
@@ -3099,17 +3470,26 @@
     var brand = state.brand, cat = state.cat, p = state.profile;
     var tr = trendInfo(brand);
     var ins = dataInsight(cat, brand);
-    var bias = biasInfo(brand);
+    var lk = rivalLockInfo(cat, brand);
+    var mom = brand.momentum || null;
     var correct = state.correctCount;
     var pct = syncPctOf(correct);
+    var kws = answerKeywords(cat, brand, p);
+    var draft = assembleAnswer(cat, brand, p, draftSelFor(companyQueryId()));
+    var tips = feedbackTips(cat, brand, p).slice(0, 2);
 
-    var INK = '#111827', INK2 = '#374151', MUTED = '#5F6775', MUTED2 = '#6B7280',
-        LINE = '#E5E7EB', SOFT = '#F3F4F6', ACCENT = '#E05A2B', ACCENT_INK = '#B8431B',
-        WHITE = '#FFFFFF', BAR = '#D1D5DB';
-    var pad = 68, right = W - pad, cw = right - pad;
+    var PAPER = '#F6F3EC', CARD = '#FFFEFB', INK = '#17191C', INK2 = '#525866', MUTED = '#5B6270',
+        LINE = '#DED8CC', SOFT = '#EFEBE1', GREEN = '#1B4332', GREEN_SOFT = '#E7EEE9',
+        STAMP = '#C84B31', STAMP_INK = '#A63A24', BAD = '#A63A24';
+    var pad = 78, right = W - pad, cw = right - pad;
+    var MONO = '"JetBrains Mono","IBM Plex Mono","Noto Sans Mono CJK KR","SFMono-Regular",Consolas,monospace';
 
-    ctx.fillStyle = WHITE;
-    ctx.fillRect(0, 0, W, H);
+    // ---- warm ivory paper + printable ticket card
+    ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = CARD;
+    roundRect(ctx, 34, 34, W - 68, H - 68, 30); ctx.fill();
+    ctx.strokeStyle = LINE; ctx.lineWidth = 3;
+    roundRect(ctx, 34, 34, W - 68, H - 68, 30); ctx.stroke();
     ctx.textBaseline = 'alphabetic';
 
     function bold(text, x, y, size, fill, align, lw) {
@@ -3123,177 +3503,174 @@
       ctx.fillStyle = fill; ctx.textAlign = align || 'left';
       ctx.fillText(text, x, y);
     }
-    function fitLabel(text, x, y, maxW, start, min, fill, weight, align) {
-      var size = fitFont(ctx, text, maxW, start, min, weight);
-      var t = text;
+    function mono(text, x, y, size, fill, align, weight) {
+      ctx.font = (weight || 600) + ' ' + size + 'px ' + MONO;
+      ctx.fillStyle = fill; ctx.textAlign = align || 'left';
+      ctx.fillText(text, x, y);
+    }
+    function fitLabel(text, x, y, maxW, start, min, fill, weight, align, fontFamily) {
+      var fam = fontFamily || SANS;
+      var size = start, t = String(text);
+      while (size > min) {
+        ctx.font = weight + ' ' + size + 'px ' + fam;
+        if (ctx.measureText(t).width <= maxW) break;
+        size -= 1;
+      }
+      ctx.font = weight + ' ' + size + 'px ' + fam;
       if (ctx.measureText(t).width > maxW) {
         while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1);
         t = t.replace(/\s+$/, '') + '…';
       }
-      reg(t, x, y, size, fill, align || 'left', weight);
-    }
-    function hr(y) {
-      ctx.strokeStyle = LINE; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(right, y); ctx.stroke();
+      ctx.fillStyle = fill; ctx.textAlign = align || 'left';
+      ctx.fillText(t, x, y);
     }
     function dash(y) {
       ctx.strokeStyle = LINE; ctx.lineWidth = 2;
       ctx.beginPath();
-      for (var x = pad; x < right; x += 16) { ctx.moveTo(x, y); ctx.lineTo(Math.min(x + 9, right), y); }
+      for (var x = 52; x < W - 52; x += 18) { ctx.moveTo(x, y); ctx.lineTo(Math.min(x + 10, W - 52), y); }
       ctx.stroke();
+      // side half-circle notches (ticket perforation)
+      [34, W - 34].forEach(function (nx) {
+        ctx.fillStyle = PAPER; ctx.beginPath(); ctx.arc(nx, y, 18, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = LINE; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(nx, y, 18, 0, Math.PI * 2); ctx.stroke();
+      });
     }
-
-    // ---- header: wordmark + report meta
-    bold('면접 전날 3분 훈련', pad, 58, 24, INK, 'left', 0.6);
-    reg('면접 피드백 리포트 · 출처 GenRank · ' + mmdd(SNAP.weekStart), right, 56, 18, MUTED, 'right', 500);
-    hr(78);
-
-    // ---- company + report no.
-    bold('내 면접 피드백 리포트', pad, 116, 19, ACCENT_INK, 'left', 0.4);
-    reg('NO. ' + String(brand.rank).padStart(2, '0') + ' · 제' + SNAP.edition + '주 · 측정 주 ' + cat.week_start, right, 116, 16, MUTED2, 'right', 500);
-    var nameSize = fitFont(ctx, brand.name, cw, 50, 28, '800');
-    bold(brand.name, pad, 172, nameSize, INK, 'left', 1.3);
-    reg((p ? p.sector + ' · ' : '') + cat.name + ' · 방법론 v' + cat.methodology_version, pad, 200, 18, MUTED, 'left', 500);
-    dash(220);
-
-    // ---- readiness hero
-    var y = 252;
-    reg('내 면접 준비도', pad, y, 20, MUTED, 'left', 600);
-    bold(pct + '%', pad, y + 72, 70, ACCENT, 'left', 1.6);
-    ctx.font = '800 70px ' + SANS;
-    var pctW = ctx.measureText(pct + '%').width;
-    bold(correct + ' / ' + TOTAL_TURNS + ' 완료', pad + pctW + 22, y + 48, 30, INK, 'left', 0.5);
-    reg(correct === 3 ? 'ALL IN' : (correct + ' / 3'), right, y + 48, 30, correct === 3 ? ACCENT : MUTED, 'right', 800);
-    var cmLines = wrapClamp(ctx, syncVerdict(correct), cw, 2);
-    cmLines.forEach(function (ln, i) { reg(ln, pad, y + 100 + i * 26, 20, INK2, 'left', 500); });
-    y += 100 + cmLines.length * 26 + 4;
-
-    if (state.challenge) {
-      var ch = state.challenge;
-      var duelTxt = pct > ch.sync ? '친구 ' + ch.sync + '% vs 나 ' + pct + '% — 내가 이겼어요!'
-        : pct === ch.sync ? '친구 ' + ch.sync + '% vs 나 ' + pct + '% — 동률!'
-        : '친구 ' + ch.sync + '% vs 나 ' + pct + '% — 친구가 앞서요';
-      ctx.fillStyle = SOFT; roundRect(ctx, pad, y, cw, 32, 10); ctx.fill();
-      reg('도전장 결과 · ' + duelTxt, pad + 14, y + 22, 18, INK, 'left', 700);
-      y += 40;
-    }
-    hr(y + 2);
-    y += 24;
-
-    // ---- 3 turn rows (compact: 1-line brief each)
-    bold('3턴 결과', pad, y + 16, 19, INK, 'left', 0.5);
-    reg('GenRank 실측 · 공개 정보', right, y + 16, 15, MUTED2, 'right', 500);
-    y += 22;
-    state.turns.forEach(function (turn, i) {
-      var a = state.answers[i] || {};
-      var ok = !!a.correct;
-      ctx.font = '800 24px ' + SANS;
-      ctx.fillStyle = ok ? '#15803D' : '#B91C1C';
-      ctx.fillText(ok ? '✓' : '✗', pad, y + 19);
-      bold(turn.label, pad + 32, y + 19, 20, INK, 'left', 0.4);
-      var bl = wrapClamp(ctx, turn.brief(ok), cw - 32, 1);
-      if (bl.length) reg(bl[0], pad + 32, y + 41, 16, MUTED, 'left', 500);
-      y += 50;
-    });
-    hr(y + 2);
-    y += 24;
-
-    // ---- 1분 답변 핵심 키워드 3개
-    bold('1분 답변 핵심 키워드 3개', pad, y + 14, 19, ACCENT_INK, 'left', 0.5);
-    reg('면접 답변용', right, y + 14, 15, MUTED2, 'right', 500);
-    y += 24;
-    var kws = answerKeywords(cat, brand, p);
-    var kwGap = 12;
-    var kwW = (cw - kwGap * 2) / 3;
-    kws.forEach(function (k, i) {
-      var kx = pad + i * (kwW + kwGap);
-      ctx.fillStyle = SOFT; roundRect(ctx, kx, y, kwW, 40, 12); ctx.fill();
-      ctx.strokeStyle = LINE; ctx.lineWidth = 2; roundRect(ctx, kx, y, kwW, 40, 12); ctx.stroke();
-      fitLabel(k, kx + 14, y + 27, kwW - 28, 20, 12, INK, 800, 'left');
-    });
-    y += 40 + 14;
-    hr(y);
-    y += 22;
-
-    // ---- 경쟁사 차별화 메모
-    bold('경쟁사 차별화 메모', pad, y + 14, 19, ACCENT_INK, 'left', 0.5);
-    reg('GenRank 실측', right, y + 14, 15, MUTED2, 'right', 500);
-    y += 24;
-    var rivalTxt;
-    if (ins.peer && ins.relation === 'co') {
-      rivalTxt = '실제 면접에서 자주 함께 비교되는 경쟁사는 ' + ins.peer.name + '입니다 (동반 언급 답변 ' + ins.answers + '건). 이 회사와 차별점을 1분 답변에 넣어 보세요.';
-    } else if (ins.peer) {
-      rivalTxt = '이번 주 뚜렷한 동반 언급 경쟁사는 없지만, 같은 카테고리 순위 이웃은 ' + ins.peer.name + '(' + ins.peer.rank + '위)입니다. 이 회사와 차별점을 1분 답변에 넣어 보세요.';
-    } else {
-      rivalTxt = '이번 주 뚜렷한 동반 언급 경쟁사가 없어요. 핵심 사업 중심으로 차별점을 정리해 보세요.';
-    }
-    ctx.font = '700 20px ' + SANS;
-    var rlines = wrapClamp(ctx, rivalTxt, cw, 2);
-    rlines.forEach(function (ln, i) { reg(ln, pad, y + 20 + i * 24, 20, INK, 'left', 700); });
-    y += rlines.length * 24 + 4;
-    if (p && p.q4 && p.q4.explain) {
-      ctx.font = '500 16px ' + SANS;
-      var qlines = wrapClamp(ctx, '면접 답변 포인트: ' + p.q4.explain, cw, 2);
-      qlines.forEach(function (ln, i) { reg(ln, pad, y + 18 + i * 21, 16, INK2, 'left', 500); });
-      y += qlines.length * 21 + 4;
-    }
-    y += 6;
-    hr(y);
-    y += 22;
-
-    // ---- 보완 포인트
-    bold('보완 포인트', pad, y + 14, 19, INK, 'left', 0.5);
-    y += 24;
-    var tipTxt = feedbackTips(cat, brand, p).slice(0, 2).map(function (t) { return '· ' + t; }).join(' ');
-    ctx.font = '500 17px ' + SANS;
-    var tlines = wrapClamp(ctx, tipTxt, cw, 2);
-    tlines.forEach(function (ln, i) { reg(ln, pad, y + 19 + i * 22, 17, INK2, 'left', 500); });
-    y += tlines.length * 22 + 4;
-    hr(y);
-    y += 20;
-
-    // ---- 3-cell GenRank summary (compact cards)
-    bold('GenRank 실측 요약', pad, y + 14, 18, INK, 'left', 0.5);
-    reg('측정 주 ' + cat.week_start, right, y + 14, 15, MUTED2, 'right', 500);
-    y += 20;
-    var colW = (cw - 24) / 3;
-    var cells = [
-      ['이번 주 순위·점수', brand.rank + '위 · ' + fmt1(brand.score) + '점', surfsText(brand)],
-      ['1위 경쟁사 · 동반 언급', (ins.peer && ins.relation === 'co') ? ins.peer.name : (ins.peer ? ins.peer.name + ' (순위 이웃)' : '—'),
-        (ins.peer && ins.relation === 'co') ? ('답변 ' + ins.answers + '개에서 함께 언급') : (ins.peer ? (ins.gapAbs + '점 차') : '동반 언급 상대 없음')],
-      ['지난주 대비 변동', ins.sd ? sdText(ins.sd) : '—', tr.short]
-    ];
-    var boxH = 92;
-    cells.forEach(function (c, i) {
-      var cx = pad + i * (colW + 12);
-      ctx.fillStyle = '#FAFAFA';
-      roundRect(ctx, cx, y, colW, boxH, 12); ctx.fill();
+    function hair(y) {
       ctx.strokeStyle = LINE; ctx.lineWidth = 2;
-      roundRect(ctx, cx, y, colW, boxH, 12); ctx.stroke();
-      reg(c[0], cx + 12, y + 23, 13, MUTED, 'left', 600);
-      fitLabel(c[1], cx + 12, y + 52, colW - 24, 20, 13, INK, 800, 'left');
-      fitLabel(c[2], cx + 12, y + 76, colW - 24, 13, 10, MUTED, 500, 'left');
-    });
-    y += boxH + 14;
+      ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(right, y); ctx.stroke();
+    }
+    function stamp(cx, cy, top, sub) {
+      ctx.save();
+      ctx.translate(cx, cy); ctx.rotate(-6 * Math.PI / 180);
+      ctx.strokeStyle = STAMP; ctx.lineWidth = 5;
+      roundRect(ctx, -86, -50, 172, 100, 16); ctx.stroke();
+      ctx.lineWidth = 1.6; roundRect(ctx, -77, -41, 154, 82, 10); ctx.stroke();
+      ctx.fillStyle = STAMP; ctx.textAlign = 'center';
+      ctx.font = '800 32px ' + SANS; ctx.fillText(top, 0, 6);
+      ctx.font = '700 19px ' + MONO; ctx.fillText(sub, 0, 32);
+      ctx.restore();
+    }
 
-    // ---- footer (fixed bottom block)
-    var fy = 1212;
-    hr(fy);
-    bold('출처: GenRank.com', pad, fy + 36, 22, INK, 'left', 0.6);
-    reg('측정 주 ' + cat.week_start + ' · 제' + SNAP.edition + '주 · 방법론 v' + cat.methodology_version, right, fy + 34, 16, MUTED, 'right', 500);
-    reg('AI 언급 순위·경쟁사·언급 지표는 GenRank.com API 실측, 핵심 사업·실전 질문은 공개 정보 기반 참고용입니다.', pad, fy + 64, 15, MUTED, 'left', 400);
+    // ---- 1. ticket header: wordmark + serial
+    bold('면접 패스', pad, 90, 30, INK, 'left', 0.7);
+    mono('INTERVIEW PASS', pad + 146, 90, 15, STAMP_INK, 'left', 700);
+    mono(serialNo(), right - 44, 90, 17, INK2, 'right', 600);
+    dash(120);
+
+    // ---- 2. company + vermilion stamp
+    reg('면접 전날 3분 면접 패스 · 수험표', pad, 162, 19, GREEN, 'left', 700);
+    var nameSize = fitFont(ctx, brand.name, cw - 220, 52, 30, '800');
+    bold(brand.name, pad, 224, nameSize, INK, 'left', 1.3);
+    reg((p ? p.sector + ' · ' : '') + cat.name + ' · 측정 주 ' + cat.week_start + ' · 방법론 v' + cat.methodology_version,
+      pad, 256, 18, MUTED, 'left', 500);
+    stamp(right - 96, 196, correct === 3 ? 'ALL PASS' : 'PASS', correct + ' / ' + TOTAL_TURNS);
+
+    // ---- 3. readiness hero
+    var y = 322;
+    reg('내 면접 준비도', pad, y, 19, MUTED, 'left', 600);
+    bold(pct + '%', pad, y + 72, 66, GREEN, 'left', 1.4);
+    ctx.font = '800 66px ' + SANS;
+    var pctW = ctx.measureText(pct + '%').width;
+    bold(correct + ' / ' + TOTAL_TURNS + ' 완료', pad + pctW + 22, y + 50, 28, INK, 'left', 0.5);
+    reg('GenRank 실측 · 출처 GenRank.com', right, y + 48, 16, MUTED, 'right', 500);
+    var cmLines = wrapClamp(ctx, syncVerdict(correct), cw, 2);
+    cmLines.forEach(function (ln, i) { reg(ln, pad, y + 102 + i * 26, 19, INK2, 'left', 500); });
+    y += 102 + cmLines.length * 26 + 6;
+    dash(y + 10);
+
+    // ---- 4. 독자 계산 인사이트: 경쟁사 묶임 지수 + 4주 흐름 성향
+    y += 32;
+    var boxTop = y;
+    var boxH = lk.has ? 214 : 132;
+    ctx.fillStyle = SOFT; roundRect(ctx, pad, boxTop, cw, boxH, 18); ctx.fill();
+    reg('독자 계산 인사이트 · 경쟁사 묶임 지수', pad + 20, boxTop + 30, 18, GREEN, 'left', 800);
+    var tlabel = lk.typeLabel;
+    ctx.font = '800 17px ' + SANS;
+    var tw = ctx.measureText(tlabel).width + 26;
+    ctx.fillStyle = lk.type === 'focus' ? STAMP : (lk.type === 'broad' ? GREEN : MUTED);
+    roundRect(ctx, right - 20 - tw, boxTop + 12, tw, 28, 14); ctx.fill();
+    reg(tlabel, right - 20 - tw / 2, boxTop + 32, 17, '#FFFEFB', 'center', 800);
+    if (lk.has) {
+      bold(lk.pctTxt + '%', pad + 20, boxTop + 104, 54, INK, 'left', 1);
+      ctx.font = '800 54px ' + SANS;
+      var lw2 = ctx.measureText(lk.pctTxt + '%').width;
+      var tx = pad + 20 + lw2 + 22;
+      fitLabel('‘' + lk.rivalName + '’와 함께 언급된 답변 비율', tx, boxTop + 76, right - tx - 16, 22, 15, INK, 800, 'left');
+      mono(lk.shared + ' ÷ (' + lk.self + ' + ' + lk.rival + ' − ' + lk.shared + ') = ' + lk.union + '답변 중 ' + lk.shared + '답변', tx, boxTop + 106, 16, INK2, 'left', 600);
+      if (lk.median !== null) {
+        reg('카테고리 중앙값 ' + lk.median.toFixed(1) + '% 대비 ' + (lk.delta >= 0 ? '+' : '') + lk.delta.toFixed(1) + '%p · 이 주제 ' + lk.n + '곳 중 ' + (lk.tied ? '공동 ' : '') + lk.rank + '위 · 4주 창 ' + lk.windowFrom + '~' + lk.windowTo,
+          tx, boxTop + 130, 15, MUTED, 'left', 500);
+      }
+      var advLines = wrapClamp(ctx, lk.advice, cw - 40, 2);
+      advLines.forEach(function (ln, i) { reg(ln, pad + 20, boxTop + 172 + i * 24, 18, INK, 'left', 600); });
+      if (mom && mom.change_pct !== null && mom.change_pct !== undefined) {
+        var msign = mom.change_pct >= 0 ? '+' : '';
+        mono(mom.label + ' · 4주 ' + msign + mom.change_pct + '% · 변동폭 ' + mom.range_pct + '%', right - 20, boxTop + 104, 16, STAMP_INK, 'right', 700);
+      }
+    } else {
+      reg('이번 주 동반 언급 1위 기록이 없어 4주 동반 언급 그래프 지수를 계산할 수 없어요.', pad + 20, boxTop + 70, 19, INK, 'left', 600);
+      var adv0 = wrapClamp(ctx, lk.advice, cw - 40, 2);
+      adv0.forEach(function (ln, i) { reg(ln, pad + 20, boxTop + 102 + i * 24, 17, INK2, 'left', 500); });
+    }
+    y = boxTop + boxH + 26;
+
+    // ---- 5. 1분 자기소개 초안 (centerpiece) — green-tinted answer panel
+    reg('1분 자기소개 초안 · 3문장', pad, y + 12, 20, GREEN, 'left', 800);
+    reg('칩 선택 반영', right, y + 12, 15, MUTED, 'right', 500);
+    y += 26;
+    var ansTop = y;
+    var ansPad = 22;
+    var sentMaxW = cw - ansPad * 2 - 40;
+    ctx.font = '600 22px ' + SANS;
+    var blocks = draft.map(function (s) { return wrapClamp(ctx, s, sentMaxW, 2); });
+    var lineH = 32, sentGap = 12;
+    var ansH = ansPad * 2;
+    blocks.forEach(function (b) { ansH += b.length * lineH + sentGap; });
+    ctx.fillStyle = GREEN_SOFT; roundRect(ctx, pad, ansTop, cw, ansH, 18); ctx.fill();
+    ctx.strokeStyle = GREEN; ctx.lineWidth = 1.6; roundRect(ctx, pad, ansTop, cw, ansH, 18); ctx.stroke();
+    var yy = ansTop + ansPad + 22;
+    blocks.forEach(function (b, i) {
+      bold(String(i + 1), pad + ansPad + 10, yy, 21, GREEN, 'center', 0.3);
+      b.forEach(function (ln, k) { reg(ln, pad + ansPad + 40, yy + k * lineH, 22, INK, 'left', 600); });
+      yy += b.length * lineH + sentGap;
+    });
+    y = ansTop + ansH + 26;
+
+    // ---- 6. compact: 3-turn result + keywords + tips
+    var okCount = 0;
+    state.turns.forEach(function (turn, i) { if (state.answers[i] && state.answers[i].correct) okCount += 1; });
+    var turnTxt = state.turns.map(function (turn, i) {
+      return (state.answers[i] && state.answers[i].correct ? '✓ ' : '✗ ') + turn.label;
+    }).join('   ');
+    fitLabel('3턴 결과  ' + turnTxt, pad, y, cw, 17, 12, INK2, 700, 'left');
+    y += 16;
+    var kwW = (cw - 16) / 3;
+    kws.forEach(function (k, i) {
+      var kx = pad + i * (kwW + 8);
+      ctx.fillStyle = SOFT; roundRect(ctx, kx, y, kwW, 38, 12); ctx.fill();
+      ctx.strokeStyle = LINE; ctx.lineWidth = 1.6; roundRect(ctx, kx, y, kwW, 38, 12); ctx.stroke();
+      fitLabel(k, kx + 12, y + 25, kwW - 24, 18, 12, INK, 800, 'left');
+    });
+    y += 52;
+    ctx.font = '500 16px ' + SANS;
+    var tipTxt = tips.map(function (t) { return '· ' + t; }).join('  ');
+    var tipLines = wrapClamp(ctx, tipTxt, cw, 2);
+    tipLines.forEach(function (ln, i) { reg(ln, pad, y + 14 + i * 21, 16, MUTED, 'left', 500); });
+
+    // ---- 7. fixed footer
+    var fy = 1198;
+    dash(fy);
+    bold('출처: GenRank.com', pad, fy + 38, 22, INK, 'left', 0.6);
+    reg('측정 주 ' + cat.week_start + ' · 제' + SNAP.edition + '주 · 방법론 v' + cat.methodology_version, right, fy + 36, 16, MUTED, 'right', 500);
+    reg('AI 언급 순위·경쟁사·묶임 지수는 GenRank.com API v2 실측(4주 그래프 2026-11-29~2026-12-20), 핵심 사업·실전 질문은 공개 정보 기반 참고용입니다.',
+      pad, fy + 66, 14, MUTED, 'left', 400);
     var shortUrl = (CONFIG.baseUrl || '').replace(/^https?:\/\//, '');
     var brandMode = PAGE.mode === 'brand' && PAGE.categoryKey && PAGE.brandSlug;
     if (brandMode) shortUrl += 'c/' + PAGE.categoryKey + '/' + PAGE.brandSlug + '/';
-    else if (PAGE.mode === 'category' || !state.profile) shortUrl += 'c/' + cat.key + '/';
     else shortUrl += '?company=' + encodeURIComponent(companyQueryId());
     var chTxt = '친구 도전장 · ?challenge=' + companyQueryId() + '&sync=' + pct + '&turns=' + correct;
-    ctx.font = '400 15px ' + SANS;
-    var chW = ctx.measureText(chTxt).width;
-    var urlMax = cw - chW - 20;
-    var urlSize = fitFont(ctx, shortUrl, urlMax, 16, 10, '400');
-    reg(shortUrl, pad, fy + 92, urlSize, MUTED2, 'left', 400);
-    reg(chTxt, right, fy + 92, 15, MUTED2, 'right', 400);
+    fitLabel(shortUrl, pad, fy + 96, cw - 300, 16, 10, MUTED, 500, 'left');
+    fitLabel(chTxt, right, fy + 96, 300, 15, 10, MUTED, 500, 'right');
   }
 
   function savePng() {
@@ -3301,13 +3678,13 @@
       var canvas = document.createElement('canvas');
       drawReceiptCard(canvas);
       var qid = state.profile ? state.profile.id : (state.cat.key + '-' + state.brand.rank);
-      var filename = 'interview-feedback_' + qid + '.png';
+      var filename = 'interview-pass_' + qid + '.png';
       function download(url, revoke) {
         var a = document.createElement('a');
         a.href = url; a.download = filename;
         document.body.appendChild(a); a.click(); document.body.removeChild(a);
         if (revoke) setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
-        setResultMsg('면접 피드백 카드 PNG를 저장했어요 (1080×1350).', false);
+        setResultMsg('면접 패스 PNG를 저장했어요 (1080×1350).', false);
       }
       if (canvas.toBlob) {
         canvas.toBlob(function (blob) {
@@ -3318,7 +3695,7 @@
         download(canvas.toDataURL('image/png'), false);
       }
     } catch (e) {
-      setResultMsg('면접 피드백 카드를 그리지 못했어요. (' + (e && e.message ? e.message : 'canvas 오류') + ')', true);
+      setResultMsg('면접 패스를 그리지 못했어요. (' + (e && e.message ? e.message : 'canvas 오류') + ')', true);
     }
   }
 
@@ -4014,7 +4391,7 @@
     var art = ce('article', 'print-sheet');
     art.id = 'drill-print-sheet';
     var head = ce('header', 'print-sheet__head');
-    head.appendChild(ce('p', 'print-sheet__kicker', '심화 50문제+ 최종 모의면접 피드백 · 면접 전날 3분 훈련'));
+    head.appendChild(ce('p', 'print-sheet__kicker', '심화 50문제+ 최종 모의면접 피드백 · 면접 패스'));
     head.appendChild(ce('h2', 'print-sheet__title', d.brand.name));
     head.appendChild(ce('p', 'print-sheet__meta', st.answered + ' / ' + st.total + '문항 완료 · 정답 ' + st.correct + '개 · 정답률 ' + st.pct + '% · 측정 주 ' + d.cat.week_start));
     art.appendChild(head);
