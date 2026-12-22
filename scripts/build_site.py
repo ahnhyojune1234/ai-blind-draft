@@ -437,7 +437,8 @@ def enrich_with_graph(snapshot: dict) -> dict:
         gp = GRAPH_DIR / f"{cat['key']}_graph.json"
         graph = json.loads(gp.read_text(encoding="utf-8")) if gp.exists() else None
         win = (graph.get("window") or {}) if graph else {
-            "from_week": snapshot.get("previous_week") or "2026-11-29",
+            "from_week": ((cat.get("history_weeks") or [])[-4]["week_start"]
+                          if len(cat.get("history_weeks") or []) >= 4 else snapshot.get("previous_week") or "2026-11-29"),
             "to_week": snapshot.get("week_start"), "weeks": 4}
         nodes = {n["id"]: n for n in graph.get("nodes", [])} if graph else {}
         by_name = {n["name"]: n for n in graph.get("nodes", [])} if graph else {}
@@ -489,7 +490,103 @@ def enrich_with_graph(snapshot: dict) -> dict:
         for b in cat["pool"]:
             lk = (b.get("co_top") or {}).get("lock")
             b["lock_type"] = lk["type"] if lk else "none"
+        # v13: category momentum spread — used by the 2-axis 포지션 매트릭스 (x=묶임, y=4주 변동폭)
+        ranges = sorted(float(b["momentum"]["range_pct"]) for b in cat["pool"]
+                        if (b.get("momentum") or {}).get("range_pct") is not None)
+        if ranges:
+            rn = len(ranges)
+            rmed = round((ranges[(rn - 1) // 2] + ranges[rn // 2]) / 2 if rn % 2 == 0 else ranges[rn // 2], 1)
+            cat["momentum_stats"] = {"range_median": rmed, "range_max": max(ranges), "n": rn}
+            if cat.get("lock_stats") is not None:
+                cat["lock_stats"]["range_median"] = rmed
+        else:
+            cat["momentum_stats"] = None
     return snapshot
+
+
+# --------------------------------------------------------------------------- #
+# v13: 「데이터가 먼저 찾아낸 의외의 패턴 3가지」 — cross-brand deterministic
+# discoveries computed over ALL 144 brands (18 categories × 8).
+#   1) rival_lock   — 카테고리 3위 이내 중 (경쟁사 묶임 지수 − 카테고리 중앙값) 최대
+#   2) standalone   — 카테고리 3위 이내 중 (경쟁사 묶임 지수 − 카테고리 중앙값) 최소
+#   3) momentum     — 144개 전체에서 |4주 점수 변화율| 최대 ↔ 같은 카테고리 가장 잔잔한 브랜드
+# Numbers are the same lock (Jaccard) + momentum values already derived above —
+# nothing is fabricated, and every card links to the brand's GenRank page.
+# --------------------------------------------------------------------------- #
+DISCOVERY_META = {
+    "rival_lock": {"num": "01", "kicker": "의외의 경쟁사 고착도", "tag": "Jaccard 4주"},
+    "standalone": {"num": "02", "kicker": "의외의 독립 포지션", "tag": "중앙값 대비"},
+    "momentum": {"num": "03", "kicker": "4주 변동폭 최대 vs 최저", "tag": "최근 5개 측정 주"},
+}
+
+
+def _momentum_pts(brand: dict) -> list[dict]:
+    hist = [h for h in (brand.get("history") or []) if isinstance(h.get("score"), (int, float))]
+    return hist[-5:]
+
+
+def compute_discoveries(snapshot: dict) -> list[dict]:
+    rows: list[dict] = []
+    for c in snapshot["categories"]:
+        for b in c["pool"]:
+            rows.append({"cat": c, "brand": b, "lk": (b.get("co_top") or {}).get("lock"),
+                         "m": b.get("momentum") or {}})
+    top3 = [r for r in rows if r["lk"] and r["brand"]["rank"] <= 3]
+    if not top3:
+        return []
+    tight = max(top3, key=lambda r: (r["lk"]["delta"], -r["brand"]["rank"], r["brand"]["name"]))
+    standalone = min(top3, key=lambda r: (r["lk"]["delta"], r["brand"]["rank"], r["brand"]["name"]))
+    moving = [r for r in rows if r["m"].get("change_pct") is not None]
+    swing = max(moving, key=lambda r: (abs(r["m"]["change_pct"]), -r["brand"]["rank"], r["brand"]["name"]))
+    peers = [r for r in moving if r["cat"]["key"] == swing["cat"]["key"] and r["brand"]["id"] != swing["brand"]["id"]]
+    steady = min(peers, key=lambda r: (r["m"]["range_pct"], abs(r["m"]["change_pct"]), r["brand"]["name"])) if peers else None
+
+    def base(kind: str, r: dict) -> dict:
+        b, c = r["brand"], r["cat"]
+        return {"id": kind, "num": DISCOVERY_META[kind]["num"], "kicker": DISCOVERY_META[kind]["kicker"],
+                "tag": DISCOVERY_META[kind]["tag"], "cat_key": c["key"], "cat_name": c["name"],
+                "brand_id": b["id"], "brand_name": b["name"], "brand_slug": b.get("slug"),
+                "rank": b["rank"], "score": round(float(b["score"]), 1), "gr_url": b["gr_url"]}
+
+    lock_t = base("rival_lock", tight)
+    lk = tight["lk"]
+    lock_t.update({
+        "pct": lk["pct"], "median": lk["median"], "delta": lk["delta"], "shared": lk["shared"],
+        "self": lk["self"], "rival_answers": lk["rival"], "union": lk["union"],
+        "rival": (tight["brand"].get("co_top") or {}).get("name"),
+        "window_from": lk["window_from"], "window_to": lk["window_to"], "n": lk["n"],
+        "lock_rank": lk["rank"], "lock_tied": bool(lk.get("tied")),
+    })
+
+    lock_s = base("standalone", standalone)
+    lk2 = standalone["lk"]
+    m2 = standalone["m"]
+    lock_s.update({
+        "pct": lk2["pct"], "median": lk2["median"], "delta": lk2["delta"], "shared": lk2["shared"],
+        "self": lk2["self"], "rival_answers": lk2["rival"], "union": lk2["union"],
+        "rival": (standalone["brand"].get("co_top") or {}).get("name"),
+        "window_from": lk2["window_from"], "window_to": lk2["window_to"], "n": lk2["n"],
+        "momentum_label": m2.get("label"), "change_pct": m2.get("change_pct"), "range_pct": m2.get("range_pct"),
+    })
+
+    mom = base("momentum", swing)
+    ms = swing["m"]
+    spts = _momentum_pts(swing["brand"])
+    mom.update({
+        "change_pct": ms["change_pct"], "range_pct": ms["range_pct"], "label": ms["label"],
+        "points": ms["points"], "from_week": ms["from_week"], "to_week": ms["to_week"],
+        "first_score": round(float(spts[0]["score"]), 1) if spts else None,
+        "last_score": round(float(spts[-1]["score"]), 1) if spts else None,
+    })
+    if steady:
+        sb = steady["brand"]
+        sm = steady["m"]
+        mom["compare"] = {"brand_id": sb["id"], "brand_name": sb["name"], "brand_slug": sb.get("slug"),
+                           "rank": sb["rank"], "gr_url": sb["gr_url"], "change_pct": sm["change_pct"],
+                           "range_pct": sm["range_pct"], "label": sm["label"], "points": sm["points"]}
+    else:
+        mom["compare"] = None
+    return [lock_t, lock_s, mom]
 
 
 def rival_lock_of(cat: dict, brand: dict) -> dict:
@@ -524,6 +621,185 @@ def momentum_line(brand: dict) -> str:
         return "최근 4주 기록 없음"
     sign = "+" if m["change_pct"] >= 0 else ""
     return f"{m['label']} · 최근 4주 점수 {sign}{m['change_pct']}% · 변동폭 {m['range_pct']}%"
+
+
+# --------------------------------------------------------------------------- #
+# v13: clean consumer-app components — D-day bar, discovery cards, 2-axis matrix
+# --------------------------------------------------------------------------- #
+MILESTONES = (
+    {"day": -7, "code": "D-7", "title": "경쟁사 차별화", "desc": "1턴 경쟁사 차별화 + 차별점 한 문장 정리 (20분)"},
+    {"day": -3, "code": "D-3", "title": "답변 조립기 다듬기", "desc": "1분 답변 조립기 3문장 소리 내어 3번 말해 보기 (20분)"},
+    {"day": -1, "code": "D-1", "title": "50문제+ 취약 복습", "desc": "심화 50문제+에서 틀린 취약 주제만 다시 풀기 (40분)"},
+    {"day": 0, "code": "당일", "title": "A4 1장 치트시트", "desc": "인쇄한 A4 1장 치트시트만 훑고 입장 (10분)"},
+)
+
+
+def week_badge_text(snapshot: dict) -> str:
+    edition = str(snapshot.get("edition", ""))
+    if len(edition) == 7 and edition[4] == "-":
+        edition = edition[:4] + "-W" + edition[5:]
+    return f"{edition} · 매주 월요일 새 데이터 갱신"
+
+
+def milestones_list_html(prefix: str = "dday") -> str:
+    items = "".join(
+        f'<li class="mile" data-day="{m["day"]}"><span class="mile__code">{esc(m["code"])}</span>'
+        f'<span class="mile__body"><b>{esc(m["title"])}</b><span>{esc(m["desc"])}</span></span></li>'
+        for m in MILESTONES
+    )
+    return f'<ol class="miles" id="{prefix}-miles" aria-label="면접 D-day 복습 일정 4단계">{items}</ol>'
+
+
+def dday_bar_html(snapshot: dict) -> str:
+    """v13: top-of-home 「내 면접 준비 D-day 바」 — visible without scrolling.
+    Server-rendered shell (weekly snapshot badge + fallback line + milestones);
+    src/app.js replaces #dday-bar-inner with the first-time quick-setter or the
+    returning-visitor D-day summary (D-X · 기업 · 오답 N개 · 준비도 +X%p · streak)."""
+    return f'''<section class="ddaybar" id="dday-bar" aria-label="내 면접 준비 D-day 바">
+  <div class="ddaybar__inner" id="dday-bar-inner">
+    <div class="ddaybar__row">
+      <p class="ddaybar__weekly" id="week-badge"><b>{esc(week_badge_text(snapshot))}</b><span>출처 GenRank · 측정 주 {esc(snapshot['week_start'])}</span></p>
+      <p class="ddaybar__fallback">면접일을 넣으면 D-day와 오늘 할 일 1개를 바로 추천해요.</p>
+    </div>
+    {milestones_list_html("dday")}
+  </div>
+</section>'''
+
+
+def discovery_cards_html(snapshot: dict, slug_map: dict) -> str:
+    discs = snapshot.get("discoveries") or []
+    cats = {c["key"]: c for c in snapshot["categories"]}
+    cards = []
+    for d in discs:
+        cat = cats[d["cat_key"]]
+        brand = next(b for b in cat["pool"] if b["id"] == d["brand_id"])
+        page_href = brand_page_rel(cat, brand, slug_map, "./")
+        if d["id"] == "rival_lock":
+            metric = f'{d["pct"]:.1f}%'
+            metric_sub = f'중앙값 {d["median"]:.1f}% 대비 +{d["delta"]:.1f}%p'
+            line = (f'‘{d["brand_name"]}’(이 주제 {d["rank"]}위)는 ‘{d["rival"]}’의 4주 답변 그래프에서 '
+                    f'{d["union"]}답변 중 {d["shared"]}답변에 함께 등장했어요.')
+            formula = (f'함께 언급 {d["shared"]} ÷ 합집합 {d["union"]} ({d["self"]} + {d["rival_answers"]} − {d["shared"]}) '
+                       f'= {d["pct"]:.1f}% · 중앙값 {d["median"]:.1f}% 대비 +{d["delta"]:.1f}%p')
+            why = f'지원자는 예상보다 훨씬 자주 ‘{d["rival"]}’과 비교 질문을 받습니다. 차별화 한 문장을 꼭 준비하세요.'
+            compare_html = ""
+        elif d["id"] == "standalone":
+            metric = f'{d["pct"]:.1f}%'
+            metric_sub = f'중앙값 {d["median"]:.1f}% 대비 {d["delta"]:.1f}%p'
+            line = (f'{d["cat_name"]} {d["rank"]}위 ‘{d["brand_name"]}’는 AI 답변에서 특정 경쟁사보다 '
+                    f'단독으로 불리는 비중이 눈에 띄게 커요.')
+            formula = (f'함께 언급 {d["shared"]} ÷ 합집합 {d["union"]} ({d["self"]} + {d["rival_answers"]} − {d["shared"]}) '
+                       f'= {d["pct"]:.1f}% · 중앙값 {d["median"]:.1f}% 대비 {d["delta"]:.1f}%p')
+            why = (f'‘{d["rival"]}’ 같은 특정 경쟁사보다 산업 전반의 역할·성장성을 묻는 질문이 중심이에요. '
+                   f'최근 4주 흐름도 {d["change_pct"]:+.1f}%({d["momentum_label"]})로 함께 말하면 좋아요.')
+            compare_html = ""
+        else:
+            cmp = d.get("compare") or {}
+            metric = f'{d["change_pct"]:+.1f}%'
+            metric_sub = f'변동폭 {d["range_pct"]:.1f}% · {d["label"]}'
+            line = (f'‘{d["brand_name"]}’({d["cat_name"]} {d["rank"]}위)는 최근 {d["points"]}개 측정 주 동안 '
+                    f'{d["first_score"]:.1f} → {d["last_score"]:.1f}점으로 변했어요.')
+            formula = (f'({d["last_score"]:.1f} − {d["first_score"]:.1f}) ÷ {d["first_score"]:.1f} = '
+                       f'{d["change_pct"]:+.1f}% · 변동폭 (최대−최소)÷평균 = {d["range_pct"]:.1f}%')
+            why = '최근 4주간 언급 비중이 크게 바뀐 기업이라 최신 이슈·신제품 질문 대비가 유리해요.'
+            if cmp:
+                compare_html = (
+                    f'<div class="disc-card__compare"><span>같은 주제 가장 잔잔한 ‘{esc(cmp["brand_name"])}’는 '
+                    f'{cmp["change_pct"]:+.1f}% · 변동폭 {cmp["range_pct"]:.1f}%({esc(cmp["label"])})</span>'
+                    f'<a class="disc-card__link" href="{esc(cmp["gr_url"])}" target="_blank" rel="noopener">GenRank 원본 ↗</a></div>'
+                )
+            else:
+                compare_html = ""
+        cards.append(
+            f'<article class="disc-card" data-disc="{esc(d["id"])}">'
+            f'<div class="disc-card__top"><span class="disc-card__kicker">발견 {esc(d["num"])} · {esc(d["kicker"])}</span>'
+            f'<span class="disc-card__tag">{esc(d["tag"])}</span></div>'
+            f'<p class="disc-card__brand">{esc(d["brand_name"])}<span>{esc(dir_label(cat))} {d["rank"]}위</span></p>'
+            f'<p class="disc-card__metric"><b>{esc(metric)}</b><span>{esc(metric_sub)}</span></p>'
+            f'<p class="disc-card__line">{esc(line)}</p>'
+            f'<p class="disc-card__formula">{esc(formula)}</p>'
+            f'<p class="disc-card__why">{esc(why)}</p>'
+            f'{compare_html}'
+            f'<div class="disc-card__foot">'
+            f'<button type="button" class="btn btn--sm btn--primary disc-go" data-category="{esc(cat["key"])}" '
+            f'data-entity-id="{esc(brand["id"])}" data-company-id="{esc(d["brand_slug"] or d["brand_id"])}">3분 훈련 시작 →</button>'
+            f'<a class="disc-card__link" href="{esc(d["gr_url"])}" target="_blank" rel="noopener">GenRank 원본 ↗</a>'
+            f'<a class="disc-card__link" href="{esc(page_href)}">회사 페이지</a>'
+            f'</div>'
+            f'</article>'
+        )
+    return f'''<section class="discoveries" id="discoveries" aria-labelledby="discoveries-title">
+  <div class="discoveries__head">
+    <p class="discoveries__eyebrow">데이터가 먼저 찾아낸 의외의 패턴 3가지</p>
+    <h2 id="discoveries-title">144개 브랜드를 4주 그래프로 전수 계산해 보니</h2>
+    <p class="discoveries__note">경쟁사 묶임 지수(4주 Jaccard)와 4주 흐름 변동폭을 18개 주제 144개 브랜드에서 비교해 자동으로 찾은 값입니다 · 측정 주 {esc(snapshot['week_start'])} · 새 API 호출 없음</p>
+  </div>
+  <div class="discoveries__rail" id="discoveries-rail">{"".join(cards)}</div>
+</section>'''
+
+
+def _pm_scale(cat: dict, brand: dict):
+    lk = (brand.get("co_top") or {}).get("lock")
+    mom = brand.get("momentum") or {}
+    lmed = (cat.get("lock_stats") or {}).get("median")
+    rmed = (cat.get("momentum_stats") or {}).get("range_median")
+    rmax = (cat.get("momentum_stats") or {}).get("range_max") or 20.0
+    y_max = max(20.0, float(-(-int(rmax * 1.15) // 10) * 10))  # ceil to 10, +15% headroom
+    return lk, mom, lmed, rmed, y_max
+
+
+# 2-axis mini matrix geometry (viewBox 340×214) — shared by SSR brand page & JS result
+def position_matrix_svg(cat: dict, brand: dict, *, svg_id: str = "brand-position-svg") -> str:
+    lk, mom, lmed, rmed, y_max = _pm_scale(cat, brand)
+    X0, X1, Y0, Y1 = 54.0, 324.0, 26.0, 150.0
+
+    def px(pct: float) -> float:
+        return round(X0 + max(0.0, min(100.0, pct)) / 100.0 * (X1 - X0), 1)
+
+    def py(rng: float) -> float:
+        return round(Y1 - max(0.0, min(y_max, rng)) / y_max * (Y1 - Y0), 1)
+
+    rng = mom.get("range_pct")
+    pct_txt = f"{lk['pct']:.1f}%" if lk else "기록 없음"
+    rng_txt = f"{rng:.1f}%" if rng is not None else "—"
+    lmed_txt = f"{lmed:.1f}%" if lmed is not None else "—"
+    rmed_txt = f"{rmed:.1f}%" if rmed is not None else "—"
+    aria = (f"포지션 매트릭스 — {brand['name']}: 경쟁사 묶임 {pct_txt}, 카테고리 중앙값 {lmed_txt}; "
+            f"4주 변동폭 {rng_txt}, 카테고리 중앙값 {rmed_txt}")
+    parts = [
+        f'<svg id="{esc(svg_id)}" class="pmsvg" viewBox="0 0 340 214" role="img" focusable="false" '
+        f'aria-label="{esc(aria)}">'
+    ]
+    parts.append(f'<text class="pm__cap" x="{X0:.0f}" y="14">↑ 4주 변동폭 (안정 ↔ 변동) · 최대 {y_max:.0f}%</text>')
+    parts.append(f'<line class="pm__axis" x1="{X0}" y1="{Y1}" x2="{X1}" y2="{Y1}"/>')
+    parts.append(f'<line class="pm__axis" x1="{X0}" y1="{Y1}" x2="{X0}" y2="{Y0}"/>')
+    parts.append(f'<line class="pm__grid" x1="{px(50):.1f}" y1="{Y0}" x2="{px(50):.1f}" y2="{Y1}"/>')
+    mx = px(lmed) if lmed is not None else None
+    my = py(rmed) if rmed is not None else None
+    if mx is not None:
+        parts.append(f'<line class="pm__guide" x1="{mx}" y1="{Y0}" x2="{mx}" y2="{Y1}" stroke-dasharray="3 3"/>')
+    if my is not None:
+        parts.append(f'<line class="pm__guide" x1="{X0}" y1="{my}" x2="{X1}" y2="{my}" stroke-dasharray="3 3"/>')
+    if mx is not None and my is not None:
+        parts.append(f'<circle class="pm__median" cx="{mx}" cy="{my}" r="4.5"><title>카테고리 중앙값: 묶임 {lmed:.1f}% · 변동폭 {rmed:.1f}%</title></circle>')
+        parts.append(f'<text class="pm__label" x="{mx + 7:.1f}" y="{my - 6:.1f}">중앙값 {lmed:.1f}% · {rmed:.1f}%</text>')
+    if lk and rng is not None:
+        bx, by = px(lk["pct"]), py(rng)
+        anchor = "end" if bx > 250 else "start"
+        lx = bx - 9 if anchor == "end" else bx + 9
+        parts.append(f'<circle class="pm__brand" cx="{bx}" cy="{by}" r="7"><title>{esc(brand["name"])}: 묶임 {lk["pct"]:.1f}% · 변동폭 {rng:.1f}%</title></circle>')
+        parts.append(f'<text class="pm__label pm__label--brand" text-anchor="{anchor}" x="{lx:.1f}" y="{by - 9:.1f}">{esc(brand["name"])}</text>')
+    elif rng is not None:
+        bx, by = px(50), py(rng)
+        parts.append(f'<circle class="pm__brand pm__brand--open" cx="{bx}" cy="{by}" r="7"><title>{esc(brand["name"])}: 묶임 기록 없음 · 변동폭 {rng:.1f}%</title></circle>')
+        parts.append(f'<text class="pm__label pm__label--brand" x="{bx + 9:.1f}" y="{by - 9:.1f}">{esc(brand["name"])} · 묶임 기록 없음</text>')
+    parts.append(f'<text class="pm__cap" x="{X0:.0f}" y="168">← 경쟁사 묶임 낮음 · 독립 인지도형</text>')
+    parts.append(f'<text class="pm__cap" x="{X1:.0f}" y="168" text-anchor="end">비교 집중형 · 높음 →</text>')
+    pct_txt = f"{lk['pct']:.1f}%" if lk else "기록 없음"
+    parts.append(f'<text class="pm__cap pm__cap--strong" x="{X0:.0f}" y="188">가로 묶임 {pct_txt} · 세로 변동폭 {rng_txt} (중앙값 {rmed_txt})</text>')
+    parts.append(f'<text class="pm__cap" x="{X0:.0f}" y="205">점 = 이 회사 · ○ = 같은 주제 8곳 중앙값 · 4주 창 {esc((lk or {}).get("window_from") or "2026-11-29")}~{esc((lk or {}).get("window_to") or "2026-12-20")}</text>')
+    parts.append('</svg>')
+    return "".join(parts)
 
 
 def serial_no(snapshot: dict, config: dict | None = None) -> str:
@@ -697,7 +973,7 @@ def head_html(*, title: str, desc: str, canonical: str, og_image: str, og_title:
 <meta name="twitter:title" content="{esc(og_title)}">
 <meta name="twitter:description" content="{esc(og_desc)}">
 <meta name="twitter:image" content="{esc(og_image)}">
-<meta name="theme-color" content="#fafafa">
+<meta name="theme-color" content="#f4f2ec">
 <meta name="color-scheme" content="light">
 <link rel="icon" href="{root}favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="{root}assets/styles.css">
@@ -1015,6 +1291,190 @@ def page_payload(config: dict, snapshot: dict, profiles_data: dict, *, mode: str
     }
 
 
+# --------------------------------------------------------------------------- #
+# v13-e: E-ink reader 4-tab shell (홈 · 회사 · 발견 · 내 기록)
+# --------------------------------------------------------------------------- #
+def monogram_of(name: str) -> str:
+    """Two-character monogram for the calm monochrome cover tiles."""
+    s = str(name or "").strip()
+    parts = [p for p in s.replace("·", " ").split() if p]
+    if len(parts) >= 2:
+        return (parts[0][0] + parts[1][0]).upper()
+    m = re.match(r"^([A-Za-z0-9]+)", s)
+    if m and len(m.group(1)) >= 2:
+        return m.group(1)[:2].upper()
+    return s[:2]
+
+
+def _default_focus_brand(snapshot: dict) -> tuple[dict, dict]:
+    cats = {c["key"]: c for c in snapshot["categories"]}
+    cat = cats.get("orgs-companies") or snapshot["categories"][0]
+    brand = next((b for b in cat["pool"] if b["name"] == "SK하이닉스"), cat["pool"][0])
+    return cat, brand
+
+
+def eink_home_view_html(snapshot: dict) -> str:
+    cat, brand = _default_focus_brand(snapshot)
+    lk = rival_lock_of(cat, brand)
+    mom = brand.get("momentum") or {}
+    chg = mom.get("change_pct")
+    trend = (("+" if (chg is not None and chg >= 0) else "") + f"{chg:.1f}%" if chg is not None else "—") + " · " + (mom.get("label") or "—")
+    lock_txt = (f"묶임 지수 {lk['pct_txt']}% ({lk['type_label']})" if lk["has"] else "묶임 지수 기록 없음")
+    edition = str(snapshot.get("edition", ""))
+    week = edition[:4] + "-W" + edition[5:] if len(edition) == 7 and edition[4] == "-" else edition
+    mono = monogram_of(brand["name"])
+    return f'''<div class="tabview tabview--home" id="view-home" data-view="home" role="tabpanel" aria-labelledby="tab-home">
+      <header class="statusbar">
+        <span class="statusbar__brand">면접 준비</span>
+        <span class="statusbar__week num" id="status-week">{esc(week)}</span>
+      </header>
+      <section class="ehero" id="ehero" aria-label="면접 D-day">
+        <p class="ehero__dday" id="hero-dday">D-day</p>
+        <button type="button" class="ehero__sub" id="hero-dday-btn" aria-expanded="false">면접일 정하기 ›</button>
+        <input type="date" class="ehero__date" id="dday-quick-date" aria-label="면접일 선택" hidden>
+      </section>
+      <div class="etiles" id="home-tiles" role="group" aria-label="준비 현황">
+        <div class="etile"><b class="etile__num" id="stat-streak">0</b><span class="etile__label">연속 준비일</span></div>
+        <div class="etile"><b class="etile__num" id="stat-done">0</b><span class="etile__label">완료한 회사</span></div>
+        <div class="etile"><b class="etile__num" id="stat-wrong">0</b><span class="etile__label">복습할 오답</span></div>
+      </div>
+      <section class="efocus" id="focus-company" aria-label="지금 준비 중인 회사">
+        <h2 class="efocus__label">지금 준비 중인 회사</h2>
+        <div class="efocus__body">
+          <div class="efocus__cover" id="focus-cover" aria-hidden="true">{esc(mono)}</div>
+          <div class="efocus__info">
+            <p class="efocus__name" id="focus-name">{esc(brand["name"])}</p>
+            <p class="efocus__meta" id="focus-meta">{esc("기업" if cat["key"] == "orgs-companies" else dir_label(cat))} · 경쟁사 {esc(lk["rival_name"] or "—")}</p>
+            <div class="pbar" id="focus-bar" role="img" aria-label="면접 준비도 0%">
+              <span class="pbar__track"><span class="pbar__fill" id="focus-fill"></span></span>
+              <span class="pbar__pct num" id="focus-pct">0%</span>
+            </div>
+            <ul class="efocus__lines">
+              <li id="focus-lock">{esc(lock_txt)}</li>
+              <li id="focus-trend">최근 4주 {esc(trend)}</li>
+              <li>약 3분 소요</li>
+            </ul>
+          </div>
+        </div>
+        <button type="button" class="btn btn--primary efocus__cta" id="btn-focus-start">3분 훈련 시작</button>
+      </section>
+    </div>'''
+
+
+def companies_view_html(snapshot: dict, slug_map: dict) -> str:
+    profiles = load_profiles()
+    profiles_by_name = {p["name"]: pid for pid, p in profiles["profiles"].items()}
+    pills = [f'<button type="button" class="filterpill is-active" data-topic="all" aria-pressed="true">전체</button>']
+    rows = []
+    n_brands = 0
+    for c in snapshot["categories"]:
+        pills.append(f'<button type="button" class="filterpill" data-topic="{esc(c["key"])}" aria-pressed="false">{esc(dir_label(c))}</button>')
+        for b in c["pool"]:
+            n_brands += 1
+            lk = rival_lock_of(c, b)
+            mom = b.get("momentum") or {}
+            label = mom.get("label") or "—"
+            meta = (f"묶임 {lk['pct_txt']}% · {label}" if lk["has"] else f"묶임 기록 없음 · {label}")
+            pid = profiles_by_name.get(b["name"])
+            company_id = pid or b.get("slug") or b["id"]
+            mono = monogram_of(b["name"])
+            mono_cls = "monogram" + (" monogram--long" if len(mono) > 2 else "")
+            search_key = esc((b["name"] + " " + c["name"] + " " + dir_label(c)).lower())
+            aria = f"{b['name']} — {dir_label(c)} {b['rank']}위. {meta}. 3턴 훈련 시작"
+            rows.append(
+                f'<button type="button" class="company-row" data-category="{esc(c["key"])}" data-entity-id="{esc(b["id"])}" '
+                f'data-company-id="{esc(company_id)}" data-topic="{esc(c["key"])}" data-name="{search_key}" aria-label="{esc(aria)}">'
+                f'<span class="{mono_cls}" aria-hidden="true">{esc(mono)}</span>'
+                f'<span class="company-row__text"><span class="company-row__name">{esc(b["name"])}</span>'
+                f'<span class="company-row__meta">{esc(meta)}</span></span>'
+                f'<span class="company-row__chev" aria-hidden="true">›</span></button>'
+            )
+    n_cats = len(snapshot["categories"])
+    return f'''<div class="tabview" id="view-companies" data-view="companies" role="tabpanel" aria-labelledby="tab-companies" hidden>
+      <header class="pagehead"><h1>회사</h1><p id="company-count">{n_brands}개 브랜드 · {n_cats}개 주제</p></header>
+      <div class="searchbox"><input type="search" class="searchbox__input" id="company-search" placeholder="회사·주제 검색" aria-label="회사 검색" autocomplete="off" enterkeyhint="search"></div>
+      <div class="topicpills" id="topic-pills" role="group" aria-label="주제 필터">{"".join(pills)}</div>
+      <div class="company-list" id="company-list" role="list">{"".join(rows)}</div>
+      <p class="company-empty" id="company-empty" hidden>조건에 맞는 회사가 없어요. 검색어나 주제를 바꿔 보세요.</p>
+      {topics_section_html(snapshot, "./", title="주제별 페이지로 보기")}
+      {howto_section()}
+      {about_section(snapshot)}
+    </div>'''
+
+
+def discoveries_view_html(snapshot: dict, slug_map: dict) -> str:
+    cat, brand = _default_focus_brand(snapshot)
+    cards = discovery_cards_html(snapshot, slug_map)
+    svg = position_matrix_svg(cat, brand, svg_id="disc-position-svg")
+    return f'''<div class="tabview" id="view-discoveries" data-view="discoveries" role="tabpanel" aria-labelledby="tab-discoveries" hidden>
+      <header class="pagehead"><h1>발견</h1><p>144개 브랜드 · 4주 실측</p></header>
+      {cards}
+      <section class="disc-pos" id="discoveries-position" aria-label="포지션 매트릭스 — 경쟁사 묶임 × 4주 변동">
+        <p class="disc-pos__label" id="disc-pos-label">포지션 매트릭스 · {esc(brand["name"])}</p>
+        <p class="disc-pos__note">가로 = 경쟁사 묶임(0~100%) · 세로 = 4주 변동폭 · ○ = 같은 주제 8곳 중앙값</p>
+        <div class="pmwrap" id="disc-pm-host">{svg}</div>
+      </section>
+    </div>'''
+
+
+def records_view_html(snapshot: dict, config: dict) -> str:
+    return f'''<div class="tabview" id="view-records" data-view="records" role="tabpanel" aria-labelledby="tab-records" hidden>
+      <header class="pagehead"><h1>내 기록</h1><p>이 브라우저에만 저장</p></header>
+      <section class="rec-block" id="rec-dday" aria-label="면접 D-day 4단계">
+        <p class="rec-block__label">면접 D-day 4단계</p>
+        {milestones_list_html("rec")}
+        <div class="rec-actions">
+          <button type="button" class="btn btn--primary" id="rec-btn-ics">4단계 복습 일정 .ics 저장 (4 VEVENT)</button>
+        </div>
+        <p class="rec-msg" id="rec-ics-msg" aria-live="polite"></p>
+      </section>
+      <section class="rec-block" id="rec-answer" aria-label="저장한 1분 답변 초안">
+        <p class="rec-block__label">저장한 1분 답변 초안</p>
+        <div class="rec-draft" id="rec-draft"></div>
+        <div class="rec-actions">
+          <button type="button" class="btn" id="rec-btn-review">복습할 오답 다시 풀기</button>
+          <button type="button" class="btn" id="rec-btn-drill">50문제+ 심화 훈련</button>
+        </div>
+        <p class="rec-msg" id="rec-answer-msg" aria-live="polite"></p>
+      </section>
+      <section class="rec-block" id="rec-kit" aria-label="면접 전날 키트">
+        <p class="rec-block__label">면접 전날 키트</p>
+        <div class="rec-actions">
+          <button type="button" class="btn" id="rec-btn-cheatsheet">A4 1장 치트시트 인쇄</button>
+          <button type="button" class="btn" id="rec-btn-png">면접 패스 카드 PNG 저장 (1080×1350)</button>
+        </div>
+        <p class="rec-msg" id="rec-kit-msg" aria-live="polite"></p>
+        <div id="rec-cheatsheet-host"></div>
+        <div id="rec-print-sheet"></div>
+      </section>
+      <p class="rec-source" id="rec-source">출처: GenRank.com · 측정 주 {esc(snapshot['week_start'])} (제{esc(snapshot['edition'])}주) · 방법론 v{esc(snapshot['methodology_version'])} · 매주 월요일 갱신<br>면접 패스 · NO. 0249 · 2026-W52 · GenRank.com API v2 실측 · 핵심 사업·실전 질문은 공개 정보 기반 참고용</p>
+      {footer_html("./", snapshot, config)}
+    </div>'''
+
+
+def tabbar_html() -> str:
+    icons = {
+        "home": '<path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V21h13V9.5"/><path d="M9.5 21v-6h5v6"/>',
+        "companies": '<path d="M4 21V5.5L12 3v18"/><path d="M12 8.5h8V21"/><path d="M7 8.5h2M7 12h2M7 15.5h2M15 12.5h2M15 16h2"/><path d="M2.5 21h19"/>',
+        "discoveries": '<circle cx="12" cy="12" r="9"/><path d="m15.6 8.4-2.1 5.1-5.1 2.1 2.1-5.1 5.1-2.1Z"/>',
+        "records": '<path d="M6.5 3.5h11V21l-5.5-3.7L6.5 21V3.5Z"/><path d="M9.5 8h5"/>',
+    }
+    labels = [("home", "홈", "tab-home"), ("companies", "회사", "tab-companies"), ("discoveries", "발견", "tab-discoveries"), ("records", "내 기록", "tab-records")]
+    btns = []
+    for i, (key, label, bid) in enumerate(labels):
+        active = " is-active" if i == 0 else ""
+        sel = "true" if i == 0 else "false"
+        cur = ' aria-current="page"' if i == 0 else ""
+        btns.append(
+            f'<button type="button" class="tabbar__btn{active}" role="tab" id="{bid}" data-view="{key}" '
+            f'aria-selected="{sel}" aria-controls="view-{key}"{cur}>'
+            f'<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">{icons[key]}</svg><span>{label}</span></button>'
+        )
+    return f'''<nav class="tabbar" id="tabbar" role="tablist" aria-label="주 메뉴">
+  {"".join(btns)}
+</nav>'''
+
+
 def build_index(snapshot: dict, config: dict, profiles_data: dict, slug_map: dict) -> str:
     base = config["base_url"]
     cats_by_key = {c["key"]: c for c in snapshot["categories"]}
@@ -1052,35 +1512,26 @@ def build_index(snapshot: dict, config: dict, profiles_data: dict, slug_map: dic
                      og_image=base + "og/home.png", og_title=og_title, og_desc=og_desc,
                      root=root, jsonld=jsonld, site_name=config["site_name"])
     payload = page_payload(config, snapshot, profiles_data, mode="index", cats=cats, root=root, slug_map=slug_map)
-    pickers = homepage_pickers_html(snapshot, profiles_data, slug_map)
-    intro = interview_intro_html(snapshot)
-    tabs = tabs_html(profiles_data)
-    topics = topics_section_html(snapshot, root, title="주제별 데이터 둘러보기")
-    body = f'''<body data-page="index">
+    payload["discoveries"] = snapshot.get("discoveries") or []
+    body = f'''<body data-page="index" class="eink">
 <a class="skip" href="#home-view">본문으로</a>
-{topbar_html(root, snapshot, config)}
 <div class="notice-root" id="notice-root" aria-live="polite"></div>
 <div class="challenge-root" id="challenge-root"></div>
-<main class="wrap">
+<main class="wrap ewrap" id="app-main">
   <section class="home" id="home-view">
-    {hero_html_index(snapshot, config)}
-    <section class="prephub" id="prep-hub" aria-label="내 면접 준비함" hidden></section>
-    {tabs}
-    <p class="picker__hint"><b>회사</b>를 고르면 <b>3턴 훈련</b>이 바로 시작되고, 마치면 <b>면접 패스</b>(1분 답변 조립기 포함)가 발급돼요 · 약 3분</p>
-    {pickers}
-    {intro}
+    {eink_home_view_html(snapshot)}
+    {companies_view_html(snapshot, slug_map)}
+    {discoveries_view_html(snapshot, slug_map)}
+    {records_view_html(snapshot, config)}
   </section>
   <section class="quiz" id="quiz-view" hidden aria-live="polite" aria-label="면접 패스 3턴 실전 훈련"></section>
   <section class="result" id="result-view" hidden aria-live="polite" aria-label="내 면접 패스"></section>
   <section class="drill" id="drill-view" hidden aria-live="polite" aria-label="심화 50문제+ 연습 및 최종 피드백"></section>
   <noscript>
-    <p class="disclaimer">면접 훈련·내 면접 패스·심화 연습은 JavaScript가 필요합니다. 아래 「주제별 데이터 둘러보기」의 GenRank.com 원문 링크는 그대로 보실 수 있습니다.</p>
+    <p class="disclaimer">면접 훈련·내 면접 패스·심화 연습은 JavaScript가 필요합니다. 아래 「주제별 페이지로 보기」의 GenRank.com 원문 링크는 그대로 보실 수 있습니다.</p>
   </noscript>
-  {topics}
-  {howto_section()}
-  {about_section(snapshot)}
 </main>
-{footer_html(root, snapshot, config)}
+{tabbar_html()}
 <div class="mobilebar" id="mobilebar" hidden></div>
 <script type="application/json" id="abd-page-data">{json_for_script(payload)}</script>
 <script src="{root}assets/app.js" defer></script>
@@ -1292,6 +1743,23 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
             f'<p class="fact__sub">급상승형: 4주 변화 +20% 이상 · 변동형: 변동폭 15% 이상 · 그 외 안정형</p>'
             f'</div>'
         )
+    # v13: 2-axis 포지션 매트릭스 (x=경쟁사 묶임, y=4주 변동폭) — pure inline SVG, no chart lib
+    pm_median = (cat.get("lock_stats") or {}).get("median")
+    pm_rmed = (cat.get("momentum_stats") or {}).get("range_median")
+    pm_scale_max = _pm_scale(cat, brand)[4]
+    pm_med_txt = f"{pm_median:.1f}%" if pm_median is not None else "—"
+    pm_rmed_txt = f"{pm_rmed:.1f}%" if pm_rmed is not None else "—"
+    pm_note = (f"가로축 = 경쟁사 묶임 지수(0~100%) · 세로축 = 4주 변동폭(0~{pm_scale_max:.0f}%) · "
+               f"○ = 같은 주제 8곳 중앙값(묶임 {pm_med_txt} · 변동폭 {pm_rmed_txt})")
+    if not lk["has"]:
+        pm_note += " · 이번 주 동반 언급 기록이 없어 가로 위치는 표시하지 않습니다."
+    pm_card = (
+        f'<div class="fact fact--matrix" id="brand-position">'
+        f'<p class="fact__label">포지션 매트릭스 · 독자 계산 <span class="src src--gr">GenRank 실측</span></p>'
+        f'<div class="pmwrap">{position_matrix_svg(cat, brand)}</div>'
+        f'<p class="fact__sub">{esc(pm_note)}</p>'
+        f'</div>'
+    )
     ai_card = ""
     if sp:
         ai_card = (
@@ -1398,7 +1866,7 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
         <h2 id="brand-facts-title">이번 주 {esc(brand["name"])} 실측 요약</h2>
         <p>측정 주 {esc(week)} · 방법론 v{esc(mv)} · 출처: GenRank.com</p>
       </div>
-      <div class="factgrid">{rank_card}{lock_card}{mom_card}{ai_card}{t4_card}{rival_card}</div>
+      <div class="factgrid">{rank_card}{lock_card}{mom_card}{pm_card}{ai_card}{t4_card}{rival_card}</div>
       <div class="corelines">{''.join(core_parts)}</div>
       <p class="brandfacts__links">
         <a class="btn btn--sm" id="brand-gr-link" href="{esc(brand["gr_url"])}" target="_blank" rel="noopener">GenRank 원본 ↗</a>
@@ -1453,10 +1921,10 @@ def build_404(config: dict, snapshot: dict) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>페이지를 찾지 못했습니다 — 면접 패스</title>
 <meta name="robots" content="noindex, follow">
-<meta name="theme-color" content="#fafafa">
+<meta name="theme-color" content="#f4f2ec">
 <link rel="icon" href="{base}favicon.svg" type="image/svg+xml">
 <style>
-:root{{--bg:#fafafa;--card:#fff;--ink:#111827;--ink-2:#374151;--muted:#6b7280;--line:#e5e7eb;--soft:#f3f4f6;--accent:#e05a2b;--sans:"Pretendard","Noto Sans KR","Noto Sans CJK KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif}}
+:root{{--bg:#f7f8fa;--card:#fff;--ink:#191f28;--ink-2:#4e5968;--muted:#6b7684;--line:#eaecef;--soft:#f1f3f5;--accent:#2563eb;--sans:"Pretendard","Noto Sans KR","Noto Sans CJK KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif}}
 *{{box-sizing:border-box}} body{{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.6;font-size:15px;-webkit-font-smoothing:antialiased}}
 .wrap{{max-width:960px;margin:0 auto;padding:0 18px 48px}}
 .topbar{{padding-top:16px}} .topbar .wrap{{padding-top:0;display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:space-between;align-items:center;padding-bottom:0}}
@@ -1467,12 +1935,12 @@ h1{{font-size:clamp(30px,6.4vw,46px);font-weight:800;letter-spacing:-.04em;line-
 p{{color:var(--muted);margin:12px 0 0;max-width:42em;font-size:14px}}
 code{{font-size:.92em;background:var(--card);border:1px solid var(--line);padding:2px 6px;border-radius:6px;word-break:break-all;color:var(--ink-2)}}
 .links{{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}}
-.btn{{display:inline-flex;align-items:center;min-height:46px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:14px;font-weight:700;text-decoration:none}}
-.btn:hover{{background:var(--soft)}} .btn.primary{{background:var(--ink);border-color:var(--ink);color:#fff}}
+.btn{{display:inline-flex;align-items:center;min-height:46px;padding:0 18px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:14px;font-weight:700;text-decoration:none}}
+.btn:hover{{background:var(--soft)}} .btn.primary{{background:var(--accent);border-color:var(--accent);color:#fff}}
 h2{{font-size:16px;font-weight:800;letter-spacing:-.02em;margin:44px 0 0}}
 .cats{{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}}
 .cat{{padding:8px 14px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--ink-2);font-size:13px;font-weight:600;text-decoration:none}}
-.cat:hover{{border-color:#d1d5db;color:var(--ink)}}
+.cat:hover{{border-color:#d7dbe0;color:var(--ink)}}
 </style>
 </head>
 <body>
@@ -1540,13 +2008,11 @@ def build_robots(config: dict) -> str:
 
 
 FAVICON = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="15" fill="#1b4332"/>
-  <rect x="11" y="15" width="42" height="34" rx="8" fill="#fffefb"/>
-  <circle cx="11" cy="32" r="4" fill="#1b4332"/>
-  <circle cx="53" cy="32" r="4" fill="#1b4332"/>
-  <rect x="17" y="20" width="30" height="4" rx="2" fill="#17191c"/>
-  <rect x="17" y="28" width="18" height="3.6" rx="1.8" fill="#525866"/>
-  <rect x="17" y="36" width="24" height="3.6" rx="1.8" fill="#c84b31"/>
+  <rect width="64" height="64" rx="16" fill="#2563eb"/>
+  <rect x="12" y="16" width="40" height="32" rx="9" fill="#ffffff"/>
+  <rect x="19" y="23" width="26" height="4" rx="2" fill="#191f28"/>
+  <rect x="19" y="31" width="16" height="3.4" rx="1.7" fill="#6b7684"/>
+  <circle cx="41" cy="37" r="4" fill="#2563eb"/>
 </svg>
 '''
 
@@ -1558,6 +2024,8 @@ def main() -> int:
     validate_profiles(snapshot, profiles_data)
     # v12: attach rival-lock + momentum derived fields (from cached data/raw/*_graph.json, 0 API calls)
     snapshot = enrich_with_graph(snapshot)
+    # v13: cross-brand discoveries computed over all 144 brands (deterministic, 0 API calls)
+    snapshot["discoveries"] = compute_discoveries(snapshot)
     slug_map = build_slug_map(snapshot, profiles_data)
     base = config["base_url"]
     if not base.endswith("/"):
@@ -1657,7 +2125,7 @@ def main() -> int:
     print(f"dist built: {n_files} files, {len(snapshot['categories'])} category pages, {brand_pages} brand pages "
           f"({1 + len(snapshot['categories']) + brand_pages} index pages), week {snapshot['week_start']}, base {base}")
     print("homepage featured picker:", " / ".join(picker_names))
-    print("homepage v12: 면접 패스 — 3분 기업 훈련 & 1분 답변 조립기 (3턴 훈련 + 경쟁사 묶임 지수 + 수험표형 면접 패스 + 1분 답변 조립기 + 심화 50문제+)")
+    print("homepage v13-e: 면접 패스 — E-ink 리더 4탭(홈·회사·발견·내 기록) + 3턴 훈련 + 경쟁사 묶임 지수 + 1분 답변 조립기 + 심화 50문제+")
     return 0
 
 

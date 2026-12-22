@@ -23,10 +23,16 @@
   'use strict';
 
   var TOTAL_TURNS = 3;
-  var FETCH_TIMEOUT_MS = 6000;
+  var FETCH_TIMEOUT_MS = 8000; // v13: 8s AbortController timeout + retry + skeleton/offline banner
   var NOTICE_DISMISS_KEY = 'ai-interview-quiz:notice-dismissed';
   var STORE_KEY = 'ai-interview-quiz:v5:store';
   var BANNED_WORDS = ['필립모리스', 'kt&g', 'bat', '담배'];
+  var MILESTONES = [
+    { day: -7, code: 'D-7', title: '경쟁사 차별화', desc: '1턴 경쟁사 차별화 + 차별점 한 문장 정리 (20분)' },
+    { day: -3, code: 'D-3', title: '답변 조립기 다듬기', desc: '1분 답변 조립기 3문장 소리 내어 3번 말해 보기 (20분)' },
+    { day: -1, code: 'D-1', title: '50문제+ 취약 복습', desc: '심화 50문제+에서 틀린 취약 주제만 다시 풀기 (40분)' },
+    { day: 0, code: '당일', title: 'A4 1장 치트시트', desc: '인쇄한 A4 1장 치트시트만 훑고 입장 (10분)' }
+  ];
   var CHECKLIST = [
     { key: 'core', label: '핵심 사업 암기' },
     { key: 'rival', label: '경쟁사 차별점 정리' },
@@ -1194,7 +1200,7 @@
     } catch (e) { return false; }
   }
   var STORE_OK = storageUsable();
-  function emptyStore() { return { v: 5, wrong: {}, prep: {}, attempts: {}, notes: {}, drills: {}, drafts: {} }; }
+  function emptyStore() { return { v: 5, wrong: {}, prep: {}, attempts: {}, notes: {}, drills: {}, drafts: {}, activity: { days: {}, lastPct: null, lastAt: null, examDate: '' } }; }
   function loadStore() {
     if (!STORE_OK) return emptyStore();
     try {
@@ -1209,6 +1215,12 @@
       if (o.notes && typeof o.notes === 'object') s.notes = o.notes;
       if (o.drills && typeof o.drills === 'object') s.drills = o.drills;
       if (o.drafts && typeof o.drafts === 'object') s.drafts = o.drafts;
+      if (o.activity && typeof o.activity === 'object') {
+        s.activity.days = (o.activity.days && typeof o.activity.days === 'object') ? o.activity.days : {};
+        s.activity.lastPct = (typeof o.activity.lastPct === 'number') ? o.activity.lastPct : null;
+        s.activity.lastAt = (typeof o.activity.lastAt === 'number') ? o.activity.lastAt : null;
+        s.activity.examDate = (typeof o.activity.examDate === 'string') ? o.activity.examDate : '';
+      }
       return s;
     } catch (e) { return emptyStore(); }
   }
@@ -1271,6 +1283,102 @@
     } catch (e) { /* ignore */ }
   }
 
+  // --------------------------------------------------- v13 D-day bar helpers
+  // 「지난 방문 대비 준비도 +X%p」 compares this session's latest readiness with
+  // the readiness recorded at the end of the previous visit (store.activity.lastPct).
+  var VISIT_BASELINE = (STORE_OK && store.activity && typeof store.activity.lastPct === 'number') ? store.activity.lastPct : null;
+  function todayKst() {
+    var k = kstParts();
+    return k.y + '-' + pad2(k.m + 1) + '-' + pad2(k.d);
+  }
+  function weekBadgeText() {
+    var ed = String(SNAP.edition || '');
+    if (/^\d{4}-\d{2}$/.test(ed)) ed = ed.slice(0, 4) + '-W' + ed.slice(5);
+    return (ed || '2026-W52') + ' · 매주 월요일 새 데이터 갱신';
+  }
+  function latestAttemptAny() {
+    var best = null;
+    Object.keys(store.attempts || {}).forEach(function (qid) {
+      var list = store.attempts[qid] || [];
+      var att = list.length ? list[list.length - 1] : null;
+      if (!att) return;
+      if (!best || String(att.at || '') > String(best.att.at || '')) best = { qid: qid, att: att };
+    });
+    return best;
+  }
+  function latestPrepAny() {
+    var best = null;
+    Object.keys(store.prep || {}).forEach(function (qid) {
+      var p = store.prep[qid];
+      if (!p) return;
+      if (!best || (p.savedAt || 0) > (best.p.savedAt || 0)) best = { qid: qid, p: p };
+    });
+    return best;
+  }
+  function readinessNow() {
+    var la = latestAttemptAny();
+    if (!la) return null;
+    var att = la.att;
+    if (typeof att.syncPct === 'number') return Math.round(att.syncPct);
+    if (typeof att.quizScore === 'number' && typeof att.total === 'number' && att.total) return Math.round(att.quizScore / att.total * 100);
+    return null;
+  }
+  function markActivityDay() {
+    if (!STORE_OK) return;
+    if (!store.activity.days) store.activity.days = {};
+    store.activity.days[todayKst()] = true;
+  }
+  function streakDays() {
+    var days = (store.activity && store.activity.days) || {};
+    var k = kstParts();
+    var n = 0;
+    for (var i = 0; i < 366; i++) {
+      var d = new Date(Date.UTC(k.y, k.m, k.d) - i * 86400000);
+      var key = d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
+      if (days[key]) n += 1;
+      else if (i === 0) continue; // today not marked yet — keep counting from yesterday
+      else break;
+    }
+    return n;
+  }
+  function touchVisit() {
+    if (!STORE_OK) return;
+    if (!store.activity) store.activity = { days: {}, lastPct: null, lastAt: null, examDate: '' };
+    markActivityDay();
+    store.activity.lastPct = readinessNow();
+    store.activity.lastAt = Date.now();
+    persist();
+  }
+  function globalExamDate() {
+    return (STORE_OK && store.activity && /^\d{4}-\d{2}-\d{2}$/.test(String(store.activity.examDate || ''))) ? store.activity.examDate : '';
+  }
+  function setGlobalExamDate(val) {
+    if (!STORE_OK) return;
+    if (!store.activity) store.activity = { days: {}, lastPct: null, lastAt: null, examDate: '' };
+    store.activity.examDate = /^\d{4}-\d{2}-\d{2}$/.test(String(val || '')) ? String(val) : '';
+    markActivityDay();
+    persist();
+    renderPrepHub();
+  }
+  function milestonesDom(examDate, prefix) {
+    var dd = ddayInfo(examDate);
+    var ol = ce('ol', 'miles' + (prefix === 'result' ? ' miles--result' : ''));
+    ol.id = (prefix || 'dday') + '-miles';
+    ol.setAttribute('aria-label', '면접 D-day 복습 일정 4단계');
+    MILESTONES.forEach(function (m) {
+      var today = dd.diff !== null && dd.diff === m.day;
+      var li = ce('li', 'mile' + (today ? ' is-today' : ''));
+      li.setAttribute('data-day', String(m.day));
+      li.appendChild(ce('span', 'mile__code', m.code));
+      var body = ce('span', 'mile__body');
+      body.appendChild(ce('b', null, m.title));
+      body.appendChild(ce('span', null, m.desc));
+      li.appendChild(body);
+      ol.appendChild(li);
+    });
+    return ol;
+  }
+
   // ------------------------------------------------------------- page payload
   var raw = document.getElementById('abd-page-data');
   var PAYLOAD = null;
@@ -1323,7 +1431,14 @@
   var noticeEl = $('#notice-root');
   var challengeEl = $('#challenge-root');
   var mobilebarEl = $('#mobilebar');
+  var ddayBarEl = $('#dday-bar-inner');
   var activeAnswerCopy = null;
+  // v13-e: E-ink 4-tab shell refs (index page only)
+  var TABBAR = $('#tabbar');
+  var VIEWS = { home: $('#view-home'), companies: $('#view-companies'), discoveries: $('#view-discoveries'), records: $('#view-records') };
+  var TAB_KEYS = ['home', 'companies', 'discoveries', 'records'];
+  var stateTab = 'home';
+  var returnTab = 'home';
 
   function findCat(key) {
     for (var i = 0; i < CATS.length; i++) if (CATS[i].key === key) return CATS[i];
@@ -1373,7 +1488,343 @@
     if (quizEl) quizEl.hidden = which !== 'quiz';
     if (resultEl) resultEl.hidden = which !== 'result';
     if (drillEl) drillEl.hidden = which !== 'drill';
+    if (TABBAR) TABBAR.hidden = which !== 'home';
+    if (document.body) document.body.classList.toggle('flow-active', which !== 'home');
     renderMobileBar();
+  }
+
+  // ------------------------------------------------------- v13-e E-ink tabs
+  function monogramOf(name) {
+    var s = String(name || '').trim();
+    var parts = s.replace(/·/g, ' ').split(/\s+/).filter(function (x) { return !!x; });
+    if (parts.length >= 2) return (parts[0].charAt(0) + parts[1].charAt(0)).toUpperCase();
+    var m = s.match(/^([A-Za-z0-9]+)/);
+    if (m && m[1].length >= 2) return m[1].slice(0, 2).toUpperCase();
+    return s.slice(0, 2);
+  }
+  function dirShortOf(cat) {
+    if (!cat) return '';
+    var map = {
+      'orgs-companies': '기업', 'activities-learning': '학습 및 스킬 개발', 'software-ai-assistants': 'AI 어시스턴트',
+      'products-electronics-phones': '스마트폰', 'services-telecom-mobile': '이동통신', 'services-financial-banks': '은행',
+      'software-entertainment-live': '라이브 스트리밍', 'content-gaming-esports': 'e스포츠', 'content-gaming-mobile': '모바일 게임',
+      'software-entertainment-videostreaming': '영상 스트리밍', 'services-restaurant-brands': '외식 프랜차이즈',
+      'places-cafes': '카페·베이커리', 'products-food-coffee': '커피', 'services-food': '음식 배달·밀키트',
+      'services-travel-airlines': '항공사', 'places-travel-attractions': '관광 명소', 'services-fitness-gyms': '헬스장',
+      'software-ecommerce-shopping': '쇼핑 앱'
+    };
+    return map[cat.key] || cat.name || '';
+  }
+  function doneCount() {
+    var n = 0;
+    Object.keys(store.attempts || {}).forEach(function (k) {
+      var list = store.attempts[k] || [];
+      if (list.length) n += 1;
+    });
+    return n;
+  }
+  // Current focus company: latest saved/attempted company, else calm default SK하이닉스.
+  function focusCompany() {
+    var t = STORE_OK ? ddayTarget() : null;
+    if (t && t.cat && t.brand) {
+      return { qid: t.qid || qidFor(t.cat, t.brand), cat: t.cat, brand: t.brand, profile: findProfile(t.cat, t.brand) };
+    }
+    var ids = Object.keys(PROFILES || {});
+    var p = PROFILES['sk-hynix'] || (ids.length ? PROFILES[ids[0]] : null);
+    if (p) {
+      var c = findCat(p.category);
+      if (c) {
+        for (var i = 0; i < c.pool.length; i++) {
+          if (c.pool[i].name === p.name) return { qid: p.id, cat: c, brand: c.pool[i], profile: p };
+        }
+      }
+    }
+    for (var a = 0; a < CATS.length; a++) {
+      var ca = CATS[a];
+      if (ca && ca.pool && ca.pool.length) {
+        var br = ca.pool[0];
+        return { qid: qidFor(ca, br), cat: ca, brand: br, profile: findProfile(ca, br) };
+      }
+    }
+    return null;
+  }
+  function showTabview(name) {
+    if (!VIEWS.home) return;
+    if (TAB_KEYS.indexOf(name) < 0) name = 'home';
+    stateTab = name;
+    TAB_KEYS.forEach(function (k) { if (VIEWS[k]) VIEWS[k].hidden = (k !== name); });
+    $$('.tabbar__btn[data-view]').forEach(function (b) {
+      var on = b.getAttribute('data-view') === name;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
+    if (name === 'home') renderEinkHome();
+    if (name === 'records') renderRecords();
+    if (name === 'discoveries') renderDiscoveriesMatrix();
+    scrollTop();
+  }
+  function renderEinkHome() {
+    if (!VIEWS.home) return;
+    var ed = String(SNAP.edition || '');
+    if (/^\d{4}-\d{2}$/.test(ed)) ed = ed.slice(0, 4) + '-W' + ed.slice(5);
+    var wk = $('#status-week');
+    if (wk) wk.textContent = ed || '2026-W52';
+    var ddayEl = $('#hero-dday'), subEl = $('#hero-dday-btn'), dateEl = $('#dday-quick-date');
+    var exam = STORE_OK ? globalExamDate() : '';
+    if (exam) {
+      var dd = ddayInfo(exam);
+      if (ddayEl) {
+        ddayEl.textContent = dd.text;
+        ddayEl.className = 'ehero__dday' + (dd.cls === 'dday--today' ? ' is-today' : (dd.cls === 'dday--past' ? ' is-past' : ''));
+      }
+      if (subEl) subEl.textContent = exam.slice(0, 4) + '년 ' + parseInt(exam.slice(5, 7), 10) + '월 ' + parseInt(exam.slice(8, 10), 10) + '일 면접';
+    } else {
+      if (ddayEl) { ddayEl.textContent = 'D-day'; ddayEl.className = 'ehero__dday'; }
+      if (subEl) subEl.textContent = '면접일 정하기 ›';
+    }
+    if (dateEl && document.activeElement !== dateEl) dateEl.value = exam || '';
+    var sS = $('#stat-streak'); if (sS) sS.textContent = String(STORE_OK ? streakDays() : 0);
+    var sD = $('#stat-done'); if (sD) sD.textContent = String(STORE_OK ? doneCount() : 0);
+    var sW = $('#stat-wrong'); if (sW) sW.textContent = String(STORE_OK ? wrongCount() : 0);
+    var fc = focusCompany();
+    if (!fc) return;
+    var brand = fc.brand, cat = fc.cat;
+    var mono = monogramOf(brand.name);
+    var cov = $('#focus-cover');
+    if (cov) { cov.textContent = mono; cov.classList.toggle('efocus__cover--long', mono.length > 2); }
+    var nm = $('#focus-name'); if (nm) nm.textContent = brand.name;
+    var lk = rivalLockInfo(cat, brand);
+    var meta = $('#focus-meta');
+    if (meta) meta.textContent = dirShortOf(cat) + ' · 경쟁사 ' + (lk.rivalName || '—');
+    var last = latestAttempt(fc.qid);
+    var pct = last ? (typeof last.syncPct === 'number' ? last.syncPct : 0) : 0;
+    var fill = $('#focus-fill'); if (fill) fill.style.width = pct + '%';
+    var pctEl = $('#focus-pct'); if (pctEl) pctEl.textContent = pct + '%';
+    var bar = $('#focus-bar'); if (bar) bar.setAttribute('aria-label', '면접 준비도 ' + pct + '%');
+    var lockEl = $('#focus-lock');
+    if (lockEl) lockEl.textContent = lk.has ? ('묶임 지수 ' + lk.pctTxt + '% (' + lk.typeLabel + ')') : '묶임 지수 기록 없음';
+    var trendEl = $('#focus-trend');
+    var mom = brand.momentum || null;
+    if (trendEl) {
+      trendEl.textContent = (mom && mom.change_pct !== null && mom.change_pct !== undefined)
+        ? ('최근 4주 ' + (mom.change_pct >= 0 ? '+' : '') + mom.change_pct + '% · ' + mom.label)
+        : '최근 4주 기록 없음';
+    }
+    var cta = $('#btn-focus-start');
+    if (cta) {
+      var hasPrep = !!(store.prep && store.prep[fc.qid]);
+      cta.textContent = (last || hasPrep) ? '이어서 준비하기' : '3분 훈련 시작';
+      cta.setAttribute('data-qid', fc.qid);
+    }
+  }
+  function renderDiscoveriesMatrix() {
+    var host = $('#disc-pm-host');
+    if (!host) return;
+    var fc = focusCompany();
+    if (!fc || !findCat(fc.cat.key)) return;
+    var svg = positionMatrixSvg(fc.cat, fc.brand);
+    svg.id = 'disc-position-svg';
+    clear(host);
+    host.appendChild(svg);
+    var lab = $('#disc-pos-label');
+    if (lab) lab.textContent = '포지션 매트릭스 · ' + fc.brand.name;
+  }
+  function prefixIds(node, pre) {
+    if (!node) return node;
+    if (node.id) node.id = pre + node.id;
+    var kids = node.querySelectorAll ? node.querySelectorAll('[id]') : [];
+    for (var i = 0; i < kids.length; i++) kids[i].id = pre + kids[i].id;
+    return node;
+  }
+  // Run fn() with the calm focus company loaded as the active record context
+  // (used by the 내 기록 hub for cheatsheet / PNG without an active interview).
+  function withFocusRecord(fc, fn) {
+    var saved = {
+      cat: state.cat, brand: state.brand, profile: state.profile, turns: state.turns,
+      answers: state.answers, correctCount: state.correctCount, restored: state.restored,
+      prevAttempt: state.prevAttempt, wrongTurns: state.wrongTurns, index: state.index
+    };
+    var profile = fc.profile || findProfile(fc.cat, fc.brand);
+    var turns = buildInterview(fc.cat, fc.brand, profile).turns;
+    var att = latestAttempt(fc.qid);
+    var answers = turns.map(function (t, i) {
+      var ok = (att && att.flags && att.flags[i] !== undefined) ? !!att.flags[i] : false;
+      var pk = att && att.picks && att.picks[i] ? att.picks[i] : null;
+      return { correct: ok, seedId: t.seedId, pickedText: pk ? pk.picked : '', correctText: pk ? pk.answer : '' };
+    });
+    state.cat = fc.cat; state.brand = fc.brand; state.profile = profile;
+    state.turns = turns; state.answers = answers;
+    state.correctCount = (att && typeof att.correct === 'number') ? att.correct : 0;
+    state.restored = !!att; state.prevAttempt = null; state.wrongTurns = []; state.index = 0;
+    try { return fn(); } finally {
+      state.cat = saved.cat; state.brand = saved.brand; state.profile = saved.profile; state.turns = saved.turns;
+      state.answers = saved.answers; state.correctCount = saved.correctCount; state.restored = saved.restored;
+      state.prevAttempt = saved.prevAttempt; state.wrongTurns = saved.wrongTurns; state.index = saved.index;
+    }
+  }
+  function renderRecords() {
+    if (!VIEWS.records) return;
+    var fc = focusCompany();
+    var exam = STORE_OK ? (globalExamDate() || defaultExamDate()) : defaultExamDate();
+    var miles = $('#rec-miles');
+    if (miles && miles.parentNode) miles.parentNode.replaceChild(milestonesDom(exam, 'rec'), miles);
+    var dhost = $('#rec-draft');
+    if (dhost) {
+      clear(dhost);
+      if (fc) {
+        dhost.appendChild(ce('p', 'rec-draft__co', fc.brand.name + (fc.cat ? ' · ' + dirShortOf(fc.cat) : '') + ' · 내 면접 준비도 ' + (latestAttempt(fc.qid) && typeof latestAttempt(fc.qid).syncPct === 'number' ? latestAttempt(fc.qid).syncPct : 0) + '%'));
+        var draftTxt = '';
+        try {
+          draftTxt = assembleAnswer(fc.cat, fc.brand, fc.profile || findProfile(fc.cat, fc.brand), draftSelFor(fc.qid)).join(' ');
+        } catch (e) { draftTxt = ''; }
+        if (draftTxt) dhost.appendChild(ce('p', 'rec-draft__txt', draftTxt));
+        else dhost.appendChild(ce('p', 'rec-draft__empty', fc.brand.name + ' 1분 답변 초안은 3턴 훈련을 마치면 여기에 저장돼요.'));
+        var memo = (STORE_OK && store.notes && store.notes[fc.qid] && store.notes[fc.qid].text) ? String(store.notes[fc.qid].text).trim() : '';
+        if (memo) dhost.appendChild(ce('p', 'rec-draft__empty', '내 답변 메모: ' + memo));
+      } else {
+        dhost.appendChild(ce('p', 'rec-draft__empty', '아직 저장한 1분 답변 초안이 없어요. 회사 3턴 훈련을 마치면 여기에 저장됩니다.'));
+      }
+    }
+    var rev = $('#rec-btn-review');
+    if (rev) {
+      var wn = STORE_OK ? wrongCount() : 0;
+      rev.textContent = wn > 0 ? ('복습할 오답 ' + wn + '개 다시 풀기') : '복습할 오답 없음';
+      rev.disabled = wn <= 0;
+    }
+    var dr = $('#rec-btn-drill');
+    if (dr) { dr.disabled = !fc; dr.textContent = fc ? (fc.brand.name + ' 50문제+ 심화 훈련') : '50문제+ 심화 훈련'; }
+    if (fc) {
+      withFocusRecord(fc, function () {
+        var m = cheatsheetModel();
+        var csHost = $('#rec-cheatsheet-host');
+        if (csHost) { clear(csHost); csHost.appendChild(prefixIds(buildCheatsheetNode(m), 'recp-')); }
+        var psHost = $('#rec-print-sheet');
+        if (psHost) { clear(psHost); psHost.appendChild(prefixIds(buildPrintSheet(m), 'recp-')); }
+      });
+    }
+  }
+  function initEinkTabs() {
+    if (!VIEWS.home) return;
+    $$('.tabbar__btn[data-view]').forEach(function (b) {
+      b.addEventListener('click', function () { showTabview(b.getAttribute('data-view')); });
+    });
+    var sub = $('#hero-dday-btn'), dateEl = $('#dday-quick-date');
+    if (sub && dateEl) {
+      sub.addEventListener('click', function () {
+        dateEl.hidden = !dateEl.hidden;
+        sub.setAttribute('aria-expanded', dateEl.hidden ? 'false' : 'true');
+        if (!dateEl.hidden) { try { dateEl.focus(); } catch (e) {} }
+      });
+    }
+    if (dateEl) {
+      dateEl.addEventListener('change', function () {
+        setGlobalExamDate(dateEl.value);
+        if (dateEl.value) dateEl.hidden = true;
+        var sb = $('#hero-dday-btn'); if (sb) sb.setAttribute('aria-expanded', 'false');
+      });
+      dateEl.addEventListener('input', function () {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(dateEl.value)) setGlobalExamDate(dateEl.value);
+      });
+    }
+    var startBtn = $('#btn-focus-start');
+    if (startBtn) startBtn.addEventListener('click', function () {
+      var fc = focusCompany(); if (!fc) return;
+      var hasPrep = !!(store.prep && store.prep[fc.qid]);
+      if (hasPrep) openPrep(fc.qid); else startInterview(fc.cat, fc.brand);
+    });
+    // 회사 directory: live search + topic pills + tap → 3-turn training
+    var search = $('#company-search'), list = $('#company-list'), empty = $('#company-empty');
+    var pills = $$('#topic-pills .filterpill');
+    var curTopic = 'all';
+    function applyCompanyFilter() {
+      if (!list) return;
+      var q = (search && search.value ? search.value : '').trim().toLowerCase();
+      var shown = 0;
+      $$('.company-row', list).forEach(function (r) {
+        var okT = curTopic === 'all' || r.getAttribute('data-topic') === curTopic;
+        var okQ = !q || (r.getAttribute('data-name') || '').indexOf(q) >= 0;
+        var ok = okT && okQ;
+        r.hidden = !ok;
+        if (ok) shown += 1;
+      });
+      if (empty) empty.hidden = shown > 0;
+    }
+    if (search) search.addEventListener('input', applyCompanyFilter);
+    pills.forEach(function (p) {
+      p.addEventListener('click', function () {
+        curTopic = p.getAttribute('data-topic') || 'all';
+        pills.forEach(function (x) {
+          var on = x === p;
+          x.classList.toggle('is-active', on);
+          x.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        applyCompanyFilter();
+      });
+    });
+    if (list) $$('.company-row', list).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var catKey = btn.getAttribute('data-category');
+        var eid = btn.getAttribute('data-entity-id');
+        var cid = btn.getAttribute('data-company-id');
+        var cat = findCat(catKey);
+        if (cat) {
+          var brand = null;
+          for (var i = 0; i < cat.pool.length; i++) if (cat.pool[i].id === eid) brand = cat.pool[i];
+          if (brand) { startInterview(cat, brand); return; }
+        }
+        var hit = cid ? resolveCompany(cid) : null;
+        if (hit) { startInterview(hit.cat, hit.brand); return; }
+        showCompanyLoadingPanel(cid || eid);
+        resolveCompanyFromSnapshot(cid || eid).then(function (h) {
+          if (h) { setPickerState(null); startInterview(h.cat, h.brand); }
+          else showCompanyNotFoundPanel(cid || eid);
+        });
+      });
+    });
+    // 내 기록 hub actions
+    var bIcs = $('#rec-btn-ics');
+    if (bIcs) bIcs.addEventListener('click', function () {
+      var fc = focusCompany(); if (!fc) return;
+      var exam = STORE_OK ? (globalExamDate() || defaultExamDate()) : defaultExamDate();
+      try {
+        var built = buildMilestonesIcs(fc.cat, fc.brand, exam);
+        downloadTextFile(built.filename, built.text, 'text/calendar;charset=utf-8');
+        var msg = $('#rec-ics-msg');
+        if (msg) msg.textContent = '면접 D-day 복습 4단계 .ics를 저장했어요 (' + built.exam + ' 기준 · D-7 · D-3 · D-1 · 당일 · 4개 일정).';
+        toast('복습 4단계 .ics 저장됨');
+      } catch (e) {
+        var msg2 = $('#rec-ics-msg');
+        if (msg2) msg2.textContent = '캘린더 파일을 만들지 못했어요.';
+      }
+    });
+    var bReview = $('#rec-btn-review');
+    if (bReview) bReview.addEventListener('click', function () { startReviewFromStore(); });
+    var bDrill = $('#rec-btn-drill');
+    if (bDrill) bDrill.addEventListener('click', function () {
+      var fc = focusCompany(); if (!fc) return;
+      startDrill(fc.cat, fc.brand, { returnTo: 'home' });
+    });
+    var bCheat = $('#rec-btn-cheatsheet');
+    if (bCheat) bCheat.addEventListener('click', function () {
+      renderRecords();
+      var msg = $('#rec-kit-msg');
+      if (msg) msg.textContent = 'A4 흑백 1장 치트시트만 인쇄돼요. 인쇄 대화상자에서 「PDF로 저장」도 가능해요.';
+      document.body.classList.add('records-print');
+      function cleanup() { document.body.classList.remove('records-print'); window.removeEventListener('afterprint', cleanup); }
+      window.addEventListener('afterprint', cleanup);
+      try { window.print(); } catch (e) { cleanup(); }
+      setTimeout(cleanup, 1200);
+    });
+    var bPng = $('#rec-btn-png');
+    if (bPng) bPng.addEventListener('click', function () {
+      var fc = focusCompany(); if (!fc) return;
+      var msg = $('#rec-kit-msg');
+      withFocusRecord(fc, function () {
+        savePng();
+      });
+      if (msg) msg.textContent = '면접 패스 카드 PNG를 저장했어요 (1080×1350 · E-ink monochrome).';
+    });
   }
 
   // v12: mobile 390×844 sticky bottom progress / action pill (hidden on ≥600px by CSS)
@@ -1424,6 +1875,279 @@
     mobilebarEl.hidden = !show;
     if (show) document.body.classList.add('has-mobilebar');
     else document.body.classList.remove('has-mobilebar');
+  }
+
+  // v13: 「내 면접 준비 D-day 바」 — the reason to come back tomorrow & every week,
+  // right on the first screen: D-X · 기업 · 복습할 오답 N개 · 지난 방문 대비 준비도 +X%p ·
+  // 연속 N일 준비 streak · D-7/D-3/D-1/당일 milestones + one-tap multi-event .ics.
+  function ddayTarget() {
+    var lp = latestPrepAny();
+    if (lp) {
+      var pc = findCat(lp.p.catKey);
+      var pb = null;
+      if (pc) { for (var i = 0; i < pc.pool.length; i++) if (pc.pool[i].id === lp.p.brandId) pb = pc.pool[i]; }
+      if (!pb) { var hit0 = resolveCompany(lp.qid); if (hit0) { pc = hit0.cat; pb = hit0.brand; } }
+      if (pc && pb) return { qid: lp.qid, cat: pc, brand: pb, examDate: lp.p.examDate || globalExamDate(), hasPrefs: true };
+    }
+    var la = latestAttemptAny();
+    if (la) {
+      var hit = resolveCompany(la.qid);
+      if (hit) return { qid: la.qid, cat: hit.cat, brand: hit.brand, examDate: globalExamDate(), hasPrefs: false };
+    }
+    var wk = Object.keys(store.wrong || {});
+    for (var w = 0; w < wk.length; w++) {
+      var rec = store.wrong[wk[w]];
+      var hit2 = rec && rec.qid ? resolveCompany(rec.qid) : null;
+      if (hit2) return { qid: rec.qid, cat: hit2.cat, brand: hit2.brand, examDate: globalExamDate(), hasPrefs: false };
+    }
+    return null;
+  }
+  function recommendedToday() {
+    var ids = Object.keys(PROFILES || {});
+    if (!ids.length) return null;
+    ids.sort();
+    var k = kstParts();
+    var doy = Math.floor((Date.UTC(k.y, k.m, k.d) - Date.UTC(k.y, 0, 1)) / 86400000) + 1;
+    var p = PROFILES[ids[doy % ids.length]];
+    var cat = p ? findCat(p.category) : null;
+    if (!cat) return null;
+    var b = null;
+    for (var i = 0; i < cat.pool.length; i++) if (cat.pool[i].name === p.name) b = cat.pool[i];
+    if (!b) return null;
+    return { qid: p.id, cat: cat, brand: b, profile: p };
+  }
+  function downloadTextFile(filename, text, mime) {
+    var blob = new Blob([text], { type: mime });
+    var dlUrl = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = dlUrl; a.download = filename;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(dlUrl); }, 2000);
+  }
+  function deltaBaseline() {
+    if (VISIT_BASELINE !== null) return VISIT_BASELINE;
+    var la = latestAttemptAny();
+    if (!la) return null;
+    var list = store.attempts[la.qid] || [];
+    if (list.length >= 2) {
+      var prevAtt = list[list.length - 2];
+      if (typeof prevAtt.syncPct === 'number') return prevAtt.syncPct;
+    }
+    return null;
+  }
+  function renderDdayBar() {
+    if (!ddayBarEl) return;
+    clear(ddayBarEl);
+    var target = STORE_OK ? ddayTarget() : null;
+    var wrongN = wrongCount();
+    var hasContext = !!(target || wrongN > 0 || Object.keys(store.prep || {}).length || Object.keys(store.attempts || {}).length);
+
+    var row = ce('div', 'ddaybar__row');
+    var weekly = ce('p', 'ddaybar__weekly');
+    weekly.id = 'week-badge';
+    weekly.appendChild(ce('b', null, weekBadgeText()));
+    weekly.appendChild(ce('span', null, '출처 GenRank · 측정 주 ' + SNAP.weekStart));
+    row.appendChild(weekly);
+    ddayBarEl.appendChild(row);
+
+    if (hasContext) {
+      var exam = (target && target.examDate) || globalExamDate() || '';
+      var dd = ddayInfo(exam);
+      var main = ce('div', 'ddaybar__main');
+      main.id = 'ddaybar-returning';
+      var lead = ce('div', 'ddaybar__lead');
+      var dCls = dd.diff === null ? ' ddaybar__dday--none' : (dd.cls === 'dday--today' ? ' is-today' : (dd.cls === 'dday--past' ? ' is-past' : ''));
+      var dEl = ce('span', 'ddaybar__dday' + dCls, dd.diff === null ? '면접일 미입력' : dd.text);
+      dEl.id = 'ddaybar-dday';
+      lead.appendChild(dEl);
+      if (target && target.brand) {
+        var co = ce('span', 'ddaybar__company', target.brand.name);
+        co.id = 'ddaybar-company';
+        lead.appendChild(co);
+      }
+      main.appendChild(lead);
+      var stats = ce('div', 'ddaybar__stats');
+      stats.id = 'ddaybar-stats';
+      stats.appendChild(ce('span', 'dstat' + (wrongN > 0 ? '' : ' dstat--none'), wrongN > 0 ? ('복습할 오답 ' + wrongN + '개') : '복습할 오답 없음')).id = 'ddaybar-wrong';
+      var cur = readinessNow();
+      var base = deltaBaseline();
+      var deltaEl = ce('span', 'dstat');
+      deltaEl.id = 'ddaybar-delta';
+      if (base !== null && cur !== null) {
+        var delta = cur - base;
+        deltaEl.className = 'dstat ' + (delta > 0 ? 'dstat--up' : delta < 0 ? 'dstat--down' : '');
+        deltaEl.textContent = '지난 방문 대비 준비도 ' + (delta >= 0 ? '+' : '-') + Math.abs(delta) + '%p (' + base + '% → ' + cur + '%)';
+      } else if (cur !== null) {
+        deltaEl.className = 'dstat';
+        deltaEl.textContent = '준비도 ' + cur + '% 첫 기록';
+      } else {
+        deltaEl.className = 'dstat dstat--none';
+        deltaEl.textContent = '지난 방문 대비 준비도 —';
+      }
+      stats.appendChild(deltaEl);
+      var st = streakDays();
+      stats.appendChild(ce('span', 'dstat dstat--streak', st > 0 ? ('연속 ' + st + '일 준비 중') : '오늘 1일째 준비 시작')).id = 'ddaybar-streak';
+      main.appendChild(stats);
+      var acts = ce('div', 'ddaybar__actions');
+      var rev = ce('button', 'btn btn--primary', '오늘의 1분 복습 시작 →');
+      rev.type = 'button'; rev.id = 'btn-dday-review';
+      rev.addEventListener('click', function () {
+        if (wrongCount() > 0) { startReviewFromStore(); return; }
+        if (target && store.prep[target.qid]) { openPrep(target.qid); return; }
+        if (target) { startInterview(target.cat, target.brand); return; }
+        startRandomInterview();
+      });
+      acts.appendChild(rev);
+      if (target) {
+        var icsBtn = ce('button', 'btn btn--sm', '3단계 복습 일정 .ics');
+        icsBtn.type = 'button'; icsBtn.id = 'btn-dday-ics';
+        icsBtn.setAttribute('aria-label', 'D-7, D-3, D-1 복습과 당일 일정을 .ics 캘린더에 한 번에 저장');
+        icsBtn.addEventListener('click', function () {
+          try {
+            var examUse = globalExamDate() || target.examDate || chosenExamDate();
+            var built = buildMilestonesIcs(target.cat, target.brand, examUse);
+            downloadTextFile(built.filename, built.text, 'text/calendar;charset=utf-8');
+            toast('3단계 복습 + 당일 일정 .ics 저장됨');
+            var nEl = $('#ddaybar-ics-msg');
+            if (nEl) nEl.textContent = '저장됨 · 4개 일정 (D-7 · D-3 · D-1 · 당일) · 면접일 ' + built.exam;
+          } catch (e) { toast('캘린더 파일을 만들지 못했어요'); }
+        });
+        acts.appendChild(icsBtn);
+      }
+      var lab = ce('label', 'ddaybar__label', '면접일');
+      lab.setAttribute('for', 'dday-quick-date');
+      var inp = ce('input', 'ddaybar__date');
+      inp.type = 'date'; inp.id = 'dday-quick-date';
+      inp.setAttribute('aria-label', '면접일 선택 — D-day 자동 계산');
+      inp.value = exam;
+      inp.addEventListener('change', function () {
+        if (target && target.hasPrefs && store.prep[target.qid]) {
+          store.prep[target.qid].examDate = inp.value || '';
+          if (STORE_OK) persist();
+        }
+        setGlobalExamDate(inp.value);
+        toast(inp.value ? '면접일 저장 · ' + ddayInfo(inp.value).label : '면접일 지움');
+      });
+      acts.appendChild(lab);
+      acts.appendChild(inp);
+      main.appendChild(acts);
+      var msg = ce('p', 'ddaybar__note', '');
+      msg.id = 'ddaybar-ics-msg';
+      main.appendChild(msg);
+      ddayBarEl.appendChild(main);
+      ddayBarEl.appendChild(milestonesDom(exam, 'dday'));
+    } else {
+      var exam0 = globalExamDate();
+      var setup = ce('div', 'ddaybar__setup');
+      setup.id = 'ddaybar-setup';
+      var lab0 = ce('label', 'ddaybar__label', '면접일 선택');
+      lab0.setAttribute('for', 'dday-quick-date');
+      var inp0 = ce('input', 'ddaybar__date');
+      inp0.type = 'date'; inp0.id = 'dday-quick-date';
+      inp0.setAttribute('aria-label', '면접일 선택 — D-day 자동 계산');
+      inp0.value = exam0;
+      setup.appendChild(lab0);
+      setup.appendChild(inp0);
+      var rec = recommendedToday();
+      var todayBox = ce('p', 'ddaybar__today');
+      todayBox.id = 'dday-today';
+      function paintToday(val) {
+        clear(todayBox);
+        var dd0 = ddayInfo(val);
+        if (dd0.diff === null) {
+          todayBox.appendChild(document.createTextNode('면접일을 고르면 D-day와 오늘 할 일 1개를 바로 추천해요.'));
+          return;
+        }
+        todayBox.appendChild(ce('b', null, dd0.text + ' · 오늘 할 일 1개'));
+        if (rec) {
+          todayBox.appendChild(document.createTextNode(' → '));
+          var tb = ce('button', 'btn btn--sm btn--primary', '‘' + rec.brand.name + '’ 1턴 훈련 →');
+          tb.type = 'button'; tb.id = 'btn-dday-today';
+          tb.addEventListener('click', function () { startInterview(rec.cat, rec.brand); });
+          todayBox.appendChild(tb);
+        } else {
+          todayBox.appendChild(document.createTextNode(' → 오늘은 ‘3분 면접 패스’ 1개를 완주해 보세요.'));
+        }
+      }
+      inp0.addEventListener('change', function () {
+        setGlobalExamDate(inp0.value);
+        if (inp0.value) toast('면접일 저장 · ' + ddayInfo(inp0.value).label);
+      });
+      setup.appendChild(todayBox);
+      ddayBarEl.appendChild(setup);
+      paintToday(exam0);
+      ddayBarEl.appendChild(milestonesDom(exam0, 'dday'));
+      var cta = ce('div', 'miles__cta');
+      cta.appendChild(ce('span', 'miles__hint', '회사를 고르고 면접일을 저장하면 D-7 · D-3 · D-1 복습과 당일 일정을 .ics로 한 번에 받을 수 있어요.'));
+      ddayBarEl.appendChild(cta);
+    }
+  }
+
+  // v13: 2-axis 「포지션 매트릭스」 — x=경쟁사 묶임(0~100%), y=4주 변동폭, brand dot + category median dot
+  function positionMatrixSvg(cat, brand) {
+    var lk = rivalLockInfo(cat, brand);
+    var mom = brand.momentum || {};
+    var rng = (typeof mom.range_pct === 'number') ? mom.range_pct : null;
+    var lmed = typeof lk.median === 'number' ? lk.median : null;
+    var ms = cat.momentum_stats || {};
+    var rmed = typeof ms.range_median === 'number' ? ms.range_median : null;
+    var rmax = typeof ms.range_max === 'number' ? ms.range_max : 20;
+    var yMax = Math.max(20, Math.ceil(rmax * 1.15 / 10) * 10);
+    var X0 = 54, X1 = 324, Y0 = 26, Y1 = 150;
+    function px(p) { return Math.round((X0 + Math.max(0, Math.min(100, p)) / 100 * (X1 - X0)) * 10) / 10; }
+    function py(r) { return Math.round((Y1 - Math.max(0, Math.min(yMax, r)) / yMax * (Y1 - Y0)) * 10) / 10; }
+    var pctTxt = lk.has ? lk.pctTxt + '%' : '기록 없음';
+    var rngTxt = rng === null ? '—' : fmt1(rng) + '%';
+    var lmedTxt = lmed === null ? '—' : fmt1(lmed) + '%';
+    var rmedTxt = rmed === null ? '—' : fmt1(rmed) + '%';
+    var svg = svgNode('svg', {
+      id: 'position-matrix-svg', class: 'pmsvg', viewBox: '0 0 340 214', role: 'img', focusable: 'false',
+      'aria-label': '포지션 매트릭스 — ' + brand.name + ': 경쟁사 묶임 ' + pctTxt + ', 카테고리 중앙값 ' + lmedTxt + '; 4주 변동폭 ' + rngTxt + ', 카테고리 중앙값 ' + rmedTxt
+    });
+    function addText(cls, x, y, t, anchor) {
+      var n = svgNode('text', { class: cls, x: x, y: y });
+      if (anchor) n.setAttribute('text-anchor', anchor);
+      n.textContent = t;
+      svg.appendChild(n);
+      return n;
+    }
+    function addLine(cls, x1, y1, x2, y2, dash) {
+      var a = { class: cls, x1: x1, y1: y1, x2: x2, y2: y2 };
+      if (dash) a['stroke-dasharray'] = dash;
+      svg.appendChild(svgNode('line', a));
+    }
+    function titleIn(node, t) { node.appendChild(svgNode('title')).textContent = t; return node; }
+    addText('pm__cap', X0, 14, '↑ 4주 변동폭 (안정 ↔ 변동) · 최대 ' + yMax + '%');
+    addLine('pm__axis', X0, Y1, X1, Y1);
+    addLine('pm__axis', X0, Y1, X0, Y0);
+    addLine('pm__grid', px(50), Y0, px(50), Y1);
+    var mx = lmed === null ? null : px(lmed);
+    var my = rmed === null ? null : py(rmed);
+    if (mx !== null) addLine('pm__guide', mx, Y0, mx, Y1, '3 3');
+    if (my !== null) addLine('pm__guide', X0, my, X1, my, '3 3');
+    if (mx !== null && my !== null) {
+      svg.appendChild(titleIn(svgNode('circle', { class: 'pm__median', cx: mx, cy: my, r: 4.5 }),
+        '카테고리 중앙값: 묶임 ' + lmedTxt + ' · 변동폭 ' + rmedTxt));
+      addText('pm__label', mx + 7, my - 6, '중앙값 ' + lmedTxt + ' · ' + rmedTxt);
+    }
+    if (lk.has && rng !== null) {
+      var bx = px(lk.pct), by = py(rng);
+      var anchor = bx > 250 ? 'end' : 'start';
+      var lx = anchor === 'end' ? bx - 9 : bx + 9;
+      svg.appendChild(titleIn(svgNode('circle', { class: 'pm__brand', cx: bx, cy: by, r: 7 }),
+        brand.name + ': 묶임 ' + lk.pctTxt + '% · 변동폭 ' + fmt1(rng) + '%'));
+      addText('pm__label pm__label--brand', lx, by - 9, brand.name, anchor);
+    } else if (rng !== null) {
+      var bx2 = px(50), by2 = py(rng);
+      svg.appendChild(titleIn(svgNode('circle', { class: 'pm__brand pm__brand--open', cx: bx2, cy: by2, r: 7 }),
+        brand.name + ': 묶임 기록 없음 · 변동폭 ' + fmt1(rng) + '%'));
+      addText('pm__label pm__label--brand', bx2 + 9, by2 - 9, brand.name + ' · 묶임 기록 없음', 'start');
+    }
+    addText('pm__cap', X0, 168, '← 경쟁사 묶임 낮음 · 독립 인지도형');
+    addText('pm__cap', X1, 168, '비교 집중형 · 높음 →', 'end');
+    addText('pm__cap pm__cap--strong', X0, 188, '가로 묶임 ' + pctTxt + ' · 세로 변동폭 ' + rngTxt + ' (중앙값 ' + rmedTxt + ')');
+    addText('pm__cap', X0, 205, '점 = 이 회사 · ○ = 같은 주제 8곳 중앙값 · 4주 창 ' + ((lk.windowFrom || '2026-11-29') + '~' + (lk.windowTo || '2026-12-20')));
+    return svg;
   }
 
   // v12: 「1분 답변 조립기」 interactive chip builder on the final 면접 패스
@@ -1527,6 +2251,7 @@
   function startInterview(cat, brand) {
     setPickerState(null);
     clear(noticeEl);
+    if (VIEWS.home) returnTab = stateTab || 'home';
     state.cat = cat;
     state.brand = brand;
     state.profile = findProfile(cat, brand);
@@ -1631,7 +2356,7 @@
     next.id = 'btn-next';
     next.disabled = true;
     next.addEventListener('click', nextTurn);
-    var quit = ce('button', 'btn-reset', state.review ? '복습 그만두기' : '다른 회사 고르기');
+    var quit = ce('button', 'btn-reset', '← 돌아가기');
     quit.type = 'button';
     quit.id = 'btn-quit';
     quit.addEventListener('click', goHome);
@@ -1795,6 +2520,7 @@
     if (list.length > 5) list = list.slice(list.length - 5);
     store.attempts[qid] = list;
     persist();
+    touchVisit();
     showOnly('result');
     renderResult();
     renderPrepHub();
@@ -1884,9 +2610,12 @@
     state.review = null;
     state.cat = null; state.brand = null; state.profile = null; state.turns = [];
     state.wrongTurns = []; state.prevAttempt = null; state.restored = false;
+    if (resultEl) clear(resultEl);
+    if (drillEl) clear(drillEl);
     setPickerState(null);
     setCompanyQuery(null);
     showOnly('home');
+    if (VIEWS.home) showTabview(returnTab || 'home');
     renderPrepHub();
     scrollTop();
   }
@@ -2254,6 +2983,44 @@
     }
     rc.appendChild(lockBox);
 
+    // ---- v13 포지션 매트릭스: 2축 시각 인사이트 (경쟁사 묶임 × 4주 흐름)
+    var pmBox = ce('section', 'pmcard');
+    pmBox.id = 'position-matrix';
+    pmBox.setAttribute('aria-label', '포지션 매트릭스 — 경쟁사 묶임과 4주 흐름 2축 인사이트');
+    pmBox.appendChild(ce('p', 'pmcard__kicker', '포지션 매트릭스 · 독자 계산 2축 인사이트'));
+    var pmWrap = ce('div', 'pmwrap');
+    pmWrap.appendChild(positionMatrixSvg(cat, brand));
+    pmBox.appendChild(pmWrap);
+    var pmMedTxt = (lk.median !== null && lk.median !== undefined) ? lk.median.toFixed(1) + '%' : '—';
+    var pmRmedVal = (cat.momentum_stats && typeof cat.momentum_stats.range_median === 'number') ? cat.momentum_stats.range_median : null;
+    var pmRmedTxt = pmRmedVal !== null ? pmRmedVal.toFixed(1) + '%' : '—';
+    pmBox.appendChild(ce('p', 'pmcard__note', '가로축 = 경쟁사 묶임 지수(0~100%) · 세로축 = 4주 변동폭 · ○ = 같은 주제 중앙값(묶임 ' + pmMedTxt + ' · 변동폭 ' + pmRmedTxt + ')'));
+    rc.appendChild(pmBox);
+
+    // ---- v13 면접 D-day 복습 4단계 + 한 번에 .ics
+    var mBox = ce('section', 'milesbox');
+    mBox.id = 'result-miles-box';
+    mBox.appendChild(ce('p', 'milesbox__kicker', '면접 D-day 복습 4단계'));
+    mBox.appendChild(milestonesDom(chosenExamDate(), 'result'));
+    var mCta = ce('div', 'miles__cta');
+    var mBtn = ce('button', 'btn btn--sm btn--primary', '3단계 복습 일정 한 번에 .ics');
+    mBtn.type = 'button'; mBtn.id = 'btn-ics-milestones';
+    mBtn.setAttribute('aria-label', 'D-7, D-3, D-1 복습과 당일 일정을 .ics 캘린더에 한 번에 저장');
+    mBtn.addEventListener('click', function () {
+      try {
+        var builtM = buildMilestonesIcs(cat, brand, chosenExamDate());
+        downloadTextFile(builtM.filename, builtM.text, 'text/calendar;charset=utf-8');
+        setActionMsg('면접 D-day 복습 4단계 .ics를 저장했어요 (' + builtM.exam + ' 기준 · D-7 · D-3 · D-1 · 당일 · 4개 일정).', 'ok');
+        toast('복습 4단계 .ics 저장됨');
+      } catch (e) {
+        setActionMsg('캘린더 파일을 만들지 못했어요. (' + (e && e.message ? e.message : '오류') + ')', 'warn');
+      }
+    });
+    mCta.appendChild(mBtn);
+    mCta.appendChild(ce('span', 'miles__hint', 'D-7 경쟁사 차별화 · D-3 답변 조립기 다듬기 · D-1 50문제+ 취약 복습 · 당일 A4 1장 — 캘린더에 4개 일정으로 들어가요'));
+    mBox.appendChild(mCta);
+    rc.appendChild(mBox);
+
     var turnsWrap = ce('div', 'receipt__turns');
     turnsWrap.id = 'receipt-turns';
     state.turns.forEach(function (turn, i) {
@@ -2608,6 +3375,11 @@
     function saveDate() {
       var pr = ensurePrep();
       pr.examDate = dateInput.value || '';
+      if (STORE_OK) {
+        if (!store.activity) store.activity = { days: {}, lastPct: null, lastAt: null, examDate: '' };
+        store.activity.examDate = pr.examDate;
+        markActivityDay();
+      }
       var ok = persist();
       paintDday();
       markSaved();
@@ -2799,6 +3571,8 @@
       if (cf) cf.textContent = '면접 날짜 ' + m.exam + ' (' + m.dday.label + ') · ' + m.url + ' · 출처: GenRank.com';
       var pf = $('#print-sheet-foot');
       if (pf) pf.textContent = '면접 날짜 ' + m.exam + ' (' + m.dday.label + ') · ' + m.url + ' · 출처: GenRank.com · 핵심 사업·연습 질문은 공개 정보 기반 참고용';
+      var rm = $('#result-miles');
+      if (rm && rm.parentNode) rm.parentNode.replaceChild(milestonesDom(m.exam, 'result'), rm);
     }
     dateInput.addEventListener('change', refreshRehearsal);
     dateInput.addEventListener('input', refreshRehearsal);
@@ -2884,6 +3658,9 @@
 
   // ------------------------------------------------------- prep hub (home top)
   function renderPrepHub() {
+    renderDdayBar();
+    renderEinkHome();
+    renderRecords();
     var hub = $('#prep-hub');
     if (!hub) return;
     clear(hub);
@@ -2898,14 +3675,8 @@
     var ids = Object.keys(store.prep || {});
     var wrongN = wrongCount();
     if (!ids.length && !wrongN) {
-      var e = ce('div', 'prephub__empty');
-      e.id = 'prephub-empty';
-      e.appendChild(ce('span', 'prephub__label', '내 면접 준비함'));
-      e.appendChild(ce('span', 'prephub__hint', '저장하면 면접 D-day·체크리스트·오답이 여기 모여요.'));
-      var revisit = ce('p', 'prephub__revisit', '틀린 턴 자동 복습 · 면접 D-day · 복습 일정 .ics');
-      revisit.id = 'prephub-revisit';
-      e.appendChild(revisit);
-      hub.appendChild(e);
+      // v13: when nothing is saved the top 「D-day 바」 already carries the message — keep the screen quiet.
+      hub.hidden = true;
       return;
     }
     var head = ce('div', 'prephub__head');
@@ -3056,6 +3827,7 @@
   function chosenExamDate() {
     var el = $('#prep-date');
     var v = el && el.value ? String(el.value).trim() : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) v = (STORE_OK ? globalExamDate() : '') || '';
     return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : defaultExamDate();
   }
   function brandPageUrl(cat, brand) {
@@ -3157,7 +3929,7 @@
       '-' + exam.replace(/-/g, '') + '@ahnhyojune1234.github.io';
     var ics = [
       'BEGIN:VCALENDAR', 'VERSION:2.0',
-      'PRODID:-//Interview Pass v12//KO',
+      'PRODID:-//Interview Pass v13//KO',
       'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
       'UID:' + uid,
       'DTSTAMP:' + icsUtcStamp(new Date()),
@@ -3169,6 +3941,59 @@
       'SEQUENCE:0', 'STATUS:CONFIRMED', 'TRANSP:OPAQUE', 'END:VEVENT', 'END:VCALENDAR',
     ].join(crlf) + crlf;
     return { text: ics, exam: exam, when: when, url: url };
+  }
+  // v13: 3단계 복습(D-7 · D-3 · D-1) + 당일(A4 1장) 일정을 한 .ics 파일에 4 VEVENT로 담는다.
+  // 기존 단일 일정 buildIcsText / #btn-ics 는 그대로 호환된다.
+  function addDaysIso(dateIso, days) {
+    var y = +dateIso.slice(0, 4), m = +dateIso.slice(5, 7), d = +dateIso.slice(8, 10);
+    var t = new Date(Date.UTC(y, m - 1, d) + days * 86400000);
+    return t.getUTCFullYear() + '-' + pad2(t.getUTCMonth() + 1) + '-' + pad2(t.getUTCDate());
+  }
+  function buildMilestonesIcs(cat, brand, examDate) {
+    var exam = /^\d{4}-\d{2}-\d{2}$/.test(String(examDate || '')) ? examDate : chosenExamDate();
+    var url = brandPageUrl(cat, brand);
+    var mProf = (state.cat === cat && state.brand === brand && state.profile) ? state.profile : findProfile(cat, brand);
+    var qid = mProf ? mProf.id : (brand.slug || brand.id);
+    var rival = (brand.co_top && brand.co_top.name) ? brand.co_top.name : '경쟁사';
+    var lk = rivalLockInfo(cat, brand);
+    var draft = assembleAnswer(cat, brand, mProf, draftSelFor(qid)).join(' ');
+    var plans = [
+      { day: -7, hour: 19, min: 0, dur: 20, code: 'D-7', title: '경쟁사 차별화', desc: '1턴 경쟁사 차별화 답변 포인트 확인 + ‘' + rival + '’ 대비 차별점 한 문장 정리' },
+      { day: -3, hour: 19, min: 0, dur: 20, code: 'D-3', title: '1분 답변 조립기 다듬기', desc: '1분 답변 조립기 3문장을 소리 내어 3번 말하고 칩 선택을 다듬기' },
+      { day: -1, hour: 19, min: 0, dur: 40, code: 'D-1', title: '심화 50문제+ 취약 복습', desc: '심화 50문제+에서 틀린 취약 주제만 다시 풀고 예상 질문 3선 확인' },
+      { day: 0, hour: 7, min: 30, dur: 20, code: '당일', title: 'A4 1장 치트시트', desc: '인쇄한 A4 1장 치트시트만 훑고 면접 입장' }
+    ];
+    var crlf = '\r\n';
+    var stamp = icsUtcStamp(new Date());
+    var evs = [];
+    plans.forEach(function (pl) {
+      var dateIso = addDaysIso(exam, pl.day);
+      var when = icsKstBlock(dateIso, pl.hour, pl.min, pl.dur);
+      var uid = 'interview-milestone-' + qid.replace(/[^a-zA-Z0-9_-]/g, '-') + '-' + pl.day + '-' + exam.replace(/-/g, '') + '@ahnhyojune1234.github.io';
+      var lines = [
+        '[면접 패스] ' + pl.code + ' ' + pl.title + ' — ' + brand.name,
+        pl.desc,
+        '기업: ' + brand.name + ' (' + cat.name + ' ' + brand.rank + '위 · 측정 주 ' + cat.week_start + ')',
+        '경쟁사 묶임 지수: ' + (lk.has ? lk.pctTxt + '% (' + lk.typeLabel + ') · ‘' + lk.rivalName + '’' : '기록 없음'),
+        '1분 답변 초안: ' + draft,
+        '면접일: ' + exam + ' · 측정 주 ' + cat.week_start + ' · 방법론 v' + cat.methodology_version + ' · 출처: GenRank.com',
+        '회사 페이지: ' + url
+      ];
+      evs.push([
+        'BEGIN:VEVENT',
+        'UID:' + uid,
+        'DTSTAMP:' + stamp,
+        'DTSTART:' + icsUtcStamp(when.start),
+        'DTEND:' + icsUtcStamp(when.end),
+        foldIcsLine('SUMMARY:' + icsEscape('[면접 패스] ' + pl.code + ' ' + pl.title + ' — ' + brand.name)),
+        foldIcsLine('DESCRIPTION:' + icsEscape(lines.join('\n'))),
+        foldIcsLine('URL:' + icsEscape(url)),
+        'SEQUENCE:0', 'STATUS:CONFIRMED', 'TRANSP:OPAQUE', 'END:VEVENT'
+      ].join(crlf));
+    });
+    var ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Interview Pass v13//KO', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH']
+      .concat(evs).concat(['END:VCALENDAR']).join(crlf) + crlf;
+    return { text: ics, exam: exam, count: plans.length, url: url, filename: 'interview-milestones_' + qid + '_' + exam + '.ics' };
   }
   function wrongTurnsOfAttempt() {
     var out = [];
@@ -3461,6 +4286,8 @@
     return out;
   }
 
+  // v13: clean modern 1080×1350 card — cool canvas #F7F8FA, white elevated card,
+  // one cobalt accent #2563EB, tabular numbers, no ticket perforation / rotated stamp.
   function drawReceiptCard(canvas) {
     var W = 1080, H = 1350;
     canvas.width = W; canvas.height = H;
@@ -3468,7 +4295,6 @@
     try { ctx.textRendering = 'geometricPrecision'; } catch (e) {}
 
     var brand = state.brand, cat = state.cat, p = state.profile;
-    var tr = trendInfo(brand);
     var ins = dataInsight(cat, brand);
     var lk = rivalLockInfo(cat, brand);
     var mom = brand.momentum || null;
@@ -3478,18 +4304,19 @@
     var draft = assembleAnswer(cat, brand, p, draftSelFor(companyQueryId()));
     var tips = feedbackTips(cat, brand, p).slice(0, 2);
 
-    var PAPER = '#F6F3EC', CARD = '#FFFEFB', INK = '#17191C', INK2 = '#525866', MUTED = '#5B6270',
-        LINE = '#DED8CC', SOFT = '#EFEBE1', GREEN = '#1B4332', GREEN_SOFT = '#E7EEE9',
-        STAMP = '#C84B31', STAMP_INK = '#A63A24', BAD = '#A63A24';
+    // v13-e E-ink monochrome palette (warm paper · charcoal ink · hairline, zero blue)
+    var BG = '#F4F2EC', CARD = '#FBF9F4', INK = '#1F1F1D', INK2 = '#52514C', MUTED = '#66655F',
+        LINE = '#D5D2C9', SOFT = '#E2E0D8', SOFT2 = '#ECEAE3',
+        BLUE = '#1F1F1D', BLUE_DARK = '#1F1F1D', BLUE_SOFT = '#E2E0D8', BLUE_LINE = '#D5D2C9',
+        OK = '#1F1F1D', OK_SOFT = '#E2E0D8', BAD = '#1F1F1D', BAD_SOFT = '#E2E0D8';
     var pad = 78, right = W - pad, cw = right - pad;
     var MONO = '"JetBrains Mono","IBM Plex Mono","Noto Sans Mono CJK KR","SFMono-Regular",Consolas,monospace';
 
-    // ---- warm ivory paper + printable ticket card
-    ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = CARD;
-    roundRect(ctx, 34, 34, W - 68, H - 68, 30); ctx.fill();
-    ctx.strokeStyle = LINE; ctx.lineWidth = 3;
-    roundRect(ctx, 34, 34, W - 68, H - 68, 30); ctx.stroke();
+    // ---- cool neutral canvas + elevated white card (soft shadow + hairline border)
+    ctx.fillStyle = BG; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = CARD; roundRect(ctx, 36, 36, W - 72, H - 72, 32); ctx.fill();
+    ctx.strokeStyle = LINE; ctx.lineWidth = 2;
+    roundRect(ctx, 36, 36, W - 72, H - 72, 32); ctx.stroke();
     ctx.textBaseline = 'alphabetic';
 
     function bold(text, x, y, size, fill, align, lw) {
@@ -3524,153 +4351,154 @@
       ctx.fillStyle = fill; ctx.textAlign = align || 'left';
       ctx.fillText(t, x, y);
     }
-    function dash(y) {
-      ctx.strokeStyle = LINE; ctx.lineWidth = 2;
-      ctx.beginPath();
-      for (var x = 52; x < W - 52; x += 18) { ctx.moveTo(x, y); ctx.lineTo(Math.min(x + 10, W - 52), y); }
-      ctx.stroke();
-      // side half-circle notches (ticket perforation)
-      [34, W - 34].forEach(function (nx) {
-        ctx.fillStyle = PAPER; ctx.beginPath(); ctx.arc(nx, y, 18, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = LINE; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(nx, y, 18, 0, Math.PI * 2); ctx.stroke();
-      });
-    }
     function hair(y) {
       ctx.strokeStyle = LINE; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(right, y); ctx.stroke();
     }
-    function stamp(cx, cy, top, sub) {
-      ctx.save();
-      ctx.translate(cx, cy); ctx.rotate(-6 * Math.PI / 180);
-      ctx.strokeStyle = STAMP; ctx.lineWidth = 5;
-      roundRect(ctx, -86, -50, 172, 100, 16); ctx.stroke();
-      ctx.lineWidth = 1.6; roundRect(ctx, -77, -41, 154, 82, 10); ctx.stroke();
-      ctx.fillStyle = STAMP; ctx.textAlign = 'center';
-      ctx.font = '800 32px ' + SANS; ctx.fillText(top, 0, 6);
-      ctx.font = '700 19px ' + MONO; ctx.fillText(sub, 0, 32);
-      ctx.restore();
+    function pill(text, x, y, bg, fg, size, weight, border) {
+      ctx.font = (weight || 800) + ' ' + (size || 16) + 'px ' + SANS;
+      var tw = ctx.measureText(text).width + 26;
+      ctx.fillStyle = bg;
+      roundRect(ctx, x, y, tw, 30, 15); ctx.fill();
+      if (border) { ctx.strokeStyle = border; ctx.lineWidth = 1.5; roundRect(ctx, x, y, tw, 30, 15); ctx.stroke(); }
+      ctx.fillStyle = fg; ctx.textAlign = 'left';
+      ctx.fillText(text, x + 13, y + 21);
+      return tw;
     }
 
-    // ---- 1. ticket header: wordmark + serial
-    bold('면접 패스', pad, 90, 30, INK, 'left', 0.7);
-    mono('INTERVIEW PASS', pad + 146, 90, 15, STAMP_INK, 'left', 700);
-    mono(serialNo(), right - 44, 90, 17, INK2, 'right', 600);
-    dash(120);
+    // ---- 1. header: blue dot + wordmark + serial
+    ctx.fillStyle = BLUE; roundRect(ctx, pad, 78, 14, 14, 5); ctx.fill();
+    bold('면접 패스', pad + 26, 94, 30, INK, 'left', 0.5);
+    mono('INTERVIEW PASS', pad + 196, 92, 14, BLUE, 'left', 700);
+    mono(serialNo(), right, 92, 15, MUTED, 'right', 600);
+    hair(122);
 
-    // ---- 2. company + vermilion stamp
-    reg('면접 전날 3분 면접 패스 · 수험표', pad, 162, 19, GREEN, 'left', 700);
-    var nameSize = fitFont(ctx, brand.name, cw - 220, 52, 30, '800');
-    bold(brand.name, pad, 224, nameSize, INK, 'left', 1.3);
+    // ---- 2. company + clean status badge (not rotated)
+    reg('면접 전날 3분 면접 패스', pad, 172, 17, BLUE_DARK, 'left', 800);
+    var nameSize = fitFont(ctx, brand.name, cw - 230, 50, 28, '800');
+    bold(brand.name, pad, 232, nameSize, INK, 'left', 0.8);
     reg((p ? p.sector + ' · ' : '') + cat.name + ' · 측정 주 ' + cat.week_start + ' · 방법론 v' + cat.methodology_version,
-      pad, 256, 18, MUTED, 'left', 500);
-    stamp(right - 96, 196, correct === 3 ? 'ALL PASS' : 'PASS', correct + ' / ' + TOTAL_TURNS);
+      pad, 264, 17, MUTED, 'left', 500);
+    // status badge
+    var bx = right - 148, by = 154;
+    ctx.fillStyle = correct === 3 ? BLUE_DARK : BLUE;
+    roundRect(ctx, bx, by, 148, 82, 22); ctx.fill();
+    bold(correct === 3 ? 'ALL PASS' : 'PASS', bx + 74, by + 38, correct === 3 ? 21 : 24, '#F4F2EC', 'center', 0.4);
+    mono(correct + ' / ' + TOTAL_TURNS + ' 턴', bx + 74, by + 64, 15, '#F4F2EC', 'center', 600);
+    hair(296);
 
-    // ---- 3. readiness hero
-    var y = 322;
-    reg('내 면접 준비도', pad, y, 19, MUTED, 'left', 600);
-    bold(pct + '%', pad, y + 72, 66, GREEN, 'left', 1.4);
-    ctx.font = '800 66px ' + SANS;
+    // ---- 3. readiness block (clean bg tile)
+    var y = 296;
+    ctx.fillStyle = BG; roundRect(ctx, pad, y + 20, cw, 130, 20); ctx.fill();
+    ctx.strokeStyle = LINE; ctx.lineWidth = 1.6; roundRect(ctx, pad, y + 20, cw, 130, 20); ctx.stroke();
+    reg('내 면접 준비도', pad + 22, y + 54, 17, MUTED, 'left', 600);
+    bold(pct + '%', pad + 22, y + 120, 58, BLUE, 'left', 0.8);
+    ctx.font = '800 58px ' + SANS;
     var pctW = ctx.measureText(pct + '%').width;
-    bold(correct + ' / ' + TOTAL_TURNS + ' 완료', pad + pctW + 22, y + 50, 28, INK, 'left', 0.5);
-    reg('GenRank 실측 · 출처 GenRank.com', right, y + 48, 16, MUTED, 'right', 500);
-    var cmLines = wrapClamp(ctx, syncVerdict(correct), cw, 2);
-    cmLines.forEach(function (ln, i) { reg(ln, pad, y + 102 + i * 26, 19, INK2, 'left', 500); });
-    y += 102 + cmLines.length * 26 + 6;
-    dash(y + 10);
+    bold(correct + ' / ' + TOTAL_TURNS + ' 완료', pad + 22 + pctW + 20, y + 104, 26, INK, 'left', 0.3);
+    reg('GenRank 실측 · 출처 GenRank.com', right - 22, y + 58, 15, MUTED, 'right', 500);
+    reg('실제 훈련으로 계산한 준비도 · 이 브라우저 저장', right - 22, y + 120, 14, MUTED, 'right', 400);
+    var cmLines = wrapClamp(ctx, syncVerdict(correct), cw - 4, 2);
+    cmLines.forEach(function (ln, i) { reg(ln, pad + 2, y + 178 + i * 25, 18, INK2, 'left', 500); });
+    y = y + 178 + cmLines.length * 25 + 8;
+    hair(y + 12);
+    y += 34;
 
-    // ---- 4. 독자 계산 인사이트: 경쟁사 묶임 지수 + 4주 흐름 성향
-    y += 32;
+    // ---- 4. 경쟁사 묶임 지수 blue-tinted insight panel
     var boxTop = y;
-    var boxH = lk.has ? 214 : 132;
-    ctx.fillStyle = SOFT; roundRect(ctx, pad, boxTop, cw, boxH, 18); ctx.fill();
-    reg('독자 계산 인사이트 · 경쟁사 묶임 지수', pad + 20, boxTop + 30, 18, GREEN, 'left', 800);
+    var boxH = lk.has ? 232 : 140;
+    ctx.fillStyle = BLUE_SOFT; roundRect(ctx, pad, boxTop, cw, boxH, 20); ctx.fill();
+    ctx.strokeStyle = BLUE_LINE; ctx.lineWidth = 1.6; roundRect(ctx, pad, boxTop, cw, boxH, 20); ctx.stroke();
+    reg('독자 계산 인사이트 · 경쟁사 묶임 지수', pad + 22, boxTop + 34, 17, BLUE_DARK, 'left', 800);
+    // badge (right)
+    ctx.font = '800 15px ' + SANS;
     var tlabel = lk.typeLabel;
-    ctx.font = '800 17px ' + SANS;
     var tw = ctx.measureText(tlabel).width + 26;
-    ctx.fillStyle = lk.type === 'focus' ? STAMP : (lk.type === 'broad' ? GREEN : MUTED);
-    roundRect(ctx, right - 20 - tw, boxTop + 12, tw, 28, 14); ctx.fill();
-    reg(tlabel, right - 20 - tw / 2, boxTop + 32, 17, '#FFFEFB', 'center', 800);
+    ctx.fillStyle = lk.type === 'focus' ? BLUE : BLUE_SOFT;
+    roundRect(ctx, right - 22 - tw, boxTop + 14, tw, 30, 15); ctx.fill();
+    if (lk.type !== 'focus') { ctx.strokeStyle = BLUE; ctx.lineWidth = 1.5; roundRect(ctx, right - 22 - tw, boxTop + 14, tw, 30, 15); ctx.stroke(); }
+    reg(tlabel, right - 22 - tw + 13, boxTop + 35, 15, (lk.type === 'focus' ? '#F4F2EC' : BLUE_DARK), 'left', 800);
     if (lk.has) {
-      bold(lk.pctTxt + '%', pad + 20, boxTop + 104, 54, INK, 'left', 1);
-      ctx.font = '800 54px ' + SANS;
+      bold(lk.pctTxt + '%', pad + 22, boxTop + 108, 52, INK, 'left', 0.6);
+      ctx.font = '800 52px ' + SANS;
       var lw2 = ctx.measureText(lk.pctTxt + '%').width;
-      var tx = pad + 20 + lw2 + 22;
-      fitLabel('‘' + lk.rivalName + '’와 함께 언급된 답변 비율', tx, boxTop + 76, right - tx - 16, 22, 15, INK, 800, 'left');
-      mono(lk.shared + ' ÷ (' + lk.self + ' + ' + lk.rival + ' − ' + lk.shared + ') = ' + lk.union + '답변 중 ' + lk.shared + '답변', tx, boxTop + 106, 16, INK2, 'left', 600);
+      var tx = pad + 22 + lw2 + 22;
+      fitLabel('‘' + lk.rivalName + '’와 함께 언급된 답변 비율', tx, boxTop + 76, right - tx - 20, 21, 15, INK, 800, 'left');
+      mono(lk.shared + ' ÷ (' + lk.self + ' + ' + lk.rival + ' − ' + lk.shared + ') = ' + lk.union + '답변 중 ' + lk.shared + '답변', tx, boxTop + 104, 14, INK2, 'left', 600);
       if (lk.median !== null) {
-        reg('카테고리 중앙값 ' + lk.median.toFixed(1) + '% 대비 ' + (lk.delta >= 0 ? '+' : '') + lk.delta.toFixed(1) + '%p · 이 주제 ' + lk.n + '곳 중 ' + (lk.tied ? '공동 ' : '') + lk.rank + '위 · 4주 창 ' + lk.windowFrom + '~' + lk.windowTo,
-          tx, boxTop + 130, 15, MUTED, 'left', 500);
+        reg('카테고리 중앙값 ' + lk.median.toFixed(1) + '% 대비 ' + (lk.delta >= 0 ? '+' : '') + lk.delta.toFixed(1) + '%p · 이 주제 ' + lk.n + '곳 중 ' + (lk.tied ? '공동 ' : '') + lk.rank + '위',
+          tx, boxTop + 128, 14, MUTED, 'left', 500);
       }
-      var advLines = wrapClamp(ctx, lk.advice, cw - 40, 2);
-      advLines.forEach(function (ln, i) { reg(ln, pad + 20, boxTop + 172 + i * 24, 18, INK, 'left', 600); });
       if (mom && mom.change_pct !== null && mom.change_pct !== undefined) {
         var msign = mom.change_pct >= 0 ? '+' : '';
-        mono(mom.label + ' · 4주 ' + msign + mom.change_pct + '% · 변동폭 ' + mom.range_pct + '%', right - 20, boxTop + 104, 16, STAMP_INK, 'right', 700);
+        mono(mom.label + ' · 4주 ' + msign + mom.change_pct + '% · 변동폭 ' + mom.range_pct + '%', right - 22, boxTop + 128, 14, BLUE_DARK, 'right', 700);
       }
+      var advLines = wrapClamp(ctx, lk.advice, cw - 44, 2);
+      advLines.forEach(function (ln, i) { reg(ln, pad + 22, boxTop + 178 + i * 25, 17, INK, 'left', 600); });
     } else {
-      reg('이번 주 동반 언급 1위 기록이 없어 4주 동반 언급 그래프 지수를 계산할 수 없어요.', pad + 20, boxTop + 70, 19, INK, 'left', 600);
-      var adv0 = wrapClamp(ctx, lk.advice, cw - 40, 2);
-      adv0.forEach(function (ln, i) { reg(ln, pad + 20, boxTop + 102 + i * 24, 17, INK2, 'left', 500); });
+      reg('이번 주 동반 언급 1위 기록이 없어 4주 동반 언급 그래프 지수를 계산할 수 없어요.', pad + 22, boxTop + 76, 18, INK, 'left', 600);
+      var adv0 = wrapClamp(ctx, lk.advice, cw - 44, 2);
+      adv0.forEach(function (ln, i) { reg(ln, pad + 22, boxTop + 108 + i * 24, 16, INK2, 'left', 500); });
     }
     y = boxTop + boxH + 26;
 
-    // ---- 5. 1분 자기소개 초안 (centerpiece) — green-tinted answer panel
-    reg('1분 자기소개 초안 · 3문장', pad, y + 12, 20, GREEN, 'left', 800);
-    reg('칩 선택 반영', right, y + 12, 15, MUTED, 'right', 500);
-    y += 26;
+    // ---- 5. 1분 자기소개 초안 (3문장)
+    reg('1분 자기소개 초안 · 3문장', pad + 2, y + 14, 19, BLUE_DARK, 'left', 800);
+    reg('칩 선택 반영', right, y + 14, 14, MUTED, 'right', 500);
+    y += 28;
     var ansTop = y;
     var ansPad = 22;
-    var sentMaxW = cw - ansPad * 2 - 40;
+    var sentMaxW = cw - ansPad * 2 - 42;
     ctx.font = '600 22px ' + SANS;
     var blocks = draft.map(function (s) { return wrapClamp(ctx, s, sentMaxW, 2); });
-    var lineH = 32, sentGap = 12;
+    var lineH = 32, sentGap = 10;
     var ansH = ansPad * 2;
     blocks.forEach(function (b) { ansH += b.length * lineH + sentGap; });
-    ctx.fillStyle = GREEN_SOFT; roundRect(ctx, pad, ansTop, cw, ansH, 18); ctx.fill();
-    ctx.strokeStyle = GREEN; ctx.lineWidth = 1.6; roundRect(ctx, pad, ansTop, cw, ansH, 18); ctx.stroke();
+    ctx.fillStyle = CARD; roundRect(ctx, pad, ansTop, cw, ansH, 20); ctx.fill();
+    ctx.strokeStyle = BLUE_LINE; ctx.lineWidth = 1.8; roundRect(ctx, pad, ansTop, cw, ansH, 20); ctx.stroke();
     var yy = ansTop + ansPad + 22;
     blocks.forEach(function (b, i) {
-      bold(String(i + 1), pad + ansPad + 10, yy, 21, GREEN, 'center', 0.3);
+      ctx.fillStyle = BLUE;
+      ctx.beginPath(); ctx.arc(pad + ansPad + 11, yy - 7, 12, 0, Math.PI * 2); ctx.fill();
+      bold(String(i + 1), pad + ansPad + 11, yy - 1, 15, '#F4F2EC', 'center', 0.2);
       b.forEach(function (ln, k) { reg(ln, pad + ansPad + 40, yy + k * lineH, 22, INK, 'left', 600); });
       yy += b.length * lineH + sentGap;
     });
     y = ansTop + ansH + 26;
 
-    // ---- 6. compact: 3-turn result + keywords + tips
-    var okCount = 0;
-    state.turns.forEach(function (turn, i) { if (state.answers[i] && state.answers[i].correct) okCount += 1; });
+    // ---- 6. 3-turn result + keyword chips + tips
     var turnTxt = state.turns.map(function (turn, i) {
       return (state.answers[i] && state.answers[i].correct ? '✓ ' : '✗ ') + turn.label;
     }).join('   ');
-    fitLabel('3턴 결과  ' + turnTxt, pad, y, cw, 17, 12, INK2, 700, 'left');
-    y += 16;
+    fitLabel('3턴 결과  ' + turnTxt, pad + 2, y, cw, 17, 12, INK2, 700, 'left');
+    y += 14;
     var kwW = (cw - 16) / 3;
     kws.forEach(function (k, i) {
       var kx = pad + i * (kwW + 8);
-      ctx.fillStyle = SOFT; roundRect(ctx, kx, y, kwW, 38, 12); ctx.fill();
-      ctx.strokeStyle = LINE; ctx.lineWidth = 1.6; roundRect(ctx, kx, y, kwW, 38, 12); ctx.stroke();
-      fitLabel(k, kx + 12, y + 25, kwW - 24, 18, 12, INK, 800, 'left');
+      ctx.fillStyle = SOFT; roundRect(ctx, kx, y, kwW, 40, 13); ctx.fill();
+      ctx.strokeStyle = LINE; ctx.lineWidth = 1.4; roundRect(ctx, kx, y, kwW, 40, 13); ctx.stroke();
+      fitLabel(k, kx + 13, y + 26, kwW - 26, 17, 11, INK, 800, 'left');
     });
-    y += 52;
+    y += 54;
     ctx.font = '500 16px ' + SANS;
     var tipTxt = tips.map(function (t) { return '· ' + t; }).join('  ');
     var tipLines = wrapClamp(ctx, tipTxt, cw, 2);
-    tipLines.forEach(function (ln, i) { reg(ln, pad, y + 14 + i * 21, 16, MUTED, 'left', 500); });
+    tipLines.forEach(function (ln, i) { reg(ln, pad + 2, y + 14 + i * 22, 16, MUTED, 'left', 500); });
 
     // ---- 7. fixed footer
     var fy = 1198;
-    dash(fy);
-    bold('출처: GenRank.com', pad, fy + 38, 22, INK, 'left', 0.6);
-    reg('측정 주 ' + cat.week_start + ' · 제' + SNAP.edition + '주 · 방법론 v' + cat.methodology_version, right, fy + 36, 16, MUTED, 'right', 500);
+    hair(fy);
+    bold('출처: GenRank.com', pad, fy + 38, 21, INK, 'left', 0.4);
+    reg('측정 주 ' + cat.week_start + ' · 제' + SNAP.edition + '주 · 방법론 v' + cat.methodology_version, right, fy + 36, 15, MUTED, 'right', 500);
     reg('AI 언급 순위·경쟁사·묶임 지수는 GenRank.com API v2 실측(4주 그래프 2026-11-29~2026-12-20), 핵심 사업·실전 질문은 공개 정보 기반 참고용입니다.',
-      pad, fy + 66, 14, MUTED, 'left', 400);
+      pad, fy + 66, 13, MUTED, 'left', 400);
     var shortUrl = (CONFIG.baseUrl || '').replace(/^https?:\/\//, '');
     var brandMode = PAGE.mode === 'brand' && PAGE.categoryKey && PAGE.brandSlug;
     if (brandMode) shortUrl += 'c/' + PAGE.categoryKey + '/' + PAGE.brandSlug + '/';
     else shortUrl += '?company=' + encodeURIComponent(companyQueryId());
     var chTxt = '친구 도전장 · ?challenge=' + companyQueryId() + '&sync=' + pct + '&turns=' + correct;
-    fitLabel(shortUrl, pad, fy + 96, cw - 300, 16, 10, MUTED, 500, 'left');
-    fitLabel(chTxt, right, fy + 96, 300, 15, 10, MUTED, 500, 'right');
+    fitLabel(shortUrl, pad, fy + 96, cw - 280, 15, 10, MUTED, 500, 'left');
+    fitLabel(chTxt, right, fy + 96, 280, 14, 10, MUTED, 500, 'right');
   }
 
   function savePng() {
@@ -3735,10 +4563,11 @@
     });
   }
 
-  function showNotice(kind, text, actions) {
+  function showNotice(kind, text, actions, extraCls) {
     if (!noticeEl) return null;
     clear(noticeEl);
-    var box = ce('div', 'notice ' + (kind === 'error' ? 'notice--error' : kind === 'warn' ? 'notice--warn' : kind === 'loading' ? 'notice--loading' : ''));
+    var box = ce('div', 'notice ' + (kind === 'error' ? 'notice--error' : kind === 'warn' ? 'notice--warn' : kind === 'loading' ? 'notice--loading' : '') + (extraCls ? ' ' + extraCls : ''));
+    if (extraCls && extraCls.indexOf('notice--offline') !== -1) box.id = 'offline-banner';
     box.setAttribute('role', kind === 'error' ? 'alert' : 'status');
     if (kind === 'loading') box.appendChild(ce('span', 'spinner'));
     box.appendChild(ce('span', 'notice__text', text));
@@ -3860,7 +4689,19 @@
   // 오류·빈 상태 전용 핸들러 (README 「오류·빈 상태 처리」 표와 1:1)
   // =====================================================================
   function showLoadingNotice() {
-    return showNotice('loading', '최신 스냅샷을 확인하는 중이에요…', []);
+    if (!noticeEl) return null;
+    clear(noticeEl);
+    var box = ce('div', 'notice notice--loading');
+    box.id = 'snapshot-loading';
+    box.setAttribute('role', 'status');
+    box.appendChild(ce('span', 'spinner'));
+    box.appendChild(ce('span', 'notice__text', '최신 스냅샷을 확인하는 중이에요…'));
+    var sk = ce('div', 'skel');
+    sk.appendChild(ce('span', 'skel__bar'));
+    sk.appendChild(ce('span', 'skel__bar skel__bar--short'));
+    box.appendChild(sk);
+    noticeEl.appendChild(box);
+    return box;
   }
   function showCompanyLoadingPanel(q) {
     setPickerState({ kind: 'loading', title: '‘' + q + '’ 회사를 찾는 중이에요…' });
@@ -3878,10 +4719,10 @@
   }
   function showSnapshotFailureNotice(message) {
     return showNotice('error', '최신 스냅샷 확인 실패 — ' + (message || '알 수 없는 오류') +
-      ' 화면에 들어 있는 ' + SNAP.weekStart + ' 데이터로 면접은 그대로 진행됩니다.', [
+      ' 오프라인 상태예요. 화면에 들어 있는 ' + SNAP.weekStart + ' 데이터로 면접은 그대로 진행됩니다.', [
       { label: '다시 시도', onClick: checkSnapshot },
       { label: '홈으로', onClick: goHomeAction }
-    ]);
+    ], 'notice--offline');
   }
   function showSnapshotFormatErrorNotice() {
     return showNotice('error', '스냅샷 형식이 예상과 달라 최신 주를 확인하지 못했습니다. 이 화면은 들어 있는 ' + SNAP.weekStart + ' 데이터로 그대로 진행됩니다.', [
@@ -3966,6 +4807,26 @@
         var brand = null;
         for (var i = 0; i < cat.pool.length; i++) if (cat.pool[i].id === entityId) brand = cat.pool[i];
         if (brand) startDrill(cat, brand, { returnTo: 'home' });
+      });
+    });
+    // v13: discovery cards → straight into that brand's 3-minute training
+    // (discovery brands can sit in any of the 18 categories; non-embedded ones resolve from the cached snapshot)
+    $$('.disc-go').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var cat = findCat(btn.getAttribute('data-category'));
+        var eid = btn.getAttribute('data-entity-id');
+        if (cat) {
+          var brand = null;
+          for (var i = 0; i < cat.pool.length; i++) if (cat.pool[i].id === eid) brand = cat.pool[i];
+          if (brand) { startInterview(cat, brand); return; }
+        }
+        var q = btn.getAttribute('data-company-id');
+        if (!q) return;
+        showCompanyLoadingPanel(q);
+        resolveCompanyFromSnapshot(q).then(function (hit) {
+          if (hit) { setPickerState(null); startInterview(hit.cat, hit.brand); }
+          else showCompanyNotFoundPanel(q);
+        });
       });
     });
   }
@@ -4597,6 +5458,8 @@
     }
 
     initPickers();
+    initEinkTabs();
+    touchVisit();
     renderPrepHub();
     if (!STORE_OK) showStorageDisabledPanel();
 

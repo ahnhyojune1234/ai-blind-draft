@@ -1,27 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="기업 및 회사 — 면접 패스">
-  <rect width="1200" height="630" fill="#f6f3ec"/>
-  <text x="72" y="77" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="26" fill="#17191c">면접 패스</text>
-  <text x="204" y="77" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="15" fill="#c84b31">INTERVIEW PASS</text>
-  <text x="1128" y="77" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="19" fill="#525866">출처 GenRank · 12.20</text>
-  <line x1="72" y1="92" x2="1128" y2="92" stroke="#ded8cc" stroke-width="3" stroke-dasharray="10 8"/>
-  <circle cx="72" cy="92" r="13" fill="#f6f3ec" stroke="#ded8cc" stroke-width="2"/>
-  <circle cx="1128" cy="92" r="13" fill="#f6f3ec" stroke="#ded8cc" stroke-width="2"/>
-  <text x="72" y="139" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="22" fill="#1b4332">INTERVIEW PASS · 면접 패스 · 3턴 · 약 3분</text>
-  <text x="72" y="236" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="82" fill="#17191c">기업 및 회사</text>
-  <text x="72" y="289" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="600" font-size="29" fill="#525866">AI에게 요즘 기업을 물으면 어디가 먼저 나올까</text>
-  <rect x="72" y="319" width="421" height="46" rx="23" fill="#fffefb" stroke="#ded8cc" stroke-width="2"/>
-  <text x="96" y="349" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="21" fill="#525866">질문 · “연봉 높은 국내 대기업 순위 알려줘”</text>
-  <rect x="72" y="430" width="256" height="64" rx="16" fill="#fffefb" stroke="#ded8cc" stroke-width="2"/>
-  <text x="200" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#525866">1턴 경쟁사 차별화</text>
-  <rect x="338" y="430" width="256" height="64" rx="16" fill="#fffefb" stroke="#ded8cc" stroke-width="2"/>
-  <text x="466" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#525866">2턴 핵심 사실</text>
-  <rect x="604" y="430" width="256" height="64" rx="16" fill="#fffefb" stroke="#ded8cc" stroke-width="2"/>
-  <text x="732" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#525866">3턴 실전 답변</text>
-  <rect x="870" y="430" width="256" height="64" rx="16" fill="#fffefb" stroke="#ded8cc" stroke-width="2"/>
-  <text x="998" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#525866">면접 패스 발급</text>
-  <line x1="72" y1="520" x2="1128" y2="520" stroke="#ded8cc" stroke-width="2"/>
-  <text x="72" y="564" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="24" fill="#17191c">출처: GenRank.com</text>
-  <text x="72" y="592" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="16" fill="#767c89">ahnhyojune1234.github.io/ai-blind-draft/c/orgs-companies/</text>
-  <text x="1128" y="560" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="17" fill="#525866">AI 추천 빈도 지수이며 품질·판매 순위가 아닙니다.</text>
-  <text x="1128" y="592" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="16" fill="#767c89">AI 언급 순위·경쟁사는 GenRank.com API 실측 · 핵심 사업·연습 질문은 참고용</text>
+  <rect width="1200" height="630" fill="#f4f2ec"/>
+  <text x="72" y="77" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="26" fill="#1f1f1d">면접 패스</text>
+  <text x="204" y="77" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="15" fill="#1f1f1d">INTERVIEW PASS</text>
+  <text x="1128" y="77" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="19" fill="#52514c">출처 GenRank · 12.20</text>
+  <line x1="72" y1="92" x2="1128" y2="92" stroke="#d5d2c9" stroke-width="2"/>
+  <text x="72" y="139" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="22" fill="#1f1f1d">INTERVIEW PASS · 면접 패스 · 3턴 · 약 3분</text>
+  <text x="72" y="236" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="82" fill="#1f1f1d">기업 및 회사</text>
+  <text x="72" y="289" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="600" font-size="29" fill="#52514c">AI에게 요즘 기업을 물으면 어디가 먼저 나올까</text>
+  <rect x="72" y="319" width="421" height="46" rx="23" fill="#fbf9f4" stroke="#d5d2c9" stroke-width="2"/>
+  <text x="96" y="349" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="21" fill="#52514c">질문 · “연봉 높은 국내 대기업 순위 알려줘”</text>
+  <rect x="72" y="430" width="256" height="64" rx="20" fill="#fbf9f4" stroke="#d5d2c9" stroke-width="2"/>
+  <text x="200" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#52514c">1턴 경쟁사 차별화</text>
+  <rect x="338" y="430" width="256" height="64" rx="20" fill="#fbf9f4" stroke="#d5d2c9" stroke-width="2"/>
+  <text x="466" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#52514c">2턴 핵심 사실</text>
+  <rect x="604" y="430" width="256" height="64" rx="20" fill="#fbf9f4" stroke="#d5d2c9" stroke-width="2"/>
+  <text x="732" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#52514c">3턴 실전 답변</text>
+  <rect x="870" y="430" width="256" height="64" rx="20" fill="#fbf9f4" stroke="#d5d2c9" stroke-width="2"/>
+  <text x="998" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#52514c">면접 패스 발급</text>
+  <line x1="72" y1="520" x2="1128" y2="520" stroke="#d5d2c9" stroke-width="2"/>
+  <text x="72" y="564" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="24" fill="#1f1f1d">출처: GenRank.com</text>
+  <text x="72" y="592" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="16" fill="#66655f">ahnhyojune1234.github.io/ai-blind-draft/c/orgs-companies/</text>
+  <text x="1128" y="560" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="17" fill="#52514c">AI 추천 빈도 지수이며 품질·판매 순위가 아닙니다.</text>
+  <text x="1128" y="592" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="16" fill="#66655f">AI 언급 순위·경쟁사는 GenRank.com API 실측 · 핵심 사업·연습 질문은 참고용</text>
 </svg>

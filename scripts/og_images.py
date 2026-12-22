@@ -10,18 +10,18 @@ from __future__ import annotations
 import html
 from pathlib import Path
 
-BG = (246, 243, 236)
-CARD = (255, 254, 251)
-INK = (23, 25, 28)
-INK_2 = (82, 88, 102)
-MUTED = (82, 88, 102)
-MUTED_2 = (118, 124, 137)
-LINE = (222, 216, 204)
-SOFT = (238, 234, 224)
-ACCENT = (27, 67, 50)
-ACCENT_SOFT = (231, 238, 233)
-ACCENT_DARK = (19, 48, 36)
-STAMP = (200, 75, 49)
+BG = (247, 248, 250)
+CARD = (255, 255, 255)
+INK = (25, 31, 40)
+INK_2 = (78, 89, 104)
+MUTED = (107, 118, 132)
+MUTED_2 = (92, 104, 118)
+LINE = (234, 236, 239)
+SOFT = (241, 243, 245)
+ACCENT = (37, 99, 235)
+ACCENT_SOFT = (234, 242, 254)
+ACCENT_DARK = (29, 78, 216)
+STAMP = (37, 99, 235)
 
 W, H = 1200, 630
 
@@ -87,11 +87,8 @@ def render_og(spec: dict, out_dir: Path, fonts: dict) -> dict:
     reg(pad + 132, 58, "INTERVIEW PASS", 15, fill=STAMP)
     reg(W - pad, 58, spec["meta_right"], 19, fill=MUTED, anchor="ra")
 
-    # ---- perforation line with side notches (ticket cue)
-    for nx in range(pad, W - pad, 18):
-        d.line([nx, 92, min(nx + 10, W - pad), 92], fill=LINE, width=3)
-    d.ellipse([pad - 13, 79, pad + 13, 105], fill=BG, outline=LINE, width=2)
-    d.ellipse([W - pad - 13, 79, W - pad + 13, 105], fill=BG, outline=LINE, width=2)
+    # ---- v13 clean hairline (no ticket perforation / notches)
+    d.line([pad, 92, W - pad, 92], fill=LINE, width=2)
 
     # ---- kicker
     bold(pad, 118, spec["kicker"], 22, fill=ACCENT, stroke=1)
@@ -126,7 +123,7 @@ def render_og(spec: dict, out_dir: Path, fonts: dict) -> dict:
         sy = 430
         for i, st in enumerate(steps):
             x = pad + i * (sw + gap)
-            d.rounded_rectangle([x, sy, x + sw, sy + 64], radius=16, fill=CARD, outline=LINE, width=2)
+            d.rounded_rectangle([x, sy, x + sw, sy + 64], radius=20, fill=CARD, outline=LINE, width=2)
             sf, ssize = _fit_size(d, st, f_sans, sw - 28, 21, min_size=15, stroke=0)
             tw = d.textlength(st, font=sf)
             d.text((x + (sw - tw) / 2, sy + 21), st, font=sf, fill=INK_2, stroke_width=1, stroke_fill=INK_2)
@@ -146,8 +143,8 @@ def render_og(spec: dict, out_dir: Path, fonts: dict) -> dict:
     pill_svg = ""
     if pill:
         pill_svg = (
-            f'  <rect x="{pad}" y="{py}" width="{pw}" height="46" rx="23" fill="#fffefb" stroke="#ded8cc" stroke-width="2"/>\n'
-            f'  <text x="{pad + 24}" y="{py + 30}" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="{psize}" fill="#525866">{html.escape(pill)}</text>\n'
+            f'  <rect x="{pad}" y="{py}" width="{pw}" height="46" rx="23" fill="#fbf9f4" stroke="#d5d2c9" stroke-width="2"/>\n'
+            f'  <text x="{pad + 24}" y="{py + 30}" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="{psize}" fill="#52514c">{html.escape(pill)}</text>\n'
         )
     steps_svg = ""
     if steps:
@@ -158,25 +155,23 @@ def render_og(spec: dict, out_dir: Path, fonts: dict) -> dict:
         for i, st in enumerate(steps):
             x = pad + i * (sw + gap)
             steps_svg += (
-                f'  <rect x="{x}" y="{sy}" width="{sw}" height="64" rx="16" fill="#fffefb" stroke="#ded8cc" stroke-width="2"/>\n'
-                f'  <text x="{x + sw // 2}" y="{sy + 39}" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#525866">{html.escape(st)}</text>\n'
+                f'  <rect x="{x}" y="{sy}" width="{sw}" height="64" rx="20" fill="#fbf9f4" stroke="#d5d2c9" stroke-width="2"/>\n'
+                f'  <text x="{x + sw // 2}" y="{sy + 39}" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#52514c">{html.escape(st)}</text>\n'
             )
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="{html.escape(title)} — 면접 패스">
-  <rect width="{W}" height="{H}" fill="#f6f3ec"/>
-  <text x="{pad}" y="77" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="26" fill="#17191c">면접 패스</text>
-  <text x="{pad + 132}" y="77" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="15" fill="#c84b31">INTERVIEW PASS</text>
-  <text x="{W - pad}" y="77" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="19" fill="#525866">{html.escape(spec['meta_right'])}</text>
-  <line x1="{pad}" y1="92" x2="{W - pad}" y2="92" stroke="#ded8cc" stroke-width="3" stroke-dasharray="10 8"/>
-  <circle cx="{pad}" cy="92" r="13" fill="#f6f3ec" stroke="#ded8cc" stroke-width="2"/>
-  <circle cx="{W - pad}" cy="92" r="13" fill="#f6f3ec" stroke="#ded8cc" stroke-width="2"/>
-  <text x="{pad}" y="139" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="22" fill="#1b4332">{html.escape(spec['kicker'])}</text>
-  <text x="{pad}" y="{154 + tsize}" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="{tsize}" fill="#17191c">{html.escape(title)}</text>
-  <text x="{pad}" y="{gy + gsize}" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="600" font-size="{gsize}" fill="#525866">{html.escape(tag)}</text>
-{pill_svg}{steps_svg}  <line x1="{pad}" y1="{fy}" x2="{W - pad}" y2="{fy}" stroke="#ded8cc" stroke-width="2"/>
-  <text x="{pad}" y="{fy + 44}" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="24" fill="#17191c">출처: GenRank.com</text>
-  <text x="{pad}" y="{fy + 72}" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="16" fill="#767c89">{html.escape(spec['footer_url'])}</text>
-  <text x="{W - pad}" y="{fy + 40}" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="17" fill="#525866">AI 추천 빈도 지수이며 품질·판매 순위가 아닙니다.</text>
-  <text x="{W - pad}" y="{fy + 72}" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="16" fill="#767c89">AI 언급 순위·경쟁사는 GenRank.com API 실측 · 핵심 사업·연습 질문은 참고용</text>
+  <rect width="{W}" height="{H}" fill="#f4f2ec"/>
+  <text x="{pad}" y="77" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="26" fill="#1f1f1d">면접 패스</text>
+  <text x="{pad + 132}" y="77" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="15" fill="#1f1f1d">INTERVIEW PASS</text>
+  <text x="{W - pad}" y="77" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="19" fill="#52514c">{html.escape(spec['meta_right'])}</text>
+  <line x1="{pad}" y1="92" x2="{W - pad}" y2="92" stroke="#d5d2c9" stroke-width="2"/>
+  <text x="{pad}" y="139" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="22" fill="#1f1f1d">{html.escape(spec['kicker'])}</text>
+  <text x="{pad}" y="{154 + tsize}" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="{tsize}" fill="#1f1f1d">{html.escape(title)}</text>
+  <text x="{pad}" y="{gy + gsize}" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="600" font-size="{gsize}" fill="#52514c">{html.escape(tag)}</text>
+{pill_svg}{steps_svg}  <line x1="{pad}" y1="{fy}" x2="{W - pad}" y2="{fy}" stroke="#d5d2c9" stroke-width="2"/>
+  <text x="{pad}" y="{fy + 44}" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="24" fill="#1f1f1d">출처: GenRank.com</text>
+  <text x="{pad}" y="{fy + 72}" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="16" fill="#66655f">{html.escape(spec['footer_url'])}</text>
+  <text x="{W - pad}" y="{fy + 40}" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="17" fill="#52514c">AI 추천 빈도 지수이며 품질·판매 순위가 아닙니다.</text>
+  <text x="{W - pad}" y="{fy + 72}" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="16" fill="#66655f">AI 언급 순위·경쟁사는 GenRank.com API 실측 · 핵심 사업·연습 질문은 참고용</text>
 </svg>
 '''
     svg_path = out_dir / (spec["file_stem"].rsplit(".", 1)[0] + ".svg")

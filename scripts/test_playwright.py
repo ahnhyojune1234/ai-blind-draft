@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Playwright interaction + layout checks for 「면접 패스」 v12 (3분 기업 훈련 & 1분 답변 조립기).
+"""Playwright interaction + layout checks for 「면접 패스」 v13 (clean consumer-app UI).
 
 Run (needs playwright + chromium):
     python3 scripts/test_playwright.py
@@ -30,6 +30,11 @@ Covers:
     (6 sampled brands incl. fallback/equal/zero/profile/generic)
   * mobile 390×844: home / 3 turns / feedback report / drill feedback zero horizontal overflow,
     ≥44px touch targets, full flow works
+  * v13: D-day home bar (first-time quick-setter → D-day + today's 1 task; returning D-X · 기업 · 오답 N개 ·
+    지난 방문 대비 준비도 +X%p · streak · 오늘의 1분 복습 시작), 4 D-day milestones + multi-event .ics
+    (D-7 · D-3 · D-1 · 당일), 3 computed cross-brand discovery cards (치지직 · 애니타임 피트니스 ·
+    Microsoft Copilot vs ChatGPT) → straight into training, 2-axis 포지션 매트릭스 (result + brand SSR),
+    slow-response loading skeleton, 8s AbortController timeout notice, offline banner + retry
 """
 from __future__ import annotations
 
@@ -41,6 +46,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 from struct import unpack
 from urllib.parse import quote
@@ -75,6 +81,14 @@ class Quiet(http.server.ThreadingHTTPServer):
 class Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
+
+
+class SlowHandler(Handler):
+    """Delays data/snapshot.json by 0.9s so the v13 loading skeleton is observable."""
+    def do_GET(self):
+        if "data/snapshot.json" in self.path:
+            time.sleep(0.9)
+        return super().do_GET()
 
 
 def serve(directory: Path):
@@ -238,8 +252,12 @@ def main() -> int:
     shutil.copytree(DIST, sub_root / "ai-blind-draft")
     httpd_root, port_root = serve(DIST)
     httpd_sub, port_sub = serve(sub_root)
+    httpd_slow = Quiet(("127.0.0.1", 0), functools.partial(SlowHandler, directory=str(DIST)))
+    port_slow = httpd_slow.server_address[1]
+    threading.Thread(target=httpd_slow.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{port_root}"
     base_sub = f"http://127.0.0.1:{port_sub}/ai-blind-draft"
+    base_slow = f"http://127.0.0.1:{port_slow}"
 
     with sync_playwright() as p:
         browser = p.chromium.launch(args=["--no-sandbox"], env=browser_env())
@@ -258,43 +276,182 @@ def main() -> int:
         check("desktop home: no JS errors on load", not errors, errors)
         check("desktop home: title = 면접 패스 — 3분 기업 훈련 & 1분 답변 조립기 | GenRank 실측",
               page.title() == "면접 패스 — 3분 기업 훈련 & 1분 답변 조립기 | GenRank 실측", page.title())
-        check("desktop home: topbar wordmark 면접 패스 + INTERVIEW PASS + serial NO. 0249 · 2026-W52",
-              "면접 패스" in page.inner_text(".topbar .wordmark") and "INTERVIEW PASS" in page.inner_text(".topbar .wordmark")
-              and page.inner_text(".topbar__serial").strip() == "NO. 0249 · 2026-W52", page.inner_text(".topbar"))
-        check("desktop home: h1 면접 전날, 3분 면접 패스", page.inner_text("#hero-title").strip() == "면접 전날, 3분 면접 패스")
-        check("desktop home: hero eyebrow INTERVIEW PASS + sub 경쟁사 묶임 지수 → 1분 답변 조립기",
-              "INTERVIEW PASS" in page.inner_text(".hero__eyebrow")
-              and page.inner_text("#hero-sub").strip() == "회사를 고르면 3턴 훈련 → 독자 계산 「경쟁사 묶임 지수」 → 1분 답변 조립기까지, 한 장의 면접 패스로")
-        chips = page.locator(".hero__serial .serial__chip").all_inner_texts()
-        check("desktop home: hero serial chips NO. 0249 · 2026-W52 / 3턴 · 약 3분 / D-DAY stamp",
-              [c.strip() for c in chips] == ["NO. 0249 · 2026-W52", "3턴 · 약 3분", "D-DAY"], chips)
-        cards = page.locator("#panel-company .pick__name").all_inner_texts()
-        check("desktop home: 6 company cards in order", cards == ["SK하이닉스", "애플", "Samsung Electronics", "엔비디아", "아마존", "알파벳"], cards)
-        bottoms = page.eval_on_selector_all("#panel-company .pickcard", "els => els.map(e => e.getBoundingClientRect().bottom)")
-        check("desktop home: all 6 company cards inside the first viewport (bottom ≤ 800)", all(b <= 800 for b in bottoms), bottoms)
-        check("desktop home: 18 topic links", page.locator("#topics .topic").count() == 18)
-        intro = page.inner_text("#interview-intro")
-        check("desktop home: intro line explains 3턴 훈련 · 경쟁사 묶임 지수 · 내 면접 패스 · 1분 답변 조립기 · D-day 복습 일정(.ics) · 심화 50문제+",
-              "3턴 훈련" in intro and "경쟁사 묶임 지수" in intro and "내 면접 패스" in intro and "1분 답변 조립기" in intro
-              and "D-day 복습 일정(.ics)" in intro and "심화 50문제+" in intro, intro)
-        check("desktop home: ticket-stub card — perforation + computed lock badge + 패스 발급 →",
-              page.locator("#panel-company .pick__perf").count() == 6
-              and page.locator("#panel-company [data-lock-badge]").count() == 6
-              and page.locator("#panel-company .pick__lock").first.inner_text().strip() == "Samsung Electronics 동반 62%"
-              and page.locator("#panel-company .pick__go").first.inner_text().strip() == "패스 발급 →",
-              (page.locator("#panel-company .pick__lock").first.inner_text(), page.locator("#panel-company .pick__go").first.inner_text()))
-        panel_h = page.eval_on_selector_all("#panel-company .pickcard", "els => els.map(e => e.getBoundingClientRect().height)")
-        check("desktop home: 6 ticket cards uniform height, stub CTA not overlapping footer links", len(set(round(h) for h in panel_h)) == 1, panel_h)
-        check("desktop home: random start button", page.locator("#btn-random-quiz").is_visible())
-        check("desktop home: no dashboard bloat (AI 반전 발견 / 리허설 코스 absent)",
-              "AI 반전 발견" not in page.inner_text("body") and "리허설 코스" not in page.inner_text("body"))
-        page.click("#tab-tech")
-        tech = page.locator("#panel-tech .pick__name").all_inner_texts()
-        check("desktop home: AI·테크 tab 12 picks", len(tech) == 12 and tech[0] == "ChatGPT", tech[:3])
-        page.click("#tab-company")
+        # ---- v13-e: E-ink reader home — ONE calm single screen + 4 tabs
+        check("v13e desktop home: micro status bar 면접 준비 · 2026-W52",
+              page.inner_text(".statusbar__brand").strip() == "면접 준비" and page.inner_text("#status-week").strip() == "2026-W52",
+              page.inner_text(".statusbar"))
+        check("v13e desktop home: giant D-day hero — D-day + 면접일 정하기 › (first-time visitor)",
+              page.inner_text("#hero-dday").strip() == "D-day" and page.inner_text("#hero-dday-btn").strip() == "면접일 정하기 ›",
+              (page.inner_text("#hero-dday"), page.inner_text("#hero-dday-btn")))
+        tile_labels = [t.strip() for t in page.locator(".etile__label").all_inner_texts()]
+        tile_vals = [t.strip() for t in page.locator(".etile__num").all_inner_texts()]
+        check("v13e desktop home: 3 flat stat tiles — 연속 준비일 / 완료한 회사 / 복습할 오답",
+              tile_labels == ["연속 준비일", "완료한 회사", "복습할 오답"] and tile_vals == ["1", "0", "0"], (tile_labels, tile_vals))
+        check("v13e desktop home: one focus block — 지금 준비 중인 회사 · SK하이닉스 · 기업 · 경쟁사 Samsung Electronics",
+              page.inner_text(".efocus__label").strip() == "지금 준비 중인 회사"
+              and page.inner_text("#focus-name").strip() == "SK하이닉스"
+              and page.inner_text("#focus-cover").strip() == "SK"
+              and page.inner_text("#focus-meta").strip() == "기업 · 경쟁사 Samsung Electronics",
+              (page.inner_text("#focus-name"), page.inner_text("#focus-meta")))
+        check("v13e desktop home: progress 0% + 묶임 지수 61.9% (비교 집중형) + 최근 4주 +3.4% · 안정형 + 약 3분 소요 + 3분 훈련 시작",
+              page.inner_text("#focus-pct").strip() == "0%"
+              and page.inner_text("#focus-lock").strip() == "묶임 지수 61.9% (비교 집중형)"
+              and "최근 4주 +3.4% · 안정형" in page.inner_text("#focus-trend")
+              and "약 3분 소요" in page.inner_text("#focus-company")
+              and page.inner_text("#btn-focus-start").strip() == "3분 훈련 시작", page.inner_text("#focus-company"))
+        vh = page.locator("#view-home").bounding_box()
+        tb = page.locator("#tabbar").bounding_box()
+        check("v13e desktop home: serene E-ink column (≤620px) — every home block fits above the fixed tab bar (no scroll)",
+              vh is not None and vh["width"] <= 620 and vh["y"] + vh["height"] <= tb["y"] + 1
+              and page.evaluate("document.documentElement.scrollHeight") <= 800, (vh, tb))
+        tab_labels = [t.strip() for t in page.locator(".tabbar__btn span").all_inner_texts()]
+        check("v13e tabbar: 4 fixed tabs 홈 / 회사 / 발견 / 내 기록 + thin-stroke inline SVG icons, 홈 active with top line",
+              tab_labels == ["홈", "회사", "발견", "내 기록"] and page.locator(".tabbar svg").count() == 4
+              and page.locator("#tab-home.is-active").count() == 1 and page.get_attribute("#tab-home", "aria-current") == "page"
+              and page.evaluate("getComputedStyle(document.querySelector('#tab-home'), '::before').content") != "none",
+              tab_labels)
+        check("v13e desktop home: E-ink tokens — paper #f4f2ec, tile #e2e0d8, ink button #1f1f1d, zero shadows/gradients",
+              page.evaluate("getComputedStyle(document.querySelector('.ewrap')).backgroundColor") == "rgb(244, 242, 236)"
+              and page.evaluate("getComputedStyle(document.querySelector('.etile')).backgroundColor") == "rgb(226, 224, 216)"
+              and page.evaluate("getComputedStyle(document.querySelector('#btn-focus-start')).backgroundColor") == "rgb(31, 31, 29)"
+              and page.evaluate("getComputedStyle(document.querySelector('.etile')).boxShadow") == "none"
+              and page.evaluate("getComputedStyle(document.querySelector('#btn-focus-start')).boxShadow") == "none")
+        # inline date picker → D-4
+        page.click("#hero-dday-btn")
+        page.wait_for_timeout(120)
+        check("v13e desktop home: 면접일 정하기 opens inline date input (#dday-quick-date ≥44px)",
+              page.locator("#dday-quick-date").is_visible()
+              and page.eval_on_selector("#dday-quick-date", "e => e.getBoundingClientRect().height") >= 44)
+        page.fill("#dday-quick-date", "2026-12-26")
+        page.dispatch_event("#dday-quick-date", "change")
+        page.wait_for_timeout(250)
+        check("v13e desktop home: 2026-12-26 → giant D-4 + 2026년 12월 26일 면접 + stored activity.examDate",
+              page.inner_text("#hero-dday").strip() == "D-4"
+              and page.inner_text("#hero-dday-btn").strip() == "2026년 12월 26일 면접"
+              and (store_of(page).get("activity") or {}).get("examDate") == "2026-12-26",
+              (page.inner_text("#hero-dday"), page.inner_text("#hero-dday-btn")))
+        check("v13e desktop home: date picker collapses after picking a date", not page.locator("#dday-quick-date").is_visible())
 
-        # ---- start SK하이닉스
-        page.click('button.pick[data-company-id="sk-hynix"]')
+        # ---- Tab 2: 회사 — 144 brands / 18 topics, search + topic pills, tap → 3-turn training
+        page.click("#tab-companies")
+        page.wait_for_timeout(150)
+        check("v13e 회사 tab: 144 company rows across 18 topics + 19 filter pills (전체 + 18) + count line",
+              page.locator("#view-companies:not([hidden])").count() == 1 and page.locator("#tab-companies.is-active").count() == 1
+              and page.locator("#company-list .company-row").count() == 144
+              and page.locator("#topic-pills .filterpill").count() == 19
+              and page.inner_text("#company-count").strip() == "144개 브랜드 · 18개 주제")
+        first_row = page.locator("#company-list .company-row").first
+        check("v13e 회사 tab: first row SK하이닉스 — monogram SK + 묶임 61.9% · 안정형 + › chevron",
+              "SK하이닉스" in first_row.inner_text() and first_row.locator(".monogram").inner_text().strip() == "SK"
+              and "묶임 61.9% · 안정형" in first_row.inner_text() and first_row.locator(".company-row__chev").inner_text().strip() == "›",
+              first_row.inner_text())
+        check("v13e 회사 tab: 18 topic links (#topics .topic) kept for SEO", page.locator("#topics .topic").count() == 18)
+        page.fill("#company-search", "하이닉스")
+        page.wait_for_timeout(120)
+        vis_rows = page.eval_on_selector_all("#company-list .company-row", "els => els.filter(e => !e.hidden).map(e => e.querySelector('.company-row__name').textContent)")
+        check("v13e 회사 tab: live search '하이닉스' narrows to SK하이닉스 only", vis_rows == ["SK하이닉스"], vis_rows[:5])
+        page.fill("#company-search", "")
+        page.dispatch_event("#company-search", "input")
+        page.click('#topic-pills .filterpill[data-topic="software-ai-assistants"]')
+        page.wait_for_timeout(120)
+        vis_ai = page.eval_on_selector_all("#company-list .company-row", "els => els.filter(e => !e.hidden).length")
+        check("v13e 회사 tab: topic pill 'AI 어시스턴트' filters to its 8 brands",
+              vis_ai == 8 and page.locator("#topic-pills .filterpill.is-active").get_attribute("data-topic") == "software-ai-assistants", vis_ai)
+        page.click('#topic-pills .filterpill[data-topic="services-fitness-gyms"]')
+        page.wait_for_timeout(120)
+        gym_row = page.locator("#company-list .company-row:not([hidden])").first
+        gym_name = gym_row.locator(".company-row__name").inner_text().strip()
+        gym_row.click()
+        page.wait_for_selector("#quiz-question", timeout=8000)
+        check("v13e 회사 tab: tapping a brand in a non-embedded topic (헬스장) resolves the cached snapshot and starts 3-turn training",
+              page.inner_text("#quiz-count") == "1 / 3" and gym_name in page.inner_text("#quiz-context"),
+              (gym_name, page.inner_text("#quiz-context")))
+        page.click("#btn-quit")
+        page.wait_for_selector("#home-view:not([hidden])")
+        page.wait_for_timeout(200)
+        check("v13e 회사 tab: quitting training returns to the 회사 tab (returnTab)",
+              page.locator("#view-companies:not([hidden])").count() == 1 and page.locator("#tab-companies.is-active").count() == 1)
+        page.click('#topic-pills .filterpill[data-topic="all"]')
+        page.wait_for_timeout(120)
+        page.click('#topic-pills .filterpill[data-topic="orgs-companies"]')
+        page.wait_for_timeout(100)
+        page.click('#topic-pills .filterpill[data-topic="all"]')
+        page.wait_for_timeout(100)
+
+        # ---- Tab 3: 발견 — 3 computed cross-brand discoveries + monochrome 2-axis Position Matrix
+        page.click("#tab-discoveries")
+        page.wait_for_timeout(200)
+        disc_cards = page.locator("#discoveries .disc-card")
+        check("v13e 발견 tab: 3 computed discovery cards (데이터가 먼저 찾아낸 의외의 패턴 3가지)",
+              page.locator("#view-discoveries:not([hidden])").count() == 1 and page.locator("#tab-discoveries.is-active").count() == 1
+              and disc_cards.count() == 3 and "데이터가 먼저 찾아낸 의외의 패턴 3가지" in page.inner_text("#discoveries"))
+        d_txt = page.inner_text("#discoveries")
+        check("v13e 발견 tab: discovery #1 치지직 82.5% · +43.1%p · 80 ÷ 합집합 97 (94 + 83 − 80) · SOOP",
+              "발견 01 · 의외의 경쟁사 고착도" in d_txt and "치지직" in d_txt and "82.5%" in d_txt and "+43.1%p" in d_txt
+              and "함께 언급 80 ÷ 합집합 97 (94 + 83 − 80)" in d_txt and "SOOP" in d_txt, d_txt[:400])
+        check("v13e 발견 tab: discovery #2 애니타임 피트니스 28.7% · -18.9%p · 27 ÷ 합집합 94 (39 + 82 − 27)",
+              "발견 02 · 의외의 독립 포지션" in d_txt and "애니타임 피트니스" in d_txt and "28.7%" in d_txt and "-18.9%p" in d_txt
+              and "함께 언급 27 ÷ 합집합 94 (39 + 82 − 27)" in d_txt and "스포애니" in d_txt)
+        check("v13e 발견 tab: discovery #3 Microsoft Copilot +571.0% (9.1 → 61.0) · 변동폭 152.7% vs ChatGPT +4.5% · 변동폭 4.5%",
+              "발견 03 · 4주 변동폭 최대 vs 최저" in d_txt and "Microsoft Copilot (Microsoft 365용)" in d_txt
+              and "+571.0%" in d_txt and "152.7%" in d_txt and "9.1 → 61.0점" in d_txt
+              and "(61.0 − 9.1) ÷ 9.1 = +571.0%" in d_txt and "ChatGPT" in d_txt and "+4.5%" in d_txt and "4.5%" in d_txt)
+        check("v13e 발견 tab: each card has 3분 훈련 시작 + GenRank 원본 ↗ + 회사 페이지 link",
+              page.locator("#discoveries .disc-go").count() == 3
+              and page.locator("#discoveries a[href*='genrank.com']").count() >= 4
+              and page.locator("#discoveries a.disc-card__link", has_text="회사 페이지").count() == 3)
+        check("v13e 발견 tab: monochrome 2-axis Position Matrix (경쟁사 묶임 × 4주 변동) with brand + median dots + real numbers",
+              page.locator("#discoveries-position #disc-position-svg .pm__brand").count() == 1
+              and page.locator("#discoveries-position #disc-position-svg .pm__median").count() == 1
+              and page.locator("#discoveries-position #disc-position-svg .pm__axis").count() == 2
+              and "61.9%" in (page.get_attribute("#disc-position-svg", "aria-label") or "")
+              and "경쟁사 묶임" in page.inner_text("#discoveries-position"),
+              page.get_attribute("#disc-position-svg", "aria-label"))
+        disc0_href = page.locator("#discoveries .disc-go").first.get_attribute("data-category")
+        page.locator("#discoveries .disc-go").first.click()
+        page.wait_for_selector("#quiz-question")
+        check("v13e 발견 tab: discovery card CTA opens that brand's 3-minute training (치지직 · 라이브 스트리밍)",
+              disc0_href == "software-entertainment-live" and "치지직" in page.inner_text("#quiz-context")
+              and page.inner_text("#quiz-count") == "1 / 3", page.inner_text("#quiz-context"))
+        page.click("#btn-quit")
+        page.wait_for_selector("#home-view:not([hidden])")
+        page.wait_for_timeout(150)
+        check("v13e 발견 tab: quitting returns to the 발견 tab", page.locator("#view-discoveries:not([hidden])").count() == 1)
+        check("v13e: no dashboard bloat (AI 반전 발견 / 리허설 코스 absent)",
+              "AI 반전 발견" not in page.inner_text("body") and "리허설 코스" not in page.inner_text("body"))
+
+        # ---- Tab 4: 내 기록 — D-day milestones + 4 VEVENT .ics, draft, A4 cheatsheet, PNG, source note
+        page.click("#tab-records")
+        page.wait_for_timeout(200)
+        check("v13e 내 기록 tab: D-day 4 milestones (D-7 · D-3 · D-1 · 당일) + 4 VEVENT .ics button",
+              page.locator("#view-records:not([hidden])").count() == 1 and page.locator("#tab-records.is-active").count() == 1
+              and page.locator("#rec-miles .mile").count() == 4
+              and page.locator("#rec-miles .mile__code").all_inner_texts() == ["D-7", "D-3", "D-1", "당일"]
+              and page.locator("#rec-btn-ics").is_visible() and "4 VEVENT" in page.inner_text("#rec-btn-ics"))
+        rec_txt = page.inner_text("#view-records")
+        check("v13e 내 기록 tab: saved 1분 답변 초안 · 복습할 오답(비활성) · 50문제+ 심화 훈련 · A4 1장 치트시트 · 1080×1350 PNG · 출처 GenRank.com",
+              "SK하이닉스" in page.inner_text("#rec-draft") and "1분 답변 초안" in rec_txt
+              and page.locator("#rec-btn-review").is_disabled()
+              and not page.locator("#rec-btn-drill").is_disabled() and page.locator("#rec-btn-cheatsheet").is_visible()
+              and page.locator("#rec-btn-png").is_visible()
+              and "출처: GenRank.com" in page.inner_text("#rec-source") and "측정 주 2026-12-20" in page.inner_text("#rec-source")
+              and "1080×1350" in rec_txt, rec_txt[:400])
+        with page.expect_download(timeout=15000) as dl_recics:
+            page.click("#rec-btn-ics")
+        rec_ics_path = Path(tempfile.mkdtemp(prefix="abd-recics-")) / "rec-milestones.ics"
+        dl_recics.value.save_as(str(rec_ics_path))
+        rec_ics = rec_ics_path.read_bytes().decode("utf-8")
+        check("v13e 내 기록 tab: #rec-btn-ics downloads the 4 VEVENT milestones .ics (sk-hynix · 2026-12-26)",
+              dl_recics.value.suggested_filename == "interview-milestones_sk-hynix_2026-12-26.ics"
+              and rec_ics.count("BEGIN:VEVENT") == 4 and "D-7 경쟁사 차별화 — SK하이닉스" in rec_ics.replace("\r\n ", ""),
+              dl_recics.value.suggested_filename)
+        page.click("#tab-home")
+        page.wait_for_timeout(120)
+
+        # ---- start SK하이닉스 from the 회사 tab
+        page.click("#tab-companies")
+        page.wait_for_timeout(150)
+        page.click('button.company-row[data-company-id="sk-hynix"]')
         page.wait_for_selector("#quiz-question")
         check("SK: Turn 1 kicker 면접관 · 1턴", page.inner_text("#quiz-kicker").strip() == "면접관 · 1턴", page.inner_text("#quiz-kicker"))
         check("SK: Turn 1 question = 우리 회사 경쟁사, 어디라고 생각하세요?",
@@ -385,6 +542,26 @@ def main() -> int:
               and "안정형" in page.inner_text("#momentum-line") and "+3.4%" in page.inner_text("#momentum-line"), page.inner_text("#lock-card"))
         check("SK report: lock advice = 다른 지원자와 달리 ‘Samsung Electronics’과 직접 비교하는 질문",
               "다른 지원자와 달리 ‘Samsung Electronics’과 직접 비교하는 질문이 나올 가능성이 높아요" in page.inner_text("#lock-advice"))
+        # ---- v13: 2-axis 포지션 매트릭스 (경쟁사 묶임 × 4주 흐름) + D-day 4단계 milestones
+        pm_aria = page.get_attribute("#position-matrix svg", "aria-label") or ""
+        check("v13 SK report: 2-axis 포지션 매트릭스 SVG (brand dot + category median dot, pure inline SVG)",
+              page.locator("#position-matrix svg").count() == 1
+              and page.locator("#position-matrix svg .pm__brand").count() == 1
+              and page.locator("#position-matrix svg .pm__median").count() == 1
+              and page.locator("#position-matrix svg .pm__axis").count() == 2
+              and page.locator("#position-matrix svg .pm__guide").count() == 2, pm_aria)
+        check("v13 SK report: 포지션 매트릭스 aria-label + caption carry real numbers (묶임 61.9% · 중앙값 57.9% · 변동폭 10.1% · 18.0%)",
+              "61.9%" in pm_aria and "57.9%" in pm_aria and "10.1%" in pm_aria and "18.0%" in pm_aria
+              and "경쟁사 묶임" in page.inner_text("#position-matrix") and "4주 변동폭" in page.inner_text("#position-matrix"),
+              (pm_aria, page.inner_text("#position-matrix")))
+        check("v13 SK report: D-day 복습 4단계 milestones (D-7 경쟁사 차별화 · D-3 답변 조립기 다듬기 · D-1 50문제+ 취약 복습 · 당일 A4 1장)",
+              page.locator("#result-miles .mile").count() == 4
+              and page.locator("#result-miles .mile__code").all_inner_texts() == ["D-7", "D-3", "D-1", "당일"]
+              and "경쟁사 차별화" in page.inner_text("#result-miles") and "답변 조립기 다듬기" in page.inner_text("#result-miles")
+              and "50문제+ 취약 복습" in page.inner_text("#result-miles") and "A4 1장 치트시트" in page.inner_text("#result-miles"))
+        check("v13 SK report: 3단계 복습 일정 한 번에 .ics button visible next to milestones",
+              page.locator("#btn-ics-milestones").count() == 1 and page.locator("#btn-ics-milestones").is_visible()
+              and "3단계 복습 일정 한 번에 .ics" in page.inner_text("#btn-ics-milestones"))
         check("SK report: 1분 답변 조립기 — 9 chips (3 groups × 3) + 3-sentence draft",
               page.locator("#answer-builder .abchip").count() == 9 and page.locator("#answer-draft .abdraft__sent").count() == 3)
         d0 = page.inner_text("#answer-draft")
@@ -532,13 +709,93 @@ def main() -> int:
         check("SK result: prep-progress 1 / 3 & prep-status saved",
               "1 / 3" in page.inner_text("#prep-progress") and "저장됨" in page.inner_text("#prep-status"))
 
-        # ---- home prep hub after reload
+        # ---- v13 multi-milestone .ics (D-7 · D-3 · D-1 · 당일 in one file)
+        with page.expect_download(timeout=15000) as dl_mics:
+            page.click("#btn-ics-milestones")
+        mics_path = Path(tempfile.mkdtemp(prefix="abd-mics-")) / "milestones.ics"
+        dl_mics.value.save_as(str(mics_path))
+        mics_raw = mics_path.read_bytes()
+        mics = mics_raw.decode("utf-8")
+        mics_unfold = mics.replace("\r\n ", "").replace("\r\n\t", "")
+        mics_long = [len(l) for l in mics_raw.split(b"\r\n") if len(l) > 75]
+        check("v13 SK milestones .ics: interview-milestones_sk-hynix_2026-12-26.ics · RFC 5545 · CRLF · folded ≤75 octets · PRODID v13",
+              dl_mics.value.suggested_filename == "interview-milestones_sk-hynix_2026-12-26.ics"
+              and mics.startswith("BEGIN:VCALENDAR") and "PRODID:-//Interview Pass v13//KO" in mics
+              and "\r\n" in mics and not mics_long, (dl_mics.value.suggested_filename, mics_long[:3]))
+        check("v13 SK milestones .ics: 4 VEVENTs — D-7 경쟁사 차별화 · D-3 1분 답변 조립기 다듬기 · D-1 심화 50문제+ 취약 복습 · 당일 A4 1장 치트시트",
+              mics.count("BEGIN:VEVENT") == 4 and mics.count("END:VEVENT") == 4
+              and "SUMMARY:[면접 패스] D-7 경쟁사 차별화 — SK하이닉스" in mics_unfold
+              and "SUMMARY:[면접 패스] D-3 1분 답변 조립기 다듬기 — SK하이닉스" in mics_unfold
+              and "SUMMARY:[면접 패스] D-1 심화 50문제+ 취약 복습 — SK하이닉스" in mics_unfold
+              and "SUMMARY:[면접 패스] 당일 A4 1장 치트시트 — SK하이닉스" in mics_unfold, mics_unfold[:400])
+        check("v13 SK milestones .ics: dates from exam 2026-12-26 — D-7 12-19 19:00 KST · D-3 12-23 19:00 · D-1 12-25 19:00 · 당일 12-26 07:30 KST",
+              "DTSTART:20261219T100000Z" in mics_unfold and "DTSTART:20261223T100000Z" in mics_unfold
+              and "DTSTART:20261225T100000Z" in mics_unfold and "DTSTART:20261225T223000Z" in mics_unfold
+              and "경쟁사 묶임 지수: 61.9% (비교 집중형)" in mics_unfold
+              and "1분 답변 초안: 저는 ‘SK하이닉스’의 D램 · HBM · 낸드를" in mics_unfold
+              and "출처: GenRank.com" in mics_unfold)
+        check("v13 SK milestones .ics: legacy single-event #btn-ics still works alongside (1 VEVENT)",
+              ics.count("BEGIN:VEVENT") == 1)
+        check("v13 SK report: milestones ics button gives feedback message + date change refreshes milestones",
+              "4개 일정" in page.inner_text("#action-msg") and page.locator("#result-miles .mile").count() == 4,
+              page.inner_text("#action-msg"))
+
+        # ---- v13-e: returning home after reload — giant D-4 · tiles · focus 67% · 내 기록 hub
         page.goto(base + "/index.html", wait_until="networkidle")
-        hub = page.inner_text("#prep-hub")
-        check("home prep hub: shows SK하이닉스 · D-4 · 체크 1/3 · 지난 준비도 67% · 메모 있음",
-              "SK하이닉스" in hub and "D-4" in hub and "체크 1/3" in hub and "지난 준비도 67%" in hub and "메모 있음" in hub, hub)
-        check("home prep hub: 복습할 오답 1개 button", page.locator("#btn-review-home").count() == 1 and "복습할 오답" in page.inner_text("#btn-review-home"))
-        page.click("#btn-prep-open-sk-hynix")
+        page.wait_for_timeout(250)
+        check("v13e returning home: giant D-4 + 2026년 12월 26일 면접 subtitle",
+              page.inner_text("#hero-dday").strip() == "D-4" and page.inner_text("#hero-dday-btn").strip() == "2026년 12월 26일 면접",
+              (page.inner_text("#hero-dday"), page.inner_text("#hero-dday-btn")))
+        ret_vals = [t.strip() for t in page.locator(".etile__num").all_inner_texts()]
+        check("v13e returning home: tiles — 연속 1일 · 완료한 회사 1 · 복습할 오답 1",
+              ret_vals == ["1", "1", "1"], ret_vals)
+        check("v13e returning home: focus block SK하이닉스 · 67% bar + 이어서 준비하기 CTA",
+              page.inner_text("#focus-name").strip() == "SK하이닉스" and page.inner_text("#focus-pct").strip() == "67%"
+              and page.eval_on_selector("#focus-fill", "e => e.style.width") == "67%"
+              and page.inner_text("#btn-focus-start").strip() == "이어서 준비하기", page.inner_text("#focus-company"))
+        rvh = page.locator("#view-home").bounding_box(); rtb = page.locator("#tabbar").bounding_box()
+        check("v13e returning home: still ONE serene screen above the tab bar (bottom ≤ tabbar top)",
+              rvh is not None and rvh["y"] + rvh["height"] <= rtb["y"] + 1, (rvh, rtb))
+        # 내 기록 tab: draft + memo + wrong retry + 4-event .ics + cheatsheet / PNG + source note
+        page.click("#tab-records")
+        page.wait_for_timeout(220)
+        rdraft = page.inner_text("#rec-draft")
+        check("v13e 내 기록: saved 1분 답변 초안 for SK하이닉스 (67% · D램 · HBM · 낸드 · Samsung Electronics) + memo",
+              "SK하이닉스" in rdraft and "67%" in rdraft and "D램 · HBM · 낸드" in rdraft
+              and "Samsung Electronics" in rdraft and "D램·HBM에 집중하고" in rdraft, rdraft[:320])
+        check("v13e 내 기록: 복습할 오답 1개 다시 풀기 enabled + SK하이닉스 50문제+ 심화 훈련 enabled",
+              not page.locator("#rec-btn-review").is_disabled() and "복습할 오답 1개" in page.inner_text("#rec-btn-review")
+              and not page.locator("#rec-btn-drill").is_disabled() and "SK하이닉스 50문제+ 심화 훈련" in page.inner_text("#rec-btn-drill"),
+              (page.inner_text("#rec-btn-review"), page.inner_text("#rec-btn-drill")))
+        check("v13e 내 기록: A4 1장 치트시트 preview + print sheet (recp- prefix, no id clash) carry SK하이닉스 · 묶임 61.9%",
+              page.locator("#rec-cheatsheet-host .cheatsheet").count() == 1 and "SK하이닉스" in page.inner_text("#rec-cheatsheet-host")
+              and "61.9%" in page.inner_text("#rec-cheatsheet-host") and page.locator("#rec-print-sheet .print-sheet").count() == 1)
+        page.evaluate("() => { window.__printed = 0; window.print = () => { window.__printed += 1; window.__hadPrintClass = document.body.classList.contains('records-print'); }; }")
+        page.click("#rec-btn-cheatsheet")
+        page.wait_for_timeout(100)
+        check("v13e 내 기록: A4 1장 치트시트 인쇄 → window.print() with body.records-print",
+              page.evaluate("window.__printed === 1 && window.__hadPrintClass === true"))
+        with page.expect_download(timeout=15000) as dl_recpng:
+            page.click("#rec-btn-png")
+        rpng_path = Path(tempfile.mkdtemp(prefix="abd-recpng-")) / "rec-card.png"
+        dl_recpng.value.save_as(str(rpng_path))
+        rp_raw = rpng_path.read_bytes()
+        check("v13e 내 기록: 1080×1350 E-ink monochrome PNG card downloads (interview-pass_sk-hynix.png)",
+              dl_recpng.value.suggested_filename == "interview-pass_sk-hynix.png"
+              and rp_raw[:8] == b"\x89PNG\r\n\x1a\n" and unpack(">II", rp_raw[16:24]) == (1080, 1350),
+              (dl_recpng.value.suggested_filename, unpack(">II", rp_raw[16:24]) if len(rp_raw) > 24 else None))
+        with page.expect_download(timeout=15000) as dl_hmics:
+            page.click("#rec-btn-ics")
+        hm_path = Path(tempfile.mkdtemp(prefix="abd-hmics-")) / "home-milestones.ics"
+        dl_hmics.value.save_as(str(hm_path))
+        hm_txt = hm_path.read_bytes().decode("utf-8")
+        check("v13e 내 기록: #rec-btn-ics downloads 4 VEVENT milestones .ics (sk-hynix · 2026-12-26)",
+              dl_hmics.value.suggested_filename == "interview-milestones_sk-hynix_2026-12-26.ics"
+              and hm_txt.count("BEGIN:VEVENT") == 4 and "D-7 경쟁사 차별화 — SK하이닉스" in hm_txt.replace("\r\n ", ""),
+              dl_hmics.value.suggested_filename)
+        page.click("#tab-home")
+        page.wait_for_timeout(120)
+        page.click("#btn-focus-start")
         page.wait_for_selector("#receipt-card")
         check("openPrep restores saved report: 67% + restored note",
               page.inner_text("#result-sync").startswith("67%") and "저장된 결과를 다시 보고 있어요" in page.inner_text("#prep-prev"),
@@ -558,10 +815,14 @@ def main() -> int:
               "모두 지웠어요" in page.inner_text("#result-comment") and not store_of(page).get("wrong"), page.inner_text("#result-comment"))
         page.click("#btn-review-home-go")
         page.wait_for_selector("#home-view:not([hidden])")
-        check("home prep hub: no 복습할 오답 button after clearing wrong queue", page.locator("#btn-review-home").count() == 0)
+        page.wait_for_timeout(200)
+        check("v13e home after clearing wrong queue: 복습할 오답 tile 0 + 내 기록 review button disabled",
+              page.inner_text("#stat-wrong").strip() == "0" and page.evaluate("(() => { const b = document.querySelector('#rec-btn-review'); return b.disabled && /복습할 오답 없음/.test(b.textContent); })()"))
 
-        # ---- rival shortcut
-        page.click('button.pick[data-company-id="sk-hynix"]')
+        # ---- rival shortcut (from the 회사 tab)
+        page.click("#tab-companies")
+        page.wait_for_timeout(150)
+        page.click('button.company-row[data-company-id="sk-hynix"]')
         page.wait_for_selector("#quiz-question")
         click_wrong_choice(page, sam["name"])
         page.click("#btn-next")
@@ -1013,10 +1274,101 @@ def main() -> int:
         fp.wait_for_selector(".notice--error", timeout=8000)
         check("snapshot fetch failure: friendly notice (최신 스냅샷 확인 실패) with 다시 시도",
               "최신 스냅샷 확인 실패" in fp.inner_text(".notice--error") and "다시 시도" in fp.inner_text(".notice--error"), fp.inner_text(".notice--error"))
-        fp.click('button.pick[data-company-id="sk-hynix"]')
+        check("v13 offline banner: .notice--offline + 오프라인 상태예요 + embedded 2026-12-20 data line + 다시 시도 / 홈으로",
+              fp.locator("#offline-banner.notice--offline").count() == 1
+              and "오프라인 상태예요" in fp.inner_text("#offline-banner")
+              and "2026-12-20 데이터로 면접은 그대로 진행됩니다" in fp.inner_text("#offline-banner")
+              and "다시 시도" in fp.inner_text("#offline-banner") and "홈으로" in fp.inner_text("#offline-banner"),
+              fp.inner_text("#offline-banner"))
+        # retry recovers once the network is back
+        fp.unroute("**/data/snapshot.json")
+        fp.click("#offline-banner .notice__action")
+        fp.wait_for_timeout(500)
+        check("v13 offline banner: 다시 시도 re-checks the snapshot and clears the banner", fp.locator("#offline-banner").count() == 0)
+        fp.click("#tab-companies")
+        fp.wait_for_timeout(150)
+        fp.click('button.company-row[data-company-id="sk-hynix"]')
         fp.wait_for_selector("#quiz-question")
         check("snapshot fetch failure: interview still starts with embedded data", "SK하이닉스" in fp.inner_text("#quiz-context"))
         fctx.close()
+
+        # ---- v13: slow-response loading skeleton (0.9s delayed snapshot server)
+        skctx = browser.new_context(viewport={"width": 1280, "height": 800})
+        skp = skctx.new_page()
+        skp.goto(base_slow + "/index.html", wait_until="domcontentloaded")
+        skp.wait_for_timeout(380)
+        check("v13 slow response: visible loading skeleton #snapshot-loading with 2 .skel__bar while snapshot is in flight",
+              skp.locator("#snapshot-loading").count() == 1 and skp.locator("#snapshot-loading .skel__bar").count() == 2
+              and "최신 스냅샷을 확인하는 중이에요" in skp.inner_text("#snapshot-loading"), skp.locator("#snapshot-loading").count())
+        skp.wait_for_timeout(1000)
+        check("v13 slow response: skeleton clears automatically after the snapshot resolves", skp.locator("#snapshot-loading").count() == 0)
+        skctx.close()
+
+        # ---- v13: 8s AbortController timeout fallback (fetch hangs forever)
+        tctx = browser.new_context(viewport={"width": 1280, "height": 800})
+        tctx.add_init_script("""(() => {
+          const orig = window.fetch;
+          window.fetch = function (u, o) {
+            if (String(u).indexOf('data/snapshot.json') !== -1) return new Promise(function () {});
+            return orig.apply(this, arguments);
+          };
+        })();""")
+        tp = tctx.new_page()
+        tp.goto(base + "/index.html", wait_until="domcontentloaded")
+        tp.wait_for_timeout(400)
+        check("v13 timeout: loading skeleton visible while the hung fetch waits", tp.locator("#snapshot-loading").count() == 1)
+        t0 = time.time()
+        tp.wait_for_selector("#offline-banner", timeout=13000)
+        elapsed = time.time() - t0
+        tt = tp.inner_text("#offline-banner")
+        check("v13 8s AbortController timeout: fires after ~8s with 응답이 8초 안에 오지 않았습니다 + 오프라인 상태예요 + 다시 시도",
+              6.5 <= elapsed <= 10.5 and "응답이 8초 안에 오지 않았습니다" in tt and "오프라인 상태예요" in tt and "다시 시도" in tt,
+              (round(elapsed, 2), tt[:160]))
+        tctx.close()
+
+        # ---- v13: seeded returning visitor → D-X · 복습할 오답 N개 · 지난 방문 대비 준비도 +X%p · streak · 오늘의 1분 복습 시작
+        rctx = browser.new_context(viewport={"width": 1280, "height": 800})
+        seed_store = {
+            "v": 5,
+            "wrong": {"seed-x": {"seedId": "seed-x", "qid": "sk-hynix", "catKey": "orgs-companies", "brandId": sk["id"],
+                                  "brandName": "SK하이닉스", "turnIndex": 0, "question": "우리 회사 경쟁사, 어디라고 생각하세요?", "at": 1}},
+            "prep": {"sk-hynix": {"qid": "sk-hynix", "catKey": "orgs-companies", "brandId": sk["id"], "brandName": "SK하이닉스",
+                                  "savedAt": 1766400000000, "examDate": "2026-12-26", "checklist": {"core": False, "rival": False, "answer": False}}},
+            "attempts": {"sk-hynix": [{"at": "2026-12-21T10:00:00.000Z", "weekStart": "2026-12-20", "rank": 1, "score": 160.1026,
+                                        "syncPct": 67, "correct": 2, "total": 3, "flags": [False, True, True], "picks": []}]},
+            "notes": {}, "drills": {}, "drafts": {},
+            "activity": {"days": {}, "lastPct": 33, "lastAt": 1766400000000, "examDate": "2026-12-26"},
+        }
+        rctx.add_init_script("""(() => {
+          var st = %s;
+          var d = new Date(Date.now() + 9 * 3600 * 1000 - 86400000);
+          var y = d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
+          st.activity.days[y] = true;
+          localStorage.setItem('ai-interview-quiz:v5:store', JSON.stringify(st));
+        })();""" % json.dumps(seed_store, ensure_ascii=False))
+        rp = rctx.new_page()
+        rp.goto(base + "/index.html", wait_until="networkidle")
+        rp.wait_for_timeout(250)
+        rb = rp.locator("#view-home").bounding_box()
+        rtb2 = rp.locator("#tabbar").bounding_box()
+        check("v13e seeded returning home: serene single screen above tab bar (bottom ≤ tabbar top)",
+              rb is not None and rb["y"] + rb["height"] <= rtb2["y"] + 1, (rb, rtb2))
+        check("v13e seeded returning home: giant D-4 · SK하이닉스 · 67% bar · 복습할 오답 1 · 연속 2일 준비일",
+              rp.inner_text("#hero-dday").strip() == "D-4" and rp.inner_text("#hero-dday-btn").strip() == "2026년 12월 26일 면접"
+              and rp.inner_text("#focus-name").strip() == "SK하이닉스" and rp.inner_text("#focus-pct").strip() == "67%"
+              and rp.inner_text("#stat-wrong").strip() == "1" and rp.inner_text("#stat-streak").strip() == "2"
+              and rp.inner_text("#btn-focus-start").strip() == "이어서 준비하기",
+              rp.inner_text("#view-home")[:300])
+        rp.click("#tab-records")
+        rp.wait_for_timeout(200)
+        check("v13e seeded returning visitor: 내 기록 milestones (D-7 · D-3 · D-1 · 당일) present",
+              rp.locator("#rec-miles .mile").count() == 4 and rp.locator("#rec-miles .mile__code").all_inner_texts() == ["D-7", "D-3", "D-1", "당일"])
+        rp.click("#rec-btn-review")
+        rp.wait_for_selector("#quiz-question")
+        check("v13e seeded returning visitor: 내 기록 복습할 오답 1개 다시 풀기 → opens wrong-turn review (1 / 1)",
+              rp.inner_text("#quiz-count") == "1 / 1" and "오답 복습" in rp.inner_text("#quiz-kicker"),
+              (rp.inner_text("#quiz-count"), rp.inner_text("#quiz-kicker")))
+        rctx.close()
         # localStorage disabled
         lctx = browser.new_context(viewport={"width": 1280, "height": 800})
         lctx.add_init_script("Storage.prototype.setItem = function(){ throw new Error('storage blocked'); };")
@@ -1025,7 +1377,9 @@ def main() -> int:
         lp.wait_for_selector("#storage-state.statepanel--error")
         check("localStorage disabled: dedicated error panel + interview still works",
               "저장 기능을 쓸 수 없어요" in lp.inner_text("#storage-state") and lp.locator("#storage-retry").count() == 1)
-        lp.click('button.pick[data-company-id="sk-hynix"]')
+        lp.click("#tab-companies")
+        lp.wait_for_timeout(150)
+        lp.click('button.company-row[data-company-id="sk-hynix"]')
         lp.wait_for_selector("#quiz-question")
         play_interview(lp, sam["name"], turn2_correct(org_cat, sk, sk_p), turn3_correct(sk, sk_p), "correct")
         check("localStorage disabled: report still computed (3 / 3 = 100%)",
@@ -1040,9 +1394,12 @@ def main() -> int:
         sp.on("response", lambda r: sub_reqs.append(f"{r.status} {r.url}") if r.status >= 400 else None)
         sp.goto(base_sub + "/", wait_until="networkidle")
         sp.wait_for_timeout(200)
-        check("subpath /ai-blind-draft/: home loads with hero + 6 picks, no 4xx",
-              sp.inner_text("#hero-title").strip() == "면접 전날, 3분 면접 패스" and sp.locator("#panel-company .pick").count() == 6 and not sub_reqs, sub_reqs[:4])
-        sp.click('button.pick[data-company-id="sk-hynix"]')
+        check("subpath /ai-blind-draft/: E-ink home loads (D-day hero + 4-tab bar + 144 company rows), no 4xx",
+              sp.inner_text("#hero-dday").strip() == "D-day" and sp.locator("#tabbar .tabbar__btn").count() == 4
+              and sp.locator("#company-list .company-row").count() == 144 and not sub_reqs, sub_reqs[:4])
+        sp.click("#tab-companies")
+        sp.wait_for_timeout(150)
+        sp.click('button.company-row[data-company-id="sk-hynix"]')
         sp.wait_for_selector("#quiz-question")
         check("subpath: interview starts (1턴 question)", sp.inner_text("#quiz-question") == "우리 회사 경쟁사, 어디라고 생각하세요?")
         sctx.close()
@@ -1077,6 +1434,13 @@ def main() -> int:
         check("brand page: 경쟁사 묶임 지수 61.9% · 비교 집중형 · 39답변 ÷ 합집합 63답변 + 4주 흐름 성향 안정형",
               "경쟁사 묶임 지수" in svtxt and "61.9%" in svtxt and "비교 집중형" in svtxt
               and "39답변" in svtxt and "합집합 63답변" in svtxt and "4주 흐름 성향" in svtxt and "안정형" in svtxt, svtxt[:200])
+        check("v13 brand page SSR: 포지션 매트릭스 inline SVG (#brand-position · #brand-position-svg) with brand dot + category median dot + numbers",
+              bp0.locator("#brand-position #brand-position-svg").count() == 1
+              and bp0.locator("#brand-position-svg .pm__brand").count() == 1
+              and bp0.locator("#brand-position-svg .pm__median").count() == 1
+              and "61.9%" in (bp0.get_attribute("#brand-position-svg", "aria-label") or "")
+              and "10.1%" in (bp0.get_attribute("#brand-position-svg", "aria-label") or ""),
+              bp0.get_attribute("#brand-position-svg", "aria-label"))
         bp0.close()
         bctx.close()
 
@@ -1091,13 +1455,74 @@ def main() -> int:
         mp.goto(base + "/index.html", wait_until="networkidle")
         mp.wait_for_timeout(200)
         assert_no_overflow(mp, "mobile home")
-        check("mobile home: 6 company cards present in 2-col grid",
-              mp.locator("#panel-company .pick").count() == 6)
-        tap_bad = mp.eval_on_selector_all(".tab, #btn-random-quiz, #panel-company .pick", "els => els.filter(e => e.offsetParent && e.getBoundingClientRect().height < 44).map(e => e.textContent.trim().slice(0,20))")
-        check("mobile home: primary controls ≥44px touch target", not tap_bad, tap_bad)
-        check("mobile home: ticket-stub lock badge + 패스 발급 → visible",
-              "Samsung Electronics 동반 62%" in mp.inner_text("#panel-company .pick__lock") and "패스 발급 →" in mp.inner_text("#panel-company .pick__go"))
-        mp.click('button.pick[data-company-id="sk-hynix"]')
+        # ---- v13-e mobile home: ONE serene screen with generous paper space, everything above the tab bar
+        mvh = mp.locator("#view-home").bounding_box()
+        mtb = mp.locator("#tabbar").bounding_box()
+        check("v13e mobile home: single-screen calm — #view-home ends above the fixed tab bar (no scroll needed, docHeight 844)",
+              mvh is not None and mvh["y"] + mvh["height"] <= mtb["y"] + 1
+              and mp.evaluate("document.documentElement.scrollHeight") <= 844
+              and mp.evaluate("window.scrollY") == 0, (mvh, mtb))
+        blocks = mp.eval_on_selector_all("#view-home .statusbar, #hero-dday, #home-tiles, #focus-company, #btn-focus-start",
+                                         "els => els.map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom), Math.round(r.height)]; })")
+        check("v13e mobile home: status bar · giant D-day · 3 tiles · focus block · CTA all visible in the 390×844 first screen",
+              all(0 <= b[0] and b[1] <= 778 and b[2] > 0 for b in blocks) and blocks[1][2] >= 70, blocks)
+        tile_labels = [t.strip() for t in mp.locator(".etile__label").all_inner_texts()]
+        check("v13e mobile home: 3 flat tiles 연속 준비일 / 완료한 회사 / 복습할 오답 + focus SK하이닉스 61.9% (비교 집중형)",
+              tile_labels == ["연속 준비일", "완료한 회사", "복습할 오답"]
+              and mp.inner_text("#focus-name").strip() == "SK하이닉스"
+              and mp.inner_text("#focus-lock").strip() == "묶임 지수 61.9% (비교 집중형)"
+              and "약 3분 소요" in mp.inner_text("#focus-company"))
+        tap_bad = mp.eval_on_selector_all(".tabbar__btn, #btn-focus-start, #hero-dday-btn", "els => els.filter(e => e.offsetParent && e.getBoundingClientRect().height < 44).map(e => e.textContent.trim().slice(0,20))")
+        check("v13e mobile home: primary controls ≥44px touch target", not tap_bad, tap_bad)
+        check("v13e mobile home: 4-tab bar labels 홈 / 회사 / 발견 / 내 기록 with thin SVG icons",
+              [t.strip() for t in mp.locator(".tabbar__btn span").all_inner_texts()] == ["홈", "회사", "발견", "내 기록"]
+              and mp.locator(".tabbar svg").count() == 4)
+        # inline date picker → D-4 (mobile)
+        mp.click("#hero-dday-btn")
+        mp.wait_for_timeout(120)
+        check("v13e mobile home: 면접일 정하기 opens a ≥48px date input",
+              mp.locator("#dday-quick-date").is_visible()
+              and mp.eval_on_selector("#dday-quick-date", "e => e.getBoundingClientRect().height") >= 48)
+        mp.fill("#dday-quick-date", "2026-12-26")
+        mp.dispatch_event("#dday-quick-date", "change")
+        mp.wait_for_timeout(250)
+        check("v13e mobile home: date → giant D-4 + 2026년 12월 26일 면접",
+              mp.inner_text("#hero-dday").strip() == "D-4" and mp.inner_text("#hero-dday-btn").strip() == "2026년 12월 26일 면접")
+        # Tab 2 회사 on mobile
+        mp.click("#tab-companies")
+        mp.wait_for_timeout(150)
+        assert_no_overflow(mp, "mobile companies tab")
+        check("v13e mobile 회사 tab: 144 rows + search + 18 topic pills (scrollable strip)",
+              mp.locator("#view-companies:not([hidden])").count() == 1 and mp.locator("#company-list .company-row").count() == 144
+              and mp.locator("#company-search").is_visible() and mp.locator("#topic-pills .filterpill").count() == 19)
+        check("v13e mobile 회사 tab: rows are ≥56px touch targets",
+              mp.eval_on_selector("#company-list .company-row", "e => e.getBoundingClientRect().height") >= 56)
+        # Tab 3 발견 on mobile: stacked cards (not a cramped horizontal rail) + monochrome matrix
+        mp.click("#tab-discoveries")
+        mp.wait_for_timeout(200)
+        assert_no_overflow(mp, "mobile discoveries tab")
+        rail = mp.eval_on_selector("#discoveries-rail", "e => ({sw: e.scrollWidth, cw: e.clientWidth, cards: e.querySelectorAll('.disc-card').length, cols: getComputedStyle(e).gridTemplateColumns.split(' ').length})")
+        check("v13e mobile 발견 tab: 3 discovery cards stack in ONE calm column (no horizontal overflow) + CTA ≥48px + GenRank links",
+              rail["cards"] == 3 and rail["sw"] <= rail["cw"] + 1 and rail["cols"] == 1
+              and mp.eval_on_selector("#discoveries .disc-go", "e => e.getBoundingClientRect().height") >= 48
+              and mp.locator("#discoveries a[href*='genrank.com']").count() >= 4, rail)
+        check("v13e mobile 발견 tab: monochrome 2-axis Position Matrix visible with 2 dots",
+              mp.locator("#discoveries-position #disc-position-svg .pm__brand").count() == 1
+              and mp.locator("#discoveries-position #disc-position-svg .pm__median").count() == 1)
+        # Tab 4 내 기록 on mobile
+        mp.click("#tab-records")
+        mp.wait_for_timeout(200)
+        assert_no_overflow(mp, "mobile records tab")
+        check("v13e mobile 내 기록 tab: 4 milestones in 2-col grid + ≥48px .ics / 치트시트 / PNG buttons + source note",
+              mp.locator("#rec-miles .mile").count() == 4
+              and mp.eval_on_selector("#rec-btn-ics", "e => e.getBoundingClientRect().height") >= 48
+              and mp.eval_on_selector("#rec-btn-cheatsheet", "e => e.getBoundingClientRect().height") >= 48
+              and mp.eval_on_selector("#rec-btn-png", "e => e.getBoundingClientRect().height") >= 48
+              and "출처: GenRank.com" in mp.inner_text("#rec-source"))
+        # back to 홈 tab → 3분 훈련 시작 starts SK하이닉스
+        mp.click("#tab-home")
+        mp.wait_for_timeout(120)
+        mp.click("#btn-focus-start")
         mp.wait_for_selector("#quiz-question")
         assert_no_overflow(mp, "mobile Turn 1")
         check("mobile Turn 1: sticky bottom progress pill visible (턴 1 / 3 + disabled mobile-next)",
@@ -1137,6 +1562,13 @@ def main() -> int:
               and mp.locator("#answer-draft .abdraft__sent").count() == 3 and mp.locator("#answer-builder .abchip").count() == 9)
         chip_h = mp.eval_on_selector_all("#answer-builder .abchip", "els => els.map(e => e.getBoundingClientRect().height)")
         check("mobile 1분 답변 조립기 chips ≥48px touch target", len(chip_h) == 9 and min(chip_h) >= 48, chip_h)
+        pm_w = mp.eval_on_selector("#position-matrix svg", "e => e.getBoundingClientRect().width")
+        check("v13 mobile report: 포지션 매트릭스 SVG visible, fits 390px width with 2 dots",
+              pm_w > 200 and pm_w <= 390 and mp.locator("#position-matrix svg .pm__brand").count() == 1
+              and mp.locator("#position-matrix svg .pm__median").count() == 1, pm_w)
+        check("v13 mobile report: D-day 4 milestones in 2-col grid + 3단계 복습 일정 한 번에 .ics ≥48px",
+              mp.locator("#result-miles .mile").count() == 4
+              and mp.eval_on_selector("#btn-ics-milestones", "e => e.getBoundingClientRect().height") >= 48)
         check("mobile report: sticky action pill (답변 복사 · 패스 PNG · 도전장) visible",
               mp.locator("#mobilebar").is_visible() and mp.locator("#mobile-copy-answer").count() == 1
               and mp.locator("#mobile-png").count() == 1 and mp.locator("#mobile-challenge").count() == 1,
@@ -1173,10 +1605,11 @@ def main() -> int:
         browser.close()
     httpd_root.shutdown()
     httpd_sub.shutdown()
+    httpd_slow.shutdown()
 
     passed = sum(1 for _, ok, _ in results if ok)
     failed = [(n, d) for n, ok, d in results if not ok]
-    print(f"\n=== test_playwright v12: {passed}/{len(results)} checks passed ===")
+    print(f"\n=== test_playwright v13: {passed}/{len(results)} checks passed ===")
     if failed:
         print("FAILED:")
         for n, d in failed:
