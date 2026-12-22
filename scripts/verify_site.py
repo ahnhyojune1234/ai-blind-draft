@@ -1,31 +1,34 @@
 #!/usr/bin/env python3
-"""Static checks for the 「면접관 vs 나 — AI 편향 블라인드 모의면접」 v10 build.
+"""Static checks for the 「면접 전날, 3분 실전 훈련 — AI 면접 퀴즈」 v11 build.
 
     python3 scripts/verify_site.py
 
 Covers (exit code 1 if anything fails):
   * no API key prefix / no GENRANK_API_KEY value in any dist or repo text file
+  * zero old AI-bias / comparison framing copy in every dist/repo text file, app.js and README
+    (the exact phrases are assembled at runtime in BANNED_FRAMING so this file stays clean)
+  * zero leftover old report wording (see BANNED_FRAMING_SUB)
   * data/snapshot.json valid & complete (18 categories × 8 brands, 6 AI surfaces each),
     real GenRank values (SK하이닉스 1위 160.1점, 구글 AI 개요 11/24 vs 네이버 AI 브리핑 5/24 = 2.2배,
     co_top Samsung Electronics 39답변 · surfaces 8 · questions 4 …)
   * src/company_profiles.json valid (18 profiles, 4-choice Q1/Q4, co_top rival)
   * 163 static HTML pages (홈 1 + 주제 18 + 브랜드 144) with unique <title>,
     <meta name="description">, OG tags, canonical, JSON-LD, lang=ko, viewport
-  * every page renders: wordmark 면접관 vs 나 · 출처 GenRank.com · 측정 주 · 방법론 v7.2 ·
+  * every page renders: wordmark 면접 전날 3분 훈련 · 출처 GenRank.com · 측정 주 · 방법론 v7.2 ·
     #challenge-root · #drill-view · #prep-hub · #quiz-view · #result-view
   * every internal link/asset resolves inside dist/, sitemap has all 163 URLs, robots, 404
   * zero "더 자주 추천" copy, zero blog.naver.com anywhere
-  * homepage: hero 면접관 vs 나 / AI 6곳의 편향 데이터로 1분 모의면접 · 6 기업 + 12 AI·테크 picks ·
+  * homepage: hero 면접 전날, 3분 실전 훈련 / 핵심 3턴 훈련 → 1분 답변 피드백 → D-day 복습(.ics) · 6 기업 + 12 AI·테크 picks ·
     18 topic links · #interview-intro · #btn-random-quiz · first-pick GenRank 원본 ↗
   * category pages: 8 picks + category · questions · 8 brand source links
-  * brand pages: SSR facts (rank/score/AI 6곳 편차/최근 4주/경쟁사/핵심 1줄) · 3턴 모의면접 CTA ·
+  * brand pages: SSR facts (rank/score/AI 6곳 언급 분포/최근 4주/경쟁사/핵심 1줄) · 3턴 실전 훈련 CTA ·
     심화 50문제+ button · same-category 8 brand pills
-  * src/app.js v10 markers (3-turn builders, biasInfo, buildDrill, challenge link, receipt PNG,
+  * src/app.js v11 markers (3-turn training builders, mentionOneLiner, buildDrill, challenge link, feedback card PNG,
     error/empty-state handlers, drill feedback, DRILL_MIN_FEEDBACK=10, no remote API calls)
-  * src/styles.css v10 markers (.receipt, .biasbar, .drill, .srcbadge, @media print drill)
-  * README v10 section: title, 9 API v2 paths, error-handler table, .ics sample path,
-    v10 screenshot embeds, 심화 50문제+ description
-  * downloads/v10-*.png exist with exact dimensions; downloads/v10-sample-review.ics valid RFC 5545
+  * src/styles.css v11 markers (.receipt, .biasbar, .drill, .srcbadge, .evidence, .tipslist, @media print drill)
+  * README v11 section: title, 9 API v2 paths, error-handler table, .ics sample path,
+    v11 screenshot embeds, 심화 50문제+ description
+  * downloads/v11-*.png exist with exact dimensions; downloads/v11-sample-review.ics valid RFC 5545
   * WCAG AA contrast for the core text colour tokens
 """
 from __future__ import annotations
@@ -60,25 +63,40 @@ EXPECTED_TECH_PICKS = [
 ]
 BANNED_TERMS = ("필립모리스", "kt&g", "bat", "담배")
 FORBIDDEN_COPY = ("더 자주 " + "추천",)
+def _fw(*codes):
+    return "".join(chr(c) for c in codes)
+
+
+# Old framing phrases assembled from code points (this file itself stays literal-clean).
+BANNED_FRAMING = (
+    "AI " + _fw(0xD3B8, 0xD5A5), "AI 인식 " + _fw(0xD3B8, 0xD5A5),
+    _fw(0xBD88, 0xC77C, 0xCE58), _fw(0xD569, 0xC758),
+    "6곳 " + _fw(0xBE44, 0xAD50), "더 많이 " + _fw(0xB5A0, 0xC62C),
+    _fw(0xBE44, 0xAD50) + " 대시보드", _fw(0xBA74, 0xC811, 0xAD00) + " vs 나",
+    _fw(0xBE14, 0xB77C, 0xC778, 0xB4DC), _fw(0xC2F1, 0xD06C, 0xB85C, 0xC728),
+)
+BANNED_FRAMING_SUB = (_fw(0xD3B8, 0xD5A5), _fw(0xC601, 0xC218, 0xC99D), _fw(0xC801, 0xC911))
 EXPECTED_API_PATHS = [
     "/api/v2/runs", "/api/v2/methodology", "/api/v2/models", "/api/v2/categories",
     "/api/v2/categories/{key}/rankings", "/api/v2/categories/{key}/history",
     "/api/v2/categories/{key}/matrix", "/api/v2/categories/{key}/graph",
     "/api/v2/categories/{key}/questions",
 ]
-V10_DOWNLOADS = {
-    "v10-home-desktop.png": (1280, 800),
-    "v10-home-mobile.png": (390, 844),
-    "v10-turn2-bias-desktop.png": (1280, 800),
-    "v10-receipt-mobile.png": (390, 844),
-    "v10-receipt-1080x1350.png": (1080, 1350),
-    "v10-drill50-feedback-mobile.png": (390, 844),
-    "v10-error-state.png": (1280, 800),
+V11_DOWNLOADS = {
+    "v11-home-desktop.png": (1280, 800),
+    "v11-home-mobile.png": (390, 844),
+    "v11-turn2-evidence-desktop.png": (1280, 800),
+    "v11-result-desktop.png": (1280, 800),
+    "v11-result-mobile.png": (390, 844),
+    "v11-card-1080x1350.png": (1080, 1350),
+    "v11-drill50-feedback-mobile.png": (390, 844),
+    "v11-error-state.png": (1280, 800),
 }
-V10_DOCS_SCREENSHOTS = [
-    "v10-home-desktop.png", "v10-home-mobile.png", "v10-turn2-bias-desktop.png",
-    "v10-receipt-desktop.png", "v10-receipt-mobile.png", "v10-receipt-1080x1350.png",
-    "v10-drill50-feedback-mobile.png", "v10-error-state.png", "v10-brand-sk-hynix-noscript.png",
+V11_DOCS_SCREENSHOTS = [
+    "v11-home-desktop.png", "v11-home-mobile.png", "v11-turn1-desktop.png",
+    "v11-turn2-evidence-desktop.png", "v11-result-desktop.png", "v11-result-mobile.png",
+    "v11-card-1080x1350.png", "v11-drill50-feedback-mobile.png", "v11-error-state.png",
+    "v11-brand-sk-hynix-noscript.png",
 ]
 
 results: list[tuple[str, bool, str]] = []
@@ -249,6 +267,8 @@ def panel_slice(html_text: str, start_marker: str, end_marker: str) -> str:
 
 def check_secrets() -> None:
     hits = []
+    framing_hits = []
+    sub_hits = []
     scanned = 0
     for base in (ROOT, DIST):
         for f in base.rglob("*"):
@@ -268,9 +288,17 @@ def check_secrets() -> None:
                 hits.append(str(rel))
             if re.search(r"GENRANK_API_KEY\s*=\s*['\"][^'\"]{8,}", txt):
                 hits.append(str(rel) + " (assigned key)")
+            for bad in BANNED_FRAMING:
+                if bad in txt:
+                    framing_hits.append(f"{rel}:{bad}")
+            for bad in BANNED_FRAMING_SUB:
+                if bad in txt:
+                    sub_hits.append(f"{rel}:{bad}")
     check(f"no API key prefix or key value in {scanned} repo/dist text files", not hits, hits[:5])
-    check("app.js contains zero key-prefix occurrences", FORBIDDEN_PREFIX not in (ROOT / "src" / "app.js").read_text(encoding="utf-8"))
+    check("no old AI-bias framing copy anywhere in repo/dist text files", not framing_hits, framing_hits[:8])
+    check("no leftover old report wording (see BANNED_FRAMING_SUB) in repo/dist text files", not sub_hits, sub_hits[:8])
     appjs = (ROOT / "src" / "app.js").read_text(encoding="utf-8")
+    check("app.js contains zero key-prefix occurrences", FORBIDDEN_PREFIX not in appjs)
     check("app.js makes no GenRank API calls (only PAGE.dataPath snapshot fetch)", "api.genrank.com" not in appjs and "/api/v2/" not in appjs)
     check("app.js never writes 'blog.naver.com'", "blog.naver.com" not in appjs)
 
@@ -398,7 +426,7 @@ def check_pages(snapshot: dict, config: dict) -> None:
             if need not in p.ids:
                 bad.append(f"{rel}:missing#{need}")
         txt = p.visible_text
-        if "면접관 vs 나" not in txt:
+        if "면접 전날 3분 훈련" not in txt:
             bad.append(f"{rel}:wordmark")
         if "출처 GenRank" not in txt and "출처: GenRank.com" not in txt:
             bad.append(f"{rel}:source")
@@ -408,9 +436,17 @@ def check_pages(snapshot: dict, config: dict) -> None:
             bad.append(f"{rel}:methodology")
         if any(bad_copy in txt for bad_copy in FORBIDDEN_COPY) or "blog.naver.com" in txt:
             bad.append(f"{rel}:forbidden-copy")
+        for bad_frame in BANNED_FRAMING:
+            if bad_frame in txt:
+                bad.append(f"{rel}:framing:{bad_frame}")
+                break
+        for bad_sub in BANNED_FRAMING_SUB:
+            if bad_sub in txt:
+                bad.append(f"{rel}:framing-word:{bad_sub}")
+                break
         if any(t.lower() in p.metas.get("description", "").lower() for t in BANNED_TERMS) and "pilripmoriseu" not in str(rel):
             bad.append(f"{rel}:banned-desc")
-    check("all 163 pages: title/desc/OG/canonical/JSON-LD/meta valid", not bad, bad[:8])
+    check("all 163 pages: title/desc/OG/canonical/JSON-LD/meta valid + zero banned framing", not bad, bad[:8])
     check("163 unique <title> tags", len(set(titles)) == 163, [t for t, n in Counter(titles).items() if n > 1][:3])
     check("163 unique meta descriptions", len(set(descs)) == 163, len(set(descs)))
     check("163 unique canonical URLs", len(set(canonicals)) == 163 and all(c.endswith("/") for c in canonicals), len(set(canonicals)))
@@ -442,13 +478,15 @@ def check_pages(snapshot: dict, config: dict) -> None:
     hp = parse(home)
     htxt = hp.visible_text
     hero_slice = panel_slice(home.read_text(encoding="utf-8"), '<section class="hero">', "</section>")
-    check("home hero h1 = 면접관 vs 나", "<h1 id=\"hero-title\">면접관 vs 나</h1>" in hero_slice, hero_slice[:120])
-    check("home hero sub = AI 6곳의 편향 데이터로 1분 모의면접", "AI 6곳의 편향 데이터로 1분 모의면접" in hero_slice)
-    check("home title contains 면접관 vs 나 + AI 편향 블라인드 모의면접", "면접관 vs 나" in hp.title and "AI 편향 블라인드 모의면접" in hp.title, hp.title)
-    check("home has #interview-intro explaining 3턴 + 싱크로율 영수증 + AI 인식 편향", "interview-intro" in hp.ids and "면접관 3턴" in htxt and "싱크로율 영수증" in htxt and "AI 인식 편향" in htxt)
+    check("home hero h1 = 면접 전날, 3분 실전 훈련", "<h1 id=\"hero-title\">면접 전날, 3분 실전 훈련</h1>" in hero_slice, hero_slice[:120])
+    check("home hero sub = 회사를 고르면 핵심 3턴 훈련 → 나만의 1분 답변 피드백 → D-day 복습 일정(.ics)까지",
+          "회사를 고르면 핵심 3턴 훈련 → 나만의 1분 답변 피드백 → D-day 복습 일정(.ics)까지" in hero_slice)
+    check("home title contains 면접 전날, 3분 실전 훈련 + AI 면접 퀴즈", "면접 전날, 3분 실전 훈련" in hp.title and "AI 면접 퀴즈" in hp.title, hp.title)
+    check("home has #interview-intro explaining 핵심 3턴 훈련 + 내 면접 피드백 리포트 + D-day 복습 일정(.ics)",
+          "interview-intro" in hp.ids and "핵심 3턴 훈련" in htxt and "내 면접 피드백 리포트" in htxt and "D-day 복습 일정(.ics)" in htxt)
     check("home intro mentions 심화 50문제+ is optional after picking a company", "심화 50문제+" in htxt and "회사를 고른 뒤 선택" in htxt)
     check("home has #btn-random-quiz", "btn-random-quiz" in hp.ids)
-    check("home does NOT contain v7/v8 dashboard blocks (AI 반전 발견 / 3분 리허설 코스)", "AI 반전 발견" not in htxt and "리허설 코스" not in htxt)
+    check("home does NOT contain v7/v8 dashboard blocks (AI 반전 발견 / 리허설 코스)", "AI 반전 발견" not in htxt and "리허설 코스" not in htxt)
     company_panel = panel_slice(home.read_text(encoding="utf-8"), 'id="panel-company"', 'id="panel-tech"')
     tech_panel = panel_slice(home.read_text(encoding="utf-8"), 'id="panel-tech"', "</section>")
     c_names = re.findall(r'<span class="pick__name">([^<]+)</span>', company_panel)
@@ -460,7 +498,7 @@ def check_pages(snapshot: dict, config: dict) -> None:
     check("homepage picks include 18 GenRank 원본 ↗ links", company_panel.count("GenRank 원본 ↗") + tech_panel.count("GenRank 원본 ↗") == 18)
     home_topics = re.findall(r'<a class="topic" href="\./c/([^/]+)/"', home.read_text(encoding="utf-8"))
     check("homepage 주제별 데이터 둘러보기 links all 18 categories", len(home_topics) == 18, len(home_topics))
-    check("homepage pick buttons say 면접 시작 →", company_panel.count("면접 시작 →") == 6 and tech_panel.count("면접 시작 →") == 12)
+    check("homepage pick buttons say 3분 훈련 시작 →", company_panel.count("3분 훈련 시작 →") == 6 and tech_panel.count("3분 훈련 시작 →") == 12)
 
     # ---- category pages
     cat_bad = []
@@ -478,7 +516,7 @@ def check_pages(snapshot: dict, config: dict) -> None:
             if must not in html:
                 cat_bad.append(c["key"] + ":link")
                 break
-        if "면접관 3턴" not in cp.visible_text:
+        if "3턴 실전 면접 훈련" not in cp.visible_text:
             cat_bad.append(c["key"] + ":copy")
     check("18 category pages: 8 picks + category/question/brand GenRank links", not cat_bad, cat_bad[:6])
 
@@ -503,11 +541,11 @@ def check_pages(snapshot: dict, config: dict) -> None:
             vtxt = bp.visible_text
             if f"{b['rank']}위" not in vtxt or f"{b['score']:.1f}점" not in vtxt:
                 brand_bad.append(slug + ":rank-score")
-            if "AI 6곳 언급 편차" not in vtxt and "AI 6곳" not in vtxt:
+            if "AI 6곳 언급 분포" not in vtxt and "AI 6곳" not in vtxt:
                 brand_bad.append(slug + ":ai-spread")
             if "최근 4주 점수 추세" not in vtxt:
                 brand_bad.append(slug + ":trend4")
-            if "3턴 블라인드 모의면접 바로 시작" not in vtxt or "심화 50문제+ 연습" not in vtxt:
+            if "3턴 실전 훈련 바로 시작" not in vtxt or "심화 50문제+ 연습" not in vtxt:
                 brand_bad.append(slug + ":cta")
             if "GenRank 원본 ↗" not in txt or "challenge-root" not in bp.ids or "drill-view" not in bp.ids:
                 brand_bad.append(slug + ":ids")
@@ -541,24 +579,27 @@ def check_app_and_css() -> None:
     app = (ROOT / "src" / "app.js").read_text(encoding="utf-8")
     css = (ROOT / "src" / "styles.css").read_text(encoding="utf-8")
     markers = [
-        "buildTurn1", "buildTurn2", "buildTurn3", "biasInfo", "biasOneLiner", "buildDrill",
+        "buildTurn1", "buildTurn2", "buildTurn3", "biasInfo", "mentionOneLiner", "evidenceCells", "buildDrill",
         "DRILL_TOPICS", "DRILL_MIN_FEEDBACK = 10", "renderDrillQuestion", "renderDrillFeedback",
         "drillAnalysisLines", "drillPredictedQuestions", "challengeUrl", "copyChallenge",
         "renderChallengeBanner", "drawReceiptCard", "savePng", "receipt-card",
-        "우리 회사 경쟁사, 어디라고 생각하세요?", "어느 AI가 우리 회사를 더 많이 떠올릴까요?",
-        "면접 전날 한 줄", "친구에게 도전장 보내기", "영수증 PNG 저장",
+        "우리 회사 경쟁사, 어디라고 생각하세요?", "시장 관심도 체크", "실전 질문 답변",
+        "1분 답변 핵심 키워드 3개", "경쟁사 차별화 메모", "보완 포인트", "내 면접 준비도",
+        "친구에게 도전장 보내기", "피드백 카드 PNG 저장",
         "showCompanyNotFoundPanel", "showSnapshotFailureNotice", "showSnapshotFormatErrorNotice",
         "showStorageDisabledPanel", "showEmptyRivalsBlock", "showLoadingNotice", "showCompanyLoadingPanel",
         "window.__abd = { buildDrill: buildDrill",
     ]
     missing = [m for m in markers if m not in app]
-    check("src/app.js contains all v10 markers (3턴 · 편향 · 영수증 · 도전장 · 심화 50+ · 오류 핸들러)", not missing, missing[:6])
+    check("src/app.js contains all v11 markers (3턴 훈련 · 피드백 리포트 · 도전장 · 심화 50+ · 오류 핸들러)", not missing, missing[:6])
     check("app.js has no misleading '더 자주 추천' copy", ("더 자주 " + "추천") not in app)
+    check("app.js has zero banned framing copy", not [b for b in BANNED_FRAMING + BANNED_FRAMING_SUB if b in app], [b for b in BANNED_FRAMING + BANNED_FRAMING_SUB if b in app])
     check("app.js localStorage key stays stable v5 store (+drills)", "ai-interview-quiz:v5:store" in app and "o.drills" in app)
     css_markers = [".receipt__score", ".biasbars", ".biasbar.is-high", ".challenge {", ".drill {", ".topicbar", ".srcbadge--genrank",
-                   ".srcbadge--profile", "body.drill-print", ".asker__avatar", ".rturn"]
+                   ".srcbadge--profile", "body.drill-print", ".asker__avatar", ".rturn", ".evidence", ".tipslist", ".receipt__chips"]
     missing_css = [m for m in css_markers if m not in css]
-    check("src/styles.css contains all v10 component styles + print drill rules", not missing_css, missing_css)
+    check("src/styles.css contains all v11 component styles + print drill rules", not missing_css, missing_css)
+    check("styles.css has zero banned framing copy", not [b for b in BANNED_FRAMING + BANNED_FRAMING_SUB if b in css], [b for b in BANNED_FRAMING + BANNED_FRAMING_SUB if b in css])
     check("styles.css keeps minimal tokens (#fafafa bg, #ffffff card, #111827 ink, #e05a2b accent)",
           "--bg: #fafafa" in css and "--card: #ffffff" in css and "--ink: #111827" in css and "--accent: #e05a2b" in css)
     # WCAG AA contrast for core text tokens
@@ -567,7 +608,7 @@ def check_app_and_css() -> None:
              ("#b8431b", "#ffffff", "accent-ink on card"), ("#b8431b", "#fdf0ea", "accent-ink on accent-soft")]
     lowc = [(a, b, round(contrast_ratio(a, b), 2)) for a, b, _ in pairs if contrast_ratio(a, b) < 4.5]
     check("WCAG AA (≥4.5:1) for core text colour tokens", not lowc, lowc)
-    check("mobile media query covers 390×844 touch targets (44px) for v10 controls",
+    check("mobile media query covers 390×844 touch targets (44px) for v11 controls",
           "@media (max-width: 599px)" in css and "min-height: 44px" in css)
     check("print media query has A4 1-page cheatsheet and drill feedback print sheet",
           "@page { size: A4 portrait" in css and "#drill-print-sheet" in css and "body.drill-print" in css)
@@ -579,8 +620,8 @@ def check_readme_and_assets() -> None:
         return
     rd = README.read_text(encoding="utf-8")
     head = "\n".join(rd.splitlines()[:60])
-    check("README title/top describes v10 면접관 vs 나 — AI 편향 블라인드 모의면접",
-          "면접관 vs 나" in head and "AI 편향 블라인드 모의면접" in head and "v10" in head)
+    check("README title/top describes v11 면접 전날, 3분 실전 훈련 + 내 면접 피드백 리포트",
+          "면접 전날, 3분 실전 훈련" in head and "내 면접 피드백 리포트" in head and "v11" in head)
     check("README lists all 9 verified GenRank API v2 paths", all(p in rd for p in EXPECTED_API_PATHS),
           [p for p in EXPECTED_API_PATHS if p not in rd])
     check("README has error/empty-state handler table (10 functions)",
@@ -589,49 +630,53 @@ def check_readme_and_assets() -> None:
                                   "showStorageDisabledPanel", "showEmptyRivalsBlock")))
     check("README documents 심화 50문제+ → 최종 모의면접 피드백 (GenRank 실측/공개 정보 기반 badges, 10문항 min, localStorage resume)",
           "심화 50문제+" in rd and "최종 모의면접 피드백" in rd and "10문항" in rd and "공개 정보 기반" in rd)
-    check("README documents ?challenge= duel link and receipt PNG 1080×1350",
-          "?challenge=" in rd and "1080×1350" in rd and "싱크로율" in rd)
-    check("README embeds updated v10 desktop + mobile screenshots",
-          "docs/screenshots/v10-home-desktop.png" in rd and "docs/screenshots/v10-receipt-mobile.png" in rd
-          and "docs/screenshots/v10-turn2-bias-desktop.png" in rd and "docs/screenshots/v10-drill50-feedback-mobile.png" in rd)
-    check("README mentions real .ics sample (downloads/v10-sample-review.ics)", "v10-sample-review.ics" in rd)
-    check("README does not advertise blog.naver.com or '더 자주 추천'", "blog.naver.com" not in rd and ("더 자주 " + "추천") not in rd)
+    check("README documents ?challenge= duel link and feedback card PNG 1080×1350",
+          "?challenge=" in rd and "1080×1350" in rd and "면접 준비도" in rd)
+    check("README embeds updated v11 desktop + mobile screenshots",
+          "docs/screenshots/v11-home-desktop.png" in rd and "docs/screenshots/v11-result-mobile.png" in rd
+          and "docs/screenshots/v11-turn2-evidence-desktop.png" in rd and "docs/screenshots/v11-drill50-feedback-mobile.png" in rd)
+    check("README mentions real .ics sample (downloads/v11-sample-review.ics)", "v11-sample-review.ics" in rd)
+    check("README does not advertise blog.naver.com or '더 자주 추천' or banned framing",
+          "blog.naver.com" not in rd and ("더 자주 " + "추천") not in rd
+          and not [b for b in BANNED_FRAMING + BANNED_FRAMING_SUB if b in rd],
+          [b for b in BANNED_FRAMING + BANNED_FRAMING_SUB if b in rd])
 
     # docs screenshots
-    miss = [n for n in V10_DOCS_SCREENSHOTS if not (ROOT / "docs" / "screenshots" / n).exists()]
-    check("docs/screenshots has all v10 screenshots", not miss, miss)
+    miss = [n for n in V11_DOCS_SCREENSHOTS if not (ROOT / "docs" / "screenshots" / n).exists()]
+    check("docs/screenshots has all v11 screenshots", not miss, miss)
     # downloads (workspace-only delivery folder — not committed to git, so absent in CI)
     if DOWNLOADS.is_dir():
         dl_bad = []
-        for name, dim in V10_DOWNLOADS.items():
+        for name, dim in V11_DOWNLOADS.items():
             f = DOWNLOADS / name
             if not f.exists():
                 dl_bad.append(name + ":missing")
             elif png_size(f) != dim:
                 dl_bad.append(f"{name}:{png_size(f)}!={dim}")
-        check("downloads/v10-*.png exist with exact dimensions (incl. receipt 1080×1350)", not dl_bad, dl_bad)
-        ics_path = DOWNLOADS / "v10-sample-review.ics"
+        check("downloads/v11-*.png exist with exact dimensions (incl. feedback card 1080×1350)", not dl_bad, dl_bad)
+        ics_path = DOWNLOADS / "v11-sample-review.ics"
         if ics_path.exists():
             raw = ics_path.read_bytes()
             txt = raw.decode("utf-8")
             unfolded = txt.replace("\r\n ", "").replace("\r\n\t", "")
             long_lines = [len(l) for l in raw.split(b"\r\n") if len(l) > 75]
-            check("v10-sample-review.ics: valid RFC 5545 calendar (CRLF, folded ≤75 octets)", b"\r\n" in raw and not long_lines and txt.startswith("BEGIN:VCALENDAR") and "END:VCALENDAR" in txt, long_lines[:3])
-            check("v10-sample-review.ics: [면접 복습] SK하이닉스 3턴 블라인드 모의면접 + 2턴 AI 편향 11/24 vs 5/24 + 출처 GenRank.com",
-                  "SUMMARY:[면접 복습] SK하이닉스 3턴 블라인드 모의면접" in unfolded and "2턴 AI 편향" in unfolded
-                  and "11/24" in unfolded and "5/24" in unfolded and "출처: GenRank.com" in unfolded
+            check("v11-sample-review.ics: valid RFC 5545 calendar (CRLF, folded ≤75 octets)", b"\r\n" in raw and not long_lines and txt.startswith("BEGIN:VCALENDAR") and "END:VCALENDAR" in txt, long_lines[:3])
+            check("v11-sample-review.ics: [면접 복습] SK하이닉스 3분 실전 훈련 + 1턴 경쟁사(39건) + 2턴 핵심 사실 + 출처 GenRank.com",
+                  "SUMMARY:[면접 복습] SK하이닉스 3분 실전 훈련" in unfolded and "1턴 경쟁사(동반 언급)" in unfolded
+                  and "2턴 핵심 사실" in unfolded and "3턴 실전 답변" in unfolded and "언급 지표" in unfolded
+                  and "39건" in unfolded and "출처: GenRank.com" in unfolded
                   and "DTSTART:" in unfolded and "DTEND:" in unfolded and "URL:" in unfolded)
         else:
-            check("downloads/v10-sample-review.ics exists", False)
+            check("downloads/v11-sample-review.ics exists", False)
     else:
-        check("downloads/v10-*.png + v10-sample-review.ics: skipped outside workspace (CI checkout has no downloads/)", True)
+        check("downloads/v11-*.png + v11-sample-review.ics: skipped outside workspace (CI checkout has no downloads/)", True)
 
 
 def print_report() -> int:
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)
     failed = [(n, d) for n, ok, d in results if not ok]
-    print(f"\n=== verify_site v10: {passed}/{total} checks passed ===")
+    print(f"\n=== verify_site v11: {passed}/{total} checks passed ===")
     if failed:
         print("FAILED:")
         for n, d in failed:

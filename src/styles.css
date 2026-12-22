@@ -1,20 +1,21 @@
 /* ==========================================================================
-   AI 면접 퀴즈 · 면접 전날, 우리 회사 30초 퀴즈 (v9)
+   AI 면접 퀴즈 · 면접 전날, 3분 실전 훈련 (v11)
    Same ultra-clean v3 visual language — crisp #FAFAFA paper, white hairline
    cards, deep ink #111827, one warm coral accent #E05A2B, sans-serif only.
    No hard offset shadows, no double borders, no dashed boxes, no gradients.
    v5 adds: 내 면접 준비함(prep hub) · 데이터로 찾은 면접 포인트(insight) ·
    바로 이어서 할 일(next steps) · loading skeleton / toast.
-   v6 adds: AI 6곳 언급 편차 + 최근 4주 점수 추세 인라인 SVG(1색 코랄) ·
+   v6 adds: AI 6곳 언급 분포 + 최근 4주 점수 추세 인라인 SVG(1색 코랄) ·
    첫 방문 재방문 안내 바 · WCAG AA 텍스트 대비 토큰(--accent-ink) ·
    모바일 390×844 2단 비교 막대 라벨·44px 터치 영역.
    v7 adds: 144개 브랜드 개별 페이지(정적 실측 요약 · 같은 주제 8곳 ·
    회사 페이지 링크) 스타일.
-   v8 adds: 홈 「오늘 밤 3분 리허설 코스」 3단계 카드 + 랜덤 질문 버튼,
-   결과 화면 실전 액션(.ics 복습 일정 · 치트시트 복사/1장 인쇄) 스타일과
-   @media print 전용 A4 흑백 1장 치트시트 레이아웃.
+   v8 adds: 랜덤 질문 버튼, 결과 화면 실전 액션(.ics 복습 일정 · 치트시트 복사/1장 인쇄)
+   스타일과 @media print 전용 A4 흑백 1장 치트시트 레이아웃.
    v9 adds: 첫 뷰포트에서 회사 카드 6개가 바로 보이도록 히어로·상단 여백 압축,
    결과 화면 최상단 「이 회사에서 확인한 GenRank 실측 요약」 3칸(.summary3/.sumcell).
+   v11 adds: 내 면접 피드백 리포트(1분 답변 핵심 키워드 3개 · 경쟁사 차별화 메모 ·
+   보완 포인트)와 2·3턴 GenRank 실측 근거 3칸(.evidence).
    ========================================================================== */
 
 :root {
@@ -869,7 +870,7 @@ details[open] > summary::before { content: "–"; }
 }
 
 /* ==========================================================================
-   v10: 면접관 vs 나 — AI 편향 블라인드 모의면접 (3턴 · 영수증 · 도전장 · 심화 50문제+)
+   v11: 3턴 실전 훈련 · 내 면접 피드백 리포트 · 도전장 · 심화 50문제+
    Same minimal system: #FAFAFA / white hairline cards / #111827 ink / single #E05A2B accent.
    ========================================================================== */
 .challenge-root { width: 100%; max-width: var(--maxw); margin-inline: auto; padding-inline: var(--pad-x); }
@@ -958,6 +959,17 @@ details[open] > summary::before { content: "–"; }
 .receipt__rowbody { margin-top: 4px; font-size: 14px; font-weight: 700; line-height: 1.55; color: var(--ink); word-break: keep-all; }
 .receipt__rowlink { margin-top: 4px; font-size: 11.5px; color: var(--muted); }
 .receipt__rowlink a { font-weight: 700; color: var(--accent-ink); }
+.receipt__chips { margin-top: 8px; }
+.receipt__chips .chip { background: var(--card); font-weight: 800; color: var(--ink); }
+.receipt__rowsub { margin-top: 3px; font-size: 12px; color: var(--muted); line-height: 1.5; word-break: keep-all; font-variant-numeric: tabular-nums; }
+.receipt__rowtip { margin-top: 4px; font-size: 12.5px; color: var(--ink-2); line-height: 1.55; word-break: keep-all; }
+.tipslist { display: grid; gap: 4px; margin-top: 5px; }
+.tipslist__item { position: relative; padding-left: 12px; font-size: 13px; line-height: 1.55; color: var(--ink-2); word-break: keep-all; }
+.tipslist__item::before { content: ""; position: absolute; left: 2px; top: 8px; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
+.evidence { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 2px; }
+.evidence__cell { display: flex; flex-direction: column; gap: 1px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); min-width: 0; }
+.evidence__k { font-size: 10.5px; font-weight: 700; color: var(--muted); letter-spacing: -0.01em; }
+.evidence__v { font-size: 11.5px; font-weight: 800; color: var(--ink); line-height: 1.35; word-break: keep-all; font-variant-numeric: tabular-nums; }
 .receipt__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 13px; }
 .receipt__actions .btn { flex: 1 1 auto; min-height: 44px; }
 .receipt__actions--sub { margin-top: 7px; }
@@ -1028,6 +1040,9 @@ details[open] > summary::before { content: "–"; }
   .receipt__stamp { width: 54px; height: 54px; font-size: 12px; border-radius: 14px; }
   .receipt__row { padding: 9px 10px; }
   .receipt__rowbody { font-size: 13px; }
+  .evidence { gap: 4px; }
+  .evidence__cell { padding: 6px 7px; }
+  .evidence__v { font-size: 10.5px; }
   .rturn { padding: 8px 9px; }
   .receipt__actions--sub .btn { flex: 1 1 100%; }
   .challenge__close { min-height: 44px; }

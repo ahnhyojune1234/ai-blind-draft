@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GenRank.com API v2 -> data/snapshot.json for 「AI 블라인드 드래프트」.
+"""GenRank.com API v2 -> data/snapshot.json for 「면접 전날, 3분 실전 훈련」.
 
 - Reads the API key ONLY from the GENRANK_API_KEY environment variable.
 - Never prints, logs or writes the key anywhere.

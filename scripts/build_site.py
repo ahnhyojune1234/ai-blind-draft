@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Build the static site (dist/) for 「면접관 vs 나 — AI 편향 블라인드 모의면접」 v10
+"""Build the static site (dist/) for 「면접 전날, 3분 실전 훈련 — AI 면접 퀴즈」 v11
 from data/snapshot.json (real GenRank.com API v2 data, 0 API calls at build time)
 + src/company_profiles.json (curated public company summaries and practice interview prompts).
 
-v10 = v9의 163개 정적 URL(홈 1 + 주제 18 + 브랜드 144)과 미니멀 UI를 그대로 유지하며,
-체험을 「면접관 vs 나 — AI 편향 블라인드 모의면접」으로 업그레이드:
-  * 홈: 면접관 vs 나 / AI 6곳의 편향 데이터로 1분 모의면접 · 6개 회사 카드 첫 뷰포트 유지
-  * 3턴 블라인드 모의면접 (1턴 경쟁사 → 2턴 AI 편향 → 3턴 실전 체크) + 영수증(싱크로율 %)
-  * ?challenge={slug}&sync={pct}&turns={correct} 친구 도전장 · 1080×1350 영수증 PNG
+v11 = v9/v10의 163개 정적 URL(홈 1 + 주제 18 + 브랜드 144)과 미니멀 UI를 그대로 유지하며,
+체험을 「면접 전날, 3분 실전 훈련」으로 재정리:
+  * 홈: 면접 전날, 3분 실전 훈련 · 회사를 고르면 핵심 3턴 훈련 → 나만의 1분 답변 피드백 → D-day 복습 일정(.ics)까지
+  * 3턴 실전 훈련 (1턴 경쟁사 차별화 → 2턴 시장 관심도·핵심 사실 → 3턴 실전 질문 답변) + 내 면접 피드백 리포트(면접 준비도 %)
+  * ?challenge={slug}&sync={pct}&turns={correct} 친구 도전장 · 1080×1350 피드백 카드 PNG
   * 선택 모드 「심화 50문제+ → 최종 모의면접 피드백」 (기본 3턴은 그대로 즉시 시작)
 
 Outputs:
-    dist/index.html                    homepage: company picker + 1분 모의면접 + 심화 50문제+
+    dist/index.html                    homepage: company picker + 3분 실전 훈련 + 심화 50문제+
     dist/c/{key}/index.html            one interview page per category (18)
     dist/c/{key}/{slug}/index.html     one static fact + interview page per brand (144)
     dist/og/home.png|svg, {key}.png|svg
@@ -50,8 +50,22 @@ HOMEPAGE_CATEGORY_KEYS = [
 ]
 BANNED_PICKER_KEYWORDS = ("필립모리스", "KT&G", "BAT", "담배")
 FORBIDDEN_COPY = ("더 자주 " + "추천",)
+
+
+def _fw(*codes):
+    return "".join(chr(c) for c in codes)
+
+
+# Old framing phrases kept as code points so this file never contains the literal copy.
+FORBIDDEN_FRAMING = (
+    "AI " + _fw(0xD3B8, 0xD5A5), "AI 인식 " + _fw(0xD3B8, 0xD5A5),
+    _fw(0xBD88, 0xC77C, 0xCE58), _fw(0xD569, 0xC758),
+    "6곳 " + _fw(0xBE44, 0xAD50), "더 많이 " + _fw(0xB5A0, 0xC62C),
+    _fw(0xBE44, 0xAD50) + " 대시보드", _fw(0xBA74, 0xC811, 0xAD00) + " vs 나",
+    _fw(0xBE14, 0xB77C, 0xC778, 0xB4DC), _fw(0xC2F1, 0xD06C, 0xB85C, 0xC728),
+)
 TAKEAWAY_DISCLAIMER = (
-    "AI 언급 순위·경쟁사는 GenRank.com API 실측(측정 주 {week} · 방법론 v{ver})이며, "
+    "AI 언급 순위·경쟁사·언급 지표는 GenRank.com API 실측(측정 주 {week} · 방법론 v{ver})이며, "
     "핵심 사업·연습 질문은 공개 정보 기반 참고용입니다."
 )
 
@@ -208,7 +222,7 @@ def sd_text(sd) -> str:
 
 
 def ai_spread_of(brand: dict):
-    """AI 6곳 언급 편차 — matches src/app.js aiSpreadOf()."""
+    """AI 6곳 언급 분포 — matches src/app.js aiSpreadOf()."""
     lst = [s for s in (brand.get("surfaces") or [])
            if s and isinstance(s.get("mentions"), (int, float)) and s.get("label")]
     if len(lst) < 2:
@@ -223,9 +237,9 @@ def ai_spread_of(brand: dict):
             min_s = s
     active = sum(1 for s in lst if s["mentions"] >= avg)
     spread = max_s["mentions"] - min_s["mentions"]
-    line = (f"AI {len(lst)}곳 모두 {max_s['mentions']}회 언급 (편차 0건)" if spread == 0 else
-            f"AI {len(lst)}곳 중 {active}곳은 적극 언급, {len(lst) - active}곳은 상대적으로 낮음 (편차 {spread}건)")
-    detail = ("AI별 언급 횟수가 같아 편차가 없어요." if spread == 0 else
+    line = (f"AI {len(lst)}곳 모두 {max_s['mentions']}회 언급 (차이 0건)" if spread == 0 else
+            f"AI {len(lst)}곳 중 {active}곳은 적극 언급, {len(lst) - active}곳은 상대적으로 낮음 (격차 {spread}건)")
+    detail = ("AI별 언급 횟수가 같아 차이가 없어요." if spread == 0 else
               f"가장 많이 {max_s['label']} {max_s['mentions']}회 · 가장 적게 {min_s['label']} {min_s['mentions']}회")
     return {"total": len(lst), "active": active, "low": len(lst) - active, "spread": spread,
             "max": max_s, "min": min_s, "avg": avg, "list": lst, "line": line, "detail": detail}
@@ -534,14 +548,14 @@ def topbar_html(root: str, snapshot: dict) -> str:
     """One tiny clean line: wordmark left, 출처 GenRank · 12.20 right."""
     return f'''<header class="topbar">
   <div class="wrap topbar__inner">
-    <a class="wordmark" href="{root}index.html">면접관 vs 나</a>
+    <a class="wordmark" href="{root}index.html">면접 전날 3분 훈련</a>
     <p class="topbar__meta">출처 <a href="https://www.genrank.com/ko-kr" target="_blank" rel="noopener">GenRank</a> · {esc(short_date(snapshot['week_start']))}</p>
   </div>
 </header>'''
 
 
 def pick_card_html(brand: dict, cat: dict, *, company_id: str, sector: str, page_href: str = "") -> str:
-    aria = f"{brand['name']}, {sector}. 3턴 AI 편향 블라인드 모의면접 시작하기."
+    aria = f"{brand['name']}, {sector}. 3턴 실전 면접 훈련 시작하기."
     page_link = (
         f'<a class="pick__page" href="{esc(page_href)}" aria-label="{esc(brand["name"])} 전용 페이지 — 이번 주 순위·실측 요약">회사 페이지</a>'
         if page_href else ""
@@ -553,7 +567,7 @@ def pick_card_html(brand: dict, cat: dict, *, company_id: str, sector: str, page
         f'<span class="pick__top"><span class="pick__name">{esc(brand["name"])}</span>'
         f'<span class="pick__rank">{brand["rank"]}위</span></span>'
         f'<span class="pick__sector">{esc(sector)}</span>'
-        f'<span class="pick__go">면접 시작 →</span>'
+        f'<span class="pick__go">3분 훈련 시작 →</span>'
         f'</button>'
         f'{page_link}'
         f'<a class="pick__ext" href="{esc(brand["gr_url"])}" target="_blank" rel="noopener" '
@@ -593,21 +607,21 @@ def homepage_pickers_html(snapshot: dict, profiles_data: dict, slug_map: dict) -
 
 
 def interview_intro_html(snapshot: dict) -> str:
-    """v10: one subtle line explaining what makes this unique (no dashboard bloat)
-    + optional random company start. Default instant start stays the 3-turn interview."""
+    """v11: one subtle line explaining the 3-turn training loop (no dashboard bloat)
+    + optional random company start. Default instant start stays the 3-turn training."""
     total_brands = sum(len(c["pool"]) for c in snapshot["categories"])
-    return f'''<section class="home-intro" id="interview-intro" aria-label="면접관 vs 나 3턴 구성">
-  <p class="home-intro__text">회사를 고르면 <b>면접관 3턴</b>이 바로 시작돼요 — ① 경쟁사 ② 어느 AI가 더 많이 떠올릴까 ③ 면접 전날 실전 체크. 답하면 AI 6곳 실측과 비교한 <b>싱크로율 영수증</b>과 숨은 <b>AI 인식 편향</b> 1줄(예: 구글 AI 개요 vs 네이버 AI 브리핑)을 돌려받아요. <b>심화 50문제+</b>는 회사를 고른 뒤 선택할 수 있어요.</p>
-  <button type="button" class="btn btn--sm home-intro__btn" id="btn-random-quiz">랜덤 회사로 1분 면접 →</button>
+    return f'''<section class="home-intro" id="interview-intro" aria-label="면접 전날 3분 실전 훈련 3턴 구성">
+  <p class="home-intro__text">회사를 고르면 <b>핵심 3턴 훈련</b>이 바로 시작돼요 — ① 경쟁사 차별화 ② 시장 관심도·핵심 사실 ③ 실전 질문 답변. 마치면 <b>내 면접 피드백 리포트</b>(면접 준비도 % · 1분 답변 핵심 키워드 3개 · 경쟁사 차별화 메모 · 보완 포인트)와 <b>D-day 복습 일정(.ics)</b>을 받아요. <b>심화 50문제+</b>는 회사를 고른 뒤 선택할 수 있어요.</p>
+  <button type="button" class="btn btn--sm home-intro__btn" id="btn-random-quiz">랜덤 회사로 3분 훈련 →</button>
   <span class="sr-only">스냅샷 {total_brands}개 브랜드 · 측정 주 {esc(snapshot['week_start'])} · 출처 GenRank.com</span>
 </section>'''
 
 
 def hero_html_index() -> str:
-    # v10: 면접관 vs 나 — AI 6곳의 편향 데이터로 1분 모의면접. 6 company cards sit right at the top of the first viewport.
+    # v11: 면접 전날, 3분 실전 훈련. 6 company cards sit right at the top of the first viewport.
     return '''<section class="hero">
-    <h1 id="hero-title">면접관 vs 나</h1>
-    <p class="hero__sub" id="hero-sub">AI 6곳의 편향 데이터로 1분 모의면접</p>
+    <h1 id="hero-title">면접 전날, 3분 실전 훈련</h1>
+    <p class="hero__sub" id="hero-sub">회사를 고르면 핵심 3턴 훈련 → 나만의 1분 답변 피드백 → D-day 복습 일정(.ics)까지</p>
   </section>'''
 
 
@@ -617,7 +631,7 @@ def hero_html_category(cat: dict, snapshot: dict) -> str:
     q_text = q0["text"] if q0 else cat["name"]
     return f'''<section class="hero">
     <h1 id="hero-title">{esc(cat['name'])}</h1>
-    <p class="hero__sub" id="hero-sub">{esc(cat['tagline'])} · 아래 8곳 중 하나를 골라 <b>면접관 3턴</b> 블라인드 모의면접을 시작하세요.</p>
+    <p class="hero__sub" id="hero-sub">{esc(cat['tagline'])} · 아래 8곳 중 하나를 골라 <b>3턴 실전 면접 훈련</b>을 시작하세요.</p>
     <p><a class="qpill" id="question-pill" href="{esc(q_href)}" target="_blank" rel="noopener"><span class="qpill__cat" id="pill-cat">{esc(cat['name'])}</span><span class="qpill__sep" aria-hidden="true">·</span><span class="qpill__text" id="pill-text">“{esc(q_text)}”</span><span class="qpill__arrow" aria-hidden="true">↗</span></a></p>
   </section>'''
 
@@ -637,7 +651,7 @@ def category_picker_html(cat: dict, profiles_data: dict, slug_map: dict) -> str:
         cards.append(pick_card_html(brand, cat, company_id=company_id, sector=sector,
                                     page_href=brand_page_rel(cat, brand, slug_map, "../../")))
     return f'''<section class="board" id="picker-view" aria-label="{esc(cat['name'])} 8곳">
-  <p class="picker__hint"><b>8곳</b> 중 하나를 고르면 바로 1턴 면접관 질문이 시작돼요 · 3턴 · 약 1분</p>
+  <p class="picker__hint"><b>8곳</b> 중 하나를 고르면 바로 1턴 훈련 질문이 시작돼요 · 3턴 · 약 3분</p>
   <div class="picker picker--cat" id="panel-{esc(cat['key'])}">
     {"".join(cards)}
   </div>
@@ -656,7 +670,7 @@ def topics_section_html(snapshot: dict, root: str, *, title: str = "주제별 �
         )
     return f'''<section class="topics" id="topics" aria-labelledby="topics-title">
   <h2 id="topics-title">{esc(title)}</h2>
-  <p class="topics__note">GenRank.com 18개 주제의 실제 순위 8곳으로도 4문제 퀴즈를 풀 수 있어요. · 측정 주 {esc(snapshot['week_start'])}</p>
+  <p class="topics__note">GenRank.com 18개 주제의 실제 순위 8곳으로도 면접 훈련을 할 수 있어요. · 측정 주 {esc(snapshot['week_start'])}</p>
   <div class="topic-grid">{"".join(cards)}</div>
 </section>'''
 
@@ -685,16 +699,16 @@ def srclist_html(cat: dict) -> str:
 
 def howto_section() -> str:
     return '''<section class="info" id="howto" aria-labelledby="howto-title">
-  <h2 id="howto-title">노는 법</h2>
-  <p class="info__note">기본 1분 블라인드 모의면접 3턴 · 선택 심화 50문제+ → 최종 피드백 · 가입 없이 · 휴대폰에서도 같은 화면</p>
+  <h2 id="howto-title">훈련 방법</h2>
+  <p class="info__note">기본 3분 실전 훈련 3턴 · 선택 심화 50문제+ → 최종 피드백 · 가입 없이 · 휴대폰에서도 같은 화면</p>
   <div class="howto__grid">
     <ol class="rules">
-      <li><span><b>회사 고르기.</b> 홈에서는 기업 6곳·AI·테크 12곳, 주제 페이지에서는 그 카테고리의 실제 GenRank 순위 8곳 중 아무 곳이나 고를 수 있어요. 고르면 <b>바로 1턴 면접관 질문</b>이 열려요.</span></li>
-      <li><span><b>1턴 — 경쟁사.</b> “우리 회사 경쟁사, 어디라고 생각하세요?” 4곳 중 하나를 고르면, 실제 GenRank 동반 언급 데이터(1위 경쟁사 · 답변 수 · surfaces · questions)가 면접관 반응과 함께 공개돼요.</span></li>
-      <li><span><b>2턴 — AI 편향.</b> “어느 AI가 우리 회사를 더 많이 떠올릴까요?” AI 6곳 중 가장 많이·가장 적게 언급한 AI를 비교해 추측하면, 실제 횟수·배수(예: 구글 AI 개요 11/24 vs 네이버 AI 브리핑 5/24 = 2.2배)와 6곳 막대가 공개돼요. 동점·0회도 그대로 솔직하게 보여 줘요.</span></li>
-      <li><span><b>3턴 — 면접 전날 한 줄 실전 체크.</b> 18개 프로필 회사는 실제 면접 질문 형식(공개 정보 기반), 그 외 회사는 이번 주 순위·변동(GenRank 실측)으로 감각을 점검해요.</span></li>
-      <li><span><b>내 면접 영수증.</b> 3턴을 마치면 <b>싱크로율 %</b>·가장 놀라운 AI 편향 1줄·면접 실전 팁 1줄·GenRank 실측 3칸이 영수증으로 정리돼요. <b>친구에게 도전장 보내기</b>(?challenge=링크), <b>영수증 PNG 저장</b>(1080×1350), <b>복습 일정 .ics</b>, <b>A4 1장 치트시트</b>, <b>내 면접 준비함(localStorage)</b>으로 이어져요.</span></li>
-      <li><span><b>선택 — 심화 50문제+ → 최종 모의면접 피드백.</b> 회사를 고른 회사 화면과 영수증의 「심화 50문제+」 버튼으로 들어가는 선택 모드예요. AI 6곳 1:1 대결·동반 언급·카테고리 비교·주간 흐름·면접 핵심 5개 주제로 회사마다 50문항 이상(회사에 따라 60~70문항)을 풀고, 주제별 정답률·취약 패턴 피드백·모의면접 예상 질문 3선을 받아요. 최소 10문항부터 피드백이 열리고 진행은 이 브라우저에 저장돼 이어서 풀 수 있어요.</span></li>
+      <li><span><b>회사 고르기.</b> 홈에서는 기업 6곳·AI·테크 12곳, 주제 페이지에서는 그 카테고리의 실제 GenRank 순위 8곳 중 아무 곳이나 고를 수 있어요. 고르면 <b>바로 1턴 훈련 질문</b>이 열려요.</span></li>
+      <li><span><b>1턴 — 경쟁사 차별화.</b> “우리 회사 경쟁사, 어디라고 생각하세요?” 4곳 중 하나를 고르면, 실제 GenRank 동반 언급 데이터(1위 경쟁사 · 답변 수 · surfaces · questions)를 <b>면접 차별화 답변 포인트</b>로 정리해 줘요.</span></li>
+      <li><span><b>2턴 — 시장 관심도·핵심 사실 체크.</b> 18개 프로필 회사는 핵심 사업·특징(공개 정보 기반)과 GenRank 실측 근거(순위·점수·변동·언급 지표)를, 그 외 회사는 이번 주 GenRank 순위와 지난주 대비 변동을 확인해요.</span></li>
+      <li><span><b>3턴 — 실전 질문 답변 체크.</b> 18개 프로필 회사는 실제 면접 질문 형식(공개 정보 기반), 그 외 회사는 같은 카테고리 안에서의 위치(GenRank 실측)로 면접 준비를 점검해요.</span></li>
+      <li><span><b>내 면접 피드백 리포트.</b> 3턴을 마치면 <b>면접 준비도 %</b>·<b>1분 답변 핵심 키워드 3개</b>·<b>경쟁사 차별화 메모</b>·<b>보완 포인트</b>·GenRank 실측 3칸이 피드백 리포트로 정리돼요. <b>친구에게 도전장 보내기</b>(?challenge=링크), <b>피드백 카드 PNG 저장</b>(1080×1350), <b>면접 복습 일정 .ics</b>, <b>A4 1장 치트시트</b>, <b>내 면접 준비함(localStorage)</b>으로 이어져요.</span></li>
+      <li><span><b>선택 — 심화 50문제+ → 최종 모의면접 피드백.</b> 회사 화면과 피드백 리포트의 「심화 50문제+」 버튼으로 들어가는 선택 모드예요. 언급 지표·동반 언급·카테고리 비교·주간 흐름·면접 핵심 5개 주제로 회사마다 50문항 이상(회사에 따라 60~70문항)을 풀고, 주제별 정답률·취약 패턴 피드백·모의면접 예상 질문 3선을 받아요. 최소 10문항부터 피드백이 열리고 진행은 이 브라우저에 저장돼 이어서 풀 수 있어요.</span></li>
     </ol>
     <div>
       <h3 class="directory__sub" style="margin-top:0">무엇이 실측이고 무엇이 참고용인가요?</h3>
@@ -721,23 +735,23 @@ def about_section(snapshot: dict) -> str:
     except Exception:
         gen_txt = gen
     return f'''<section class="info" id="about" aria-labelledby="about-title">
-  <h2 id="about-title">이 퀴즈에 쓰인 데이터</h2>
+  <h2 id="about-title">이 훈련에 쓰인 데이터</h2>
   <p class="info__note">출처: GenRank.com · 측정 주 {esc(snapshot['week_start'])} · 방법론 v{esc(snapshot['methodology_version'])}</p>
   <div class="about__grid">
     <div class="prose">
-      <p><b>GenRank.com</b>은 ChatGPT·네이버 AI 브리핑·Claude·Gemini·구글 AI 개요·네이버 AI탭, 6개 AI 서비스에 매주 같은 질문을 던지고 답변에 나온 브랜드를 세어 순위를 냅니다. 이 모의면접은 그 주간 순위 상위 8개 브랜드와 최근 5주 기록, AI별 언급 횟수, 함께 언급된 경쟁사, 질문 원문을 <b>GenRank.com API v2</b>에서 받아 씁니다.</p>
-      <p><b>실측으로 쓰는 값</b> — 이번 주 순위·점수(score), 지난주 대비 변동, 함께 언급되는 경쟁사(답변·surfaces·questions), AI 6곳별 언급 횟수(surfaces[])는 모두 GenRank.com API v2 응답에서 그대로 가져옵니다. 1턴·2턴·3턴(비프로필)·심화 50문제+의 정답과 해설도 이 값으로 만들며, 게임이 따로 추정하지 않습니다.</p>
-      <p><b>참고용으로 쓰는 값</b> — 18개 프로필 회사의 핵심 사업·키워드 요약, 3턴 실전 질문, 심화 「면접 핵심」의 일부 문항은 공개된 회사 정보를 바탕으로 정리한 참고 내용입니다(<code>src/company_profiles.json</code>). 실적·점유율 같은 수치는 넣지 않았어요.</p>
-      <p><b>점수(score)</b>는 답변 순위와 AI 서비스별 가중치를 더한 값이라 카테고리 안에서만 비교할 수 있습니다. 그래서 영수증에는 점수를 반올림해 1자리까지 보여 주고, 순위는 그 카테고리 안의 순위로 적습니다.</p>
-      <p><b>이 브라우저에만 저장</b> — 「내 면접 준비함」·오답 복습 큐·1줄 메모·이전 도전 기록·심화 50문제+ 진행은 서버로 보내지 않고 이 브라우저의 <code>localStorage</code>에만 저장됩니다. 저장되지 않는 환경에서는 안내와 「다시 시도」 버튼을 보여 주고 모의면접은 그대로 동작합니다.</p>
+      <p><b>GenRank.com</b>은 ChatGPT·네이버 AI 브리핑·Claude·Gemini·구글 AI 개요·네이버 AI탭, 6개 AI 서비스에 매주 같은 질문을 던지고 답변에 나온 브랜드를 세어 순위를 냅니다. 이 면접 훈련은 그 주간 순위 상위 8개 브랜드와 최근 5주 기록, AI별 언급 횟수, 함께 언급된 경쟁사, 질문 원문을 <b>GenRank.com API v2</b>에서 받아 씁니다.</p>
+      <p><b>실측으로 쓰는 값</b> — 이번 주 순위·점수(score), 지난주 대비 변동, 함께 언급되는 경쟁사(답변·surfaces·questions), AI 6곳별 언급 횟수(surfaces[])는 모두 GenRank.com API v2 응답에서 그대로 가져옵니다. 1턴·2턴(비프로필)·3턴(비프로필)·심화 50문제+의 정답과 해설도 이 값으로 만들며, 도구가 따로 추정하지 않습니다.</p>
+      <p><b>참고용으로 쓰는 값</b> — 18개 프로필 회사의 핵심 사업·키워드 요약, 2턴 핵심 사실(Q1)·실전 질문(Q4), 심화 「면접 핵심」의 일부 문항은 공개된 회사 정보를 바탕으로 정리한 참고 내용입니다(<code>src/company_profiles.json</code>). 실적·점유율 같은 수치는 넣지 않았어요.</p>
+      <p><b>점수(score)</b>는 답변 순위와 AI 서비스별 가중치를 더한 값이라 카테고리 안에서만 비교할 수 있습니다. 그래서 피드백 리포트에는 점수를 반올림해 1자리까지 보여 주고, 순위는 그 카테고리 안의 순위로 적습니다.</p>
+      <p><b>이 브라우저에만 저장</b> — 「내 면접 준비함」·오답 복습 큐·1줄 메모·이전 도전 기록·심화 50문제+ 진행은 서버로 보내지 않고 이 브라우저의 <code>localStorage</code>에만 저장됩니다. 저장되지 않는 환경에서는 안내와 「다시 시도」 버튼을 보여 주고 면접 훈련은 그대로 동작합니다.</p>
       <p>순위는 매주 갱신됩니다. 이 사이트는 <b>측정 주 {esc(snapshot['week_start'])} (제{esc(snapshot['edition'])}주)</b> 스냅샷을 쓰고 있으며, 스냅샷 생성 시각은 {esc(gen_txt)}입니다. 새 측정 주가 시작되면 화면 위에 안내가 뜹니다.</p>
       <ul class="panel-list" aria-label="GenRank.com이 세는 AI 서비스 6곳과 가중치">{panel_html}</ul>
       <p><a href="{esc(snapshot.get('api_docs', 'https://www.genrank.com/api/v2/docs.md'))}" target="_blank" rel="noopener">GenRank.com API v2 문서 ↗</a> · <a href="{esc(snapshot.get('methodology_url', 'https://www.genrank.com/methodology?hl=ko'))}" target="_blank" rel="noopener">측정 방법론 v{esc(snapshot['methodology_version'])} ↗</a></p>
     </div>
     <aside class="maker-note">
       <h3>만든 사람의 한 줄</h3>
-      <p>전기기능사와 Python을 공부하는 고등학생이 만들었습니다. 면접 전날, 지원할 회사의 핵심과 AI 인식 편향을 1분 만에 감각으로 익히고 싶어서 — GenRank.com의 실제 AI 언급 데이터를 「면접관 vs 나」 3턴 모의면접과 심화 50문제+로 바꿨습니다. — 안효준, 참가 번호 0249</p>
-      <p>GenRank.com 개발·영상 공모전 2027 개발 트랙 참가작입니다. GenRank.com이 운영하는 공식 서비스가 아니며, 브랜드 순위는 GenRank.com의 측정 결과이지 이 모의면접의 평가가 아닙니다.</p>
+      <p>전기기능사와 Python을 공부하는 고등학생이 만들었습니다. 면접 전날, 지원할 회사의 핵심과 경쟁사 차별점을 3분 만에 정리하고 싶어서 — GenRank.com의 실제 언급 데이터를 「면접 전날 3분 실전 훈련」과 내 면접 피드백 리포트, 심화 50문제+로 바꿨습니다. — 안효준, 참가 번호 0249</p>
+      <p>GenRank.com 개발·영상 공모전 2027 개발 트랙 참가작입니다. GenRank.com이 운영하는 공식 서비스가 아니며, 브랜드 순위는 GenRank.com의 측정 결과이지 이 면접 훈련의 평가가 아닙니다.</p>
     </aside>
   </div>
 </section>'''
@@ -755,14 +769,14 @@ def footer_html(root: str, snapshot: dict, config: dict) -> str:
     return f'''<footer class="sitefoot">
   <div class="wrap sitefoot__inner">
     <p class="sitefoot__src"><strong>출처: <a href="https://www.genrank.com/ko-kr" target="_blank" rel="noopener">GenRank.com</a></strong> · 측정 주 {esc(snapshot['week_start'])} (제{esc(snapshot['edition'])}주) · 방법론 v{esc(snapshot['methodology_version'])} · <b>AI 추천 빈도 지수이며 품질·판매 순위가 아닙니다.</b></p>
-    <p>점수는 GenRank.com 주간 점수(score)입니다. AI 언급 순위·경쟁사·AI 6곳 편향은 GenRank.com의 측정 결과이며, 핵심 사업·실전 질문은 공개 정보 기반 참고용입니다. GenRank.com이 운영하는 공식 서비스가 아닙니다.</p>
+    <p>점수는 GenRank.com 주간 점수(score)입니다. AI 언급 순위·경쟁사·언급 지표는 GenRank.com의 측정 결과이며, 핵심 사업·실전 질문은 공개 정보 기반 참고용입니다. GenRank.com이 운영하는 공식 서비스가 아닙니다.</p>
     <p>{esc(config['contest_name'])} {esc(config['track'])} 참가작 · 참가 번호 {esc(config['participant'])} · 만든 사람 {esc(config['maker'])}</p>
     <nav class="sitefoot__links" aria-label="추가 링크">
       <a href="{esc(snapshot.get('api_docs', ''))}" target="_blank" rel="noopener">GenRank.com API v2 문서</a>
       <a href="{esc(snapshot.get('methodology_url', ''))}" target="_blank" rel="noopener">측정 방법론 v{esc(snapshot['methodology_version'])}</a>
       <a href="{esc(config['contest_url'])}" target="_blank" rel="noopener">공모전 안내</a>
       <a href="{esc(config['repo_url'])}#readme" target="_blank" rel="noopener">소스·README</a>
-      <a href="{root}#howto">노는 법</a>
+      <a href="{root}#howto">훈련 방법</a>
       <a href="{root}#about">데이터 안내</a>
     </nav>
   </div>
@@ -833,15 +847,16 @@ def build_index(snapshot: dict, config: dict, profiles_data: dict, slug_map: dic
     cats = [cats_by_key[k] for k in HOMEPAGE_CATEGORY_KEYS if k in cats_by_key]
     root = "./"
 
-    title = "면접관 vs 나 — AI 편향 블라인드 모의면접 | AI 면접 퀴즈"
+    title = "면접 전날, 3분 실전 훈련 — AI 면접 퀴즈 | GenRank 실측 기반"
     desc = (
-        f"면접관 vs 나 — AI 편향 블라인드 모의면접. 회사를 고르면 면접관 3턴이 바로 시작돼요: "
-        f"① 경쟁사 ② 어느 AI가 더 많이 떠올릴까 ③ 면접 전날 실전 체크. 답하면 AI 6곳 실측과 비교한 "
-        f"싱크로율 영수증·숨은 AI 인식 편향 1줄·면접 실전 팁을 돌려받고, 선택 모드로 심화 50문제+ → 최종 피드백까지. "
-        f"GenRank.com 주간 데이터 · 측정 주 {snapshot['week_start']} · 18개 주제 144개 브랜드."
+        f"면접 전날, 3분 실전 훈련. 회사를 고르면 핵심 3턴 훈련이 바로 시작돼요: "
+        f"① 경쟁사 차별화 ② 시장 관심도·핵심 사실 ③ 실전 질문 답변. 마치면 면접 준비도 %·1분 답변 핵심 키워드 3개·"
+        f"경쟁사 차별화 메모·보완 포인트가 담긴 내 면접 피드백 리포트와 D-day 복습 일정(.ics)·A4 1장 치트시트를 받아요. "
+        f"선택 모드로 심화 50문제+ → 최종 피드백까지. "
+        f"GenRank.com 주간 실측 · 측정 주 {snapshot['week_start']} · 18개 주제 144개 브랜드."
     )
-    og_title = "면접관 vs 나 — AI 편향 블라인드 모의면접"
-    og_desc = f"회사를 고르면 면접관 3턴 · AI 6곳 편향 데이터로 1분 모의면접 · 싱크로율 영수증. GenRank.com 주간 데이터 · 측정 주 {snapshot['week_start']}."
+    og_title = "면접 전날, 3분 실전 훈련 — AI 면접 퀴즈"
+    og_desc = f"회사를 고르면 핵심 3턴 훈련 → 1분 답변 피드백 → D-day 복습(.ics)까지 · GenRank.com 주간 실측 · 측정 주 {snapshot['week_start']}."
 
     canonical = base
     jsonld = {
@@ -878,15 +893,15 @@ def build_index(snapshot: dict, config: dict, profiles_data: dict, slug_map: dic
     {hero_html_index()}
     <section class="prephub" id="prep-hub" aria-label="내 면접 준비함" hidden></section>
     {tabs}
-    <p class="picker__hint"><b>회사</b>를 고르면 면접관 3턴이 바로 시작돼요 · 1분 모의면접</p>
+    <p class="picker__hint"><b>회사</b>를 고르면 3턴 실전 훈련이 바로 시작돼요 · 약 3분</p>
     {pickers}
     {intro}
   </section>
-  <section class="quiz" id="quiz-view" hidden aria-live="polite" aria-label="면접관 vs 나 3턴 모의면접"></section>
-  <section class="result" id="result-view" hidden aria-live="polite" aria-label="내 면접 영수증"></section>
+  <section class="quiz" id="quiz-view" hidden aria-live="polite" aria-label="면접 전날 3분 실전 훈련 3턴"></section>
+  <section class="result" id="result-view" hidden aria-live="polite" aria-label="내 면접 피드백 리포트"></section>
   <section class="drill" id="drill-view" hidden aria-live="polite" aria-label="심화 50문제+ 연습 및 최종 피드백"></section>
   <noscript>
-    <p class="disclaimer">모의면접·영수증·심화 연습은 JavaScript가 필요합니다. 아래 「주제별 데이터 둘러보기」의 GenRank.com 원문 링크는 그대로 보실 수 있습니다.</p>
+    <p class="disclaimer">면접 훈련·피드백 리포트·심화 연습은 JavaScript가 필요합니다. 아래 「주제별 데이터 둘러보기」의 GenRank.com 원문 링크는 그대로 보실 수 있습니다.</p>
   </noscript>
   {topics}
   {howto_section()}
@@ -907,15 +922,15 @@ def build_category(snapshot: dict, config: dict, profiles_data: dict, cat: dict,
     key = cat["key"]
     canonical = base + f"c/{key}/"
     q0 = cat["questions"][0] if cat["questions"] else None
-    title = f"{cat['name']} — 면접관 vs 나 AI 편향 블라인드 모의면접 (측정 주 {snapshot['week_start']})"
+    title = f"{cat['name']} — 면접 전날 3분 실전 훈련 · AI 면접 퀴즈 (측정 주 {snapshot['week_start']})"
     q_phrase = f"‘{q0['text']}’" if q0 else "질문"
     desc = (
-        f"{cat['name']} 3턴 AI 편향 블라인드 모의면접. {cat['tagline']}. 이 주제의 실제 GenRank.com 순위 8곳 중 한 곳을 골라 "
-        f"1턴 경쟁사(동반 언급) · 2턴 AI 6곳 언급 편향 · 3턴 면접 전날 실전 체크에 답하고 싱크로율 영수증을 받아 보세요. "
-        f"선택 모드로 심화 50문제+ → 최종 피드백까지. GenRank.com 주간 데이터 · 측정 주 {snapshot['week_start']} · 방법론 v{snapshot['methodology_version']}."
+        f"{cat['name']} 3턴 실전 면접 훈련. {cat['tagline']}. 이 주제의 실제 GenRank.com 순위 8곳 중 한 곳을 골라 "
+        f"1턴 경쟁사 차별화 · 2턴 시장 관심도·핵심 사실 · 3턴 실전 질문 답변에 답하고 내 면접 피드백 리포트를 받아 보세요. "
+        f"선택 모드로 심화 50문제+ → 최종 피드백까지. GenRank.com 주간 실측 · 측정 주 {snapshot['week_start']} · 방법론 v{snapshot['methodology_version']}."
     )
-    og_title = f"{cat['name']} · 면접관 vs 나 — AI 편향 블라인드 모의면접"
-    og_desc = f"{cat['tagline']}. 8곳 중 한 곳을 골라 면접관 3턴 · AI 6곳 편향 · 싱크로율 영수증. GenRank.com 주간 데이터 · 측정 주 {snapshot['week_start']}."
+    og_title = f"{cat['name']} · 면접 전날 3분 실전 훈련 — AI 면접 퀴즈"
+    og_desc = f"{cat['tagline']}. 8곳 중 한 곳을 골라 3턴 훈련 · 1분 답변 피드백 리포트 · D-day 복습(.ics). GenRank.com 주간 실측 · 측정 주 {snapshot['week_start']}."
 
     jsonld = {
         "@context": "https://schema.org",
@@ -957,11 +972,11 @@ def build_category(snapshot: dict, config: dict, profiles_data: dict, cat: dict,
     <section class="prephub" id="prep-hub" aria-label="내 면접 준비함" hidden></section>
     {category_picker_html(cat, profiles_data, slug_map)}
   </section>
-  <section class="quiz" id="quiz-view" hidden aria-live="polite" aria-label="면접관 vs 나 3턴 모의면접"></section>
-  <section class="result" id="result-view" hidden aria-live="polite" aria-label="내 면접 영수증"></section>
+  <section class="quiz" id="quiz-view" hidden aria-live="polite" aria-label="면접 전날 3분 실전 훈련 3턴"></section>
+  <section class="result" id="result-view" hidden aria-live="polite" aria-label="내 면접 피드백 리포트"></section>
   <section class="drill" id="drill-view" hidden aria-live="polite" aria-label="심화 50문제+ 연습 및 최종 피드백"></section>
   <noscript>
-    <p class="disclaimer">모의면접·영수증·심화 연습은 JavaScript가 필요합니다. 질문·브랜드 원문 링크는 그대로 보실 수 있습니다.</p>
+    <p class="disclaimer">면접 훈련·피드백 리포트·심화 연습은 JavaScript가 필요합니다. 질문·브랜드 원문 링크는 그대로 보실 수 있습니다.</p>
   </noscript>
   {srclist_html(cat)}
   {other_categories_details_html(snapshot, key, root)}
@@ -1004,31 +1019,31 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
     rival_brand = find_pool_brand(cat, rival_first["name"]) if rival_first else None
 
     cat_label = dir_label(cat)
-    title = f"{brand['name']} — {cat['name']} AI 면접 퀴즈 · 이번 주 {brand['rank']}위 ({week})"
+    title = f"{brand['name']} — {cat['name']} AI 면접 훈련 · 이번 주 {brand['rank']}위 ({week})"
     facts_desc_bits = [
         f"{brand['name']}({cat['name']}) GenRank 실측: 이번 주 {brand['rank']}위 · {fmt1(brand['score'])}점 · {tr['long']}.",
     ]
     if sp:
         facts_desc_bits.append(
-            f"AI {sp['total']}곳 언급 편차 {sp['spread']}건({sp['max']['label']} {sp['max']['mentions']}회 vs {sp['min']['label']} {sp['min']['mentions']}회).")
+            f"AI {sp['total']}곳 언급 분포 {sp['spread']}건({sp['max']['label']} {sp['max']['mentions']}회 vs {sp['min']['label']} {sp['min']['mentions']}회).")
     if t4:
         facts_desc_bits.append(f"최근 4주 {t4['range']}점({t4['delta_text']}).")
     if ins["relation"] == "co" and ins["peer"]:
         facts_desc_bits.append(f"함께 언급 1위 {ins['peer']['name']}와 {ins['gapAbs']}점 차.")
     elif ins["peer"]:
         facts_desc_bits.append(f"순위 이웃 {ins['peer']['name']}와 {ins['gapAbs']}점 차.")
-    facts_desc_bits.append(f"측정 주 {week}. 면접관 3턴 AI 편향 블라인드 모의면접 + 심화 50문제+.")
+    facts_desc_bits.append(f"측정 주 {week}. 면접 전날 3턴 실전 훈련 + 선택형 심화 50문제+.")
     desc = " ".join(facts_desc_bits)
-    og_title = f"{brand['name']} — 이번 주 {cat['name']} {brand['rank']}위 · 면접관 vs 나"
+    og_title = f"{brand['name']} — 이번 주 {cat['name']} {brand['rank']}위 · 면접 전날 3분 훈련"
     og_bits = [f"{brand['rank']}위 {fmt1(brand['score'])}점", f"지난주 {tr['word']}"]
     if sp:
-        og_bits.append(f"AI 6곳 편차 {sp['spread']}건")
+        og_bits.append(f"AI 6곳 언급 분포 {sp['spread']}건")
     if t4:
         og_bits.append(f"4주 {t4['delta_text']}")
     if ins["peer"]:
         og_bits.append(f"1위 경쟁사 {ins['peer']['name']} {ins['gapAbs']}점 차")
     og_bits.append(f"측정 주 {week}")
-    og_desc = " · ".join(og_bits) + " · 3턴 모의면접"
+    og_desc = " · ".join(og_bits) + " · 3턴 실전 훈련"
 
     jsonld = {
         "@context": "https://schema.org",
@@ -1069,11 +1084,11 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
     if sp:
         ai_card = (
             f'<div class="fact" id="brand-ai-spread">'
-            f'<p class="fact__label">AI {sp["total"]}곳 언급 편차 <span class="src src--gr">GenRank 실측</span></p>'
+            f'<p class="fact__label">AI {sp["total"]}곳 언급 분포 <span class="src src--gr">GenRank 실측</span></p>'
             f'<p class="fact__main">{esc(sp["line"])}</p>'
             f'<p class="fact__sub">{esc(sp["detail"])}</p>'
-            + (f'<p class="fact__sub">‘{esc(sp["max"]["label"])}’가 ‘{esc(sp["min"]["label"])}’보다 <b>{sp["max"]["mentions"] / sp["min"]["mentions"]:.1f}배</b> 더 언급 ({sp["max"]["mentions"]}회 vs {sp["min"]["mentions"]}회)</p>' if sp["min"]["mentions"] > 0 and sp["spread"] > 0 else "")
-            + f'<p class="fact__sub">자기 평균 {fmt1(sp["avg"])}회 · AI {sp["total"]}곳 중 {sp["active"]}곳 적극 언급, {sp["low"]}곳은 상대적으로 낮음</p>'
+            + (f'<p class="fact__sub">최다 언급 AI ‘{esc(sp["max"]["label"])}’ {sp["max"]["mentions"]}회 · 최소 언급 AI ‘{esc(sp["min"]["label"])}’ {sp["min"]["mentions"]}회</p>' if sp["spread"] > 0 else "")
+            + f'<p class="fact__sub">AI {sp["total"]}곳 평균 {fmt1(sp["avg"])}회 · AI {sp["total"]}곳 중 {sp["active"]}곳 적극 언급, {sp["low"]}곳은 상대적으로 낮음</p>'
             f'</div>'
         )
     t4_card = ""
@@ -1161,9 +1176,9 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
       <p class="brandhero__kicker">{esc(cat_label)} · GenRank 실측 · 측정 주 {esc(week)}</p>
       <h1 id="hero-title">{esc(brand["name"])}</h1>
       <p class="hero__sub" id="hero-sub">이번 주 {brand["rank"]}위 · {fmt1(brand["score"])}점 · {esc(tr["long"])} · AI {brand.get("ai_surfaces", 0)}/{brand.get("ai_surfaces_total", 6)}곳 언급</p>
-      <p class="brandhero__cta"><a class="btn btn--primary" id="brand-start" href="./?start=1">3턴 블라인드 모의면접 바로 시작 →</a>
+      <p class="brandhero__cta"><a class="btn btn--primary" id="brand-start" href="./?start=1">3턴 실전 훈련 바로 시작 →</a>
         <button type="button" class="btn btn--sm" id="btn-open-drill-brand">심화 50문제+ 연습 (선택)</button>
-        <span class="brandhero__hint">JavaScript가 켜지면 바로 1턴 면접관 질문으로 이어집니다.</span></p>
+        <span class="brandhero__hint">JavaScript가 켜지면 바로 1턴 훈련 질문으로 이어집니다.</span></p>
     </section>
     <section class="prephub" id="prep-hub" aria-label="내 면접 준비함" hidden></section>
     <section class="brandfacts" id="brand-facts" aria-labelledby="brand-facts-title">
@@ -1175,9 +1190,9 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
       <div class="corelines">{''.join(core_parts)}</div>
       <p class="brandfacts__links">
         <a class="btn btn--sm" id="brand-gr-link" href="{esc(brand["gr_url"])}" target="_blank" rel="noopener">GenRank 원본 ↗</a>
-        <a class="btn btn--sm btn--primary" href="{root}index.html">다른 회사 3턴 면접 보기</a>
+        <a class="btn btn--sm btn--primary" href="{root}index.html">다른 회사 3분 훈련 보기</a>
       </p>
-      <p class="disclaimer">AI 언급 순위·경쟁사·AI 6곳 편차·최근 4주 점수 추세는 GenRank.com API 실측(측정 주 {esc(week)} · 방법론 v{esc(mv)})에서 계산했고, 핵심 사업·연습 질문 요약은 공개 정보 기반 참고용입니다. AI 추천 빈도 지수이며 품질·판매 순위가 아닙니다.</p>
+      <p class="disclaimer">AI 언급 순위·경쟁사·언급 분포·최근 4주 점수 추세는 GenRank.com API 실측(측정 주 {esc(week)} · 방법론 v{esc(mv)})에서 계산했고, 핵심 사업·연습 질문 요약은 공개 정보 기반 참고용입니다. AI 추천 빈도 지수이며 품질·판매 순위가 아닙니다.</p>
     </section>
     <section class="brandmore" id="brand-others" aria-labelledby="brandmore-title">
       <h2 id="brandmore-title">같은 주제 8곳</h2>
@@ -1186,19 +1201,19 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
       <p class="brandmore__back"><a class="btn btn--sm" href="{root}c/{esc(key)}/">← {esc(cat["name"])} 8곳 전체 보기</a></p>
     </section>
   </section>
-  <section class="quiz" id="quiz-view" hidden aria-live="polite" aria-label="면접관 vs 나 3턴 모의면접"></section>
-  <section class="result" id="result-view" hidden aria-live="polite" aria-label="내 면접 영수증"></section>
+  <section class="quiz" id="quiz-view" hidden aria-live="polite" aria-label="면접 전날 3분 실전 훈련 3턴"></section>
+  <section class="result" id="result-view" hidden aria-live="polite" aria-label="내 면접 피드백 리포트"></section>
   <section class="drill" id="drill-view" hidden aria-live="polite" aria-label="심화 50문제+ 연습 및 최종 피드백"></section>
   <noscript>
-    <p class="disclaimer">JavaScript를 켜면 {esc(brand["name"])}의 면접관 3턴 모의면접이 바로 시작됩니다. 위 실측 요약은 JavaScript 없이도 그대로 볼 수 있습니다.</p>
+    <p class="disclaimer">JavaScript를 켜면 {esc(brand["name"])}의 3턴 실전 면접 훈련이 바로 시작됩니다. 위 실측 요약은 JavaScript 없이도 그대로 볼 수 있습니다.</p>
   </noscript>
   <section class="info" id="brand-more-info" aria-label="더 알아보기">
     <h2>더 알아보기</h2>
-    <p class="info__note">같은 데이터로 만든 전체 18개 주제 · 노는 법 · 데이터 안내</p>
+    <p class="info__note">같은 데이터로 만든 전체 18개 주제 · 훈련 방법 · 데이터 안내</p>
     <div class="dirpills">
       <a class="dirpill" href="{root}index.html">회사 고르기 홈</a>
       <a class="dirpill" href="{root}#topics">전체 18개 주제</a>
-      <a class="dirpill" href="{root}#howto">노는 법</a>
+      <a class="dirpill" href="{root}#howto">훈련 방법</a>
       <a class="dirpill" href="{root}#about">데이터 안내</a>
     </div>
   </section>
@@ -1256,7 +1271,7 @@ h2{{font-size:16px;font-weight:800;letter-spacing:-.02em;margin:44px 0 0}}
   <p>요청한 주소: <code id="notfound-path">(알 수 없음)</code></p>
   <div class="links">
     <a class="btn primary" href="{base}" id="home-link">회사 고르기로 돌아가기</a>
-    <a class="btn" href="{base}#howto" id="howto-link">푸는 법 보기</a>
+    <a class="btn" href="{base}#howto" id="howto-link">훈련 방법 보기</a>
   </div>
   <h2>18개 주제</h2>
   <div class="cats">{links}</div>
@@ -1376,7 +1391,13 @@ def main() -> int:
     for bad in FORBIDDEN_COPY:
         if bad in index_html:
             raise SystemExit(f"forbidden misleading copy in homepage: {bad}")
-    if "blog.naver.com" in (SRC / "app.js").read_text(encoding="utf-8"):
+    app_src = (SRC / "app.js").read_text(encoding="utf-8")
+    for bad in FORBIDDEN_FRAMING:
+        if bad in index_html:
+            raise SystemExit(f"forbidden framing copy in homepage: {bad}")
+        if bad in app_src:
+            raise SystemExit(f"forbidden framing copy in app.js: {bad}")
+    if "blog.naver.com" in app_src:
         raise SystemExit("app.js must not render blog.naver.com")
 
     # OG images (PNG + SVG) — v4 clean minimal style
@@ -1390,11 +1411,11 @@ def main() -> int:
         home_names = [profiles_data["profiles"][pid]["name"] for pid in profiles_data["tabs"]["company"]["ids"]]
         home_spec = {
             "file_stem": "home.png",
-            "kicker": "면접관 vs 나 · 3턴 · 1분",
-            "title": "면접관 vs 나",
-            "tagline": "AI 6곳의 편향 데이터로 1분 모의면접 — 답하고 싱크로율 영수증 받기",
+            "kicker": "면접 전날 · 3턴 · 약 3분",
+            "title": "면접 전날, 3분 실전 훈련",
+            "tagline": "회사를 고르면 핵심 3턴 훈련 → 1분 답변 피드백 → D-day 복습 일정(.ics)까지",
             "pill": " · ".join(home_names),
-            "steps": ["1턴 경쟁사", "2턴 AI 편향", "3턴 실전 체크", "싱크로율 영수증"],
+            "steps": ["1턴 경쟁사 차별화", "2턴 핵심 사실", "3턴 실전 답변", "피드백 리포트"],
             "meta_right": f"출처 GenRank · {short_date(snapshot['week_start'])}",
             "footer_url": base.replace("https://", "").rstrip("/"),
         }
@@ -1403,11 +1424,11 @@ def main() -> int:
             q0 = c["questions"][0]["text"] if c["questions"] else ""
             spec = {
                 "file_stem": f"{c['key']}.png",
-                "kicker": "면접관 vs 나 · 3턴 · 1분",
+                "kicker": "면접 전날 · 3턴 · 약 3분",
                 "title": c["name"],
                 "tagline": c["tagline"],
                 "pill": ("질문 · “" + q0 + "”") if q0 else "",
-                "steps": ["1턴 경쟁사", "2턴 AI 편향", "3턴 실전 체크", "싱크로율 영수증"],
+                "steps": ["1턴 경쟁사 차별화", "2턴 핵심 사실", "3턴 실전 답변", "피드백 리포트"],
                 "meta_right": f"출처 GenRank · {short_date(snapshot['week_start'])}",
                 "footer_url": base.replace("https://", "").rstrip("/") + f"/c/{c['key']}/",
             }
@@ -1419,7 +1440,7 @@ def main() -> int:
     print(f"dist built: {n_files} files, {len(snapshot['categories'])} category pages, {brand_pages} brand pages "
           f"({1 + len(snapshot['categories']) + brand_pages} index pages), week {snapshot['week_start']}, base {base}")
     print("homepage featured picker:", " / ".join(picker_names))
-    print("homepage v10: 면접관 vs 나 — 3턴 AI 편향 블라인드 모의면접 + 심화 50문제+ → 최종 피드백 (선택)")
+    print("homepage v11: 면접 전날, 3분 실전 훈련 — 3턴 실전 훈련 + 내 면접 피드백 리포트 + 심화 50문제+ → 최종 피드백 (선택)")
     return 0
 
 

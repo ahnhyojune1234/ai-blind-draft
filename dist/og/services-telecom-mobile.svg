@@ -1,20 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="이동통신 — 면접관 vs 나">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="이동통신 — 면접 전날 3분 훈련">
   <rect width="1200" height="630" fill="#fafafa"/>
-  <text x="72" y="77" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="25" fill="#111827">면접관 vs 나</text>
+  <text x="72" y="77" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="25" fill="#111827">면접 전날 3분 훈련</text>
   <text x="1128" y="77" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="19" fill="#6b7280">출처 GenRank · 12.20</text>
-  <text x="72" y="139" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="22" fill="#e05a2b">면접관 vs 나 · 3턴 · 1분</text>
+  <text x="72" y="139" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="22" fill="#e05a2b">면접 전날 · 3턴 · 약 3분</text>
   <text x="72" y="236" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="82" fill="#111827">이동통신</text>
   <text x="72" y="289" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="600" font-size="29" fill="#374151">통신사 추천, AI는 누구를 먼저 부를까</text>
   <rect x="72" y="319" width="517" height="46" rx="23" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
   <text x="96" y="349" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="21" fill="#6b7280">질문 · “가족 결합 할인 제일 많이 되는 통신사 어디야?”</text>
   <rect x="72" y="430" width="256" height="64" rx="16" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
-  <text x="200" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#374151">1턴 경쟁사</text>
+  <text x="200" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#374151">1턴 경쟁사 차별화</text>
   <rect x="338" y="430" width="256" height="64" rx="16" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
-  <text x="466" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#374151">2턴 AI 편향</text>
+  <text x="466" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#374151">2턴 핵심 사실</text>
   <rect x="604" y="430" width="256" height="64" rx="16" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
-  <text x="732" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#374151">3턴 실전 체크</text>
+  <text x="732" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#374151">3턴 실전 답변</text>
   <rect x="870" y="430" width="256" height="64" rx="16" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
-  <text x="998" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#374151">싱크로율 영수증</text>
+  <text x="998" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#374151">피드백 리포트</text>
   <line x1="72" y1="520" x2="1128" y2="520" stroke="#e5e7eb" stroke-width="2"/>
   <text x="72" y="564" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="24" fill="#111827">출처: GenRank.com</text>
   <text x="72" y="592" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="16" fill="#9ca3af">ahnhyojune1234.github.io/ai-blind-draft/c/services-telecom-mobile/</text>

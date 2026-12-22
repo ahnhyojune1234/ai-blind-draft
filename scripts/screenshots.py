@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate the v10 screenshots for 「면접관 vs 나 — AI 편향 블라인드 모의면접」.
+"""Regenerate the v11 screenshots for 「면접 전날, 3분 실전 훈련 — AI 면접 퀴즈」.
 
 Requirements (not needed to build the site):
     pip install playwright pillow
@@ -8,26 +8,26 @@ Requirements (not needed to build the site):
 Usage:
     python3 scripts/screenshots.py
 
-Plays the full v10 flow for SK하이닉스 on the locally served dist/:
-    home -> 1턴 경쟁사(일부러 오답 → 실제 co_top 공개) -> 2턴 AI 편향(정답 → 2.2배 편차 + 6곳 막대)
-    -> 3턴 실전 체크(정답) -> 내 면접 영수증 (싱크로율 67% · 2/3 적중)
-    -> 영수증 PNG(1080×1350) · .ics 저장 · 심화 50문제+ 12문항 → 최종 모의면접 피드백
+Plays the full v11 flow for SK하이닉스 on the locally served dist/:
+    home -> 1턴 경쟁사 차별화(일부러 오답 → 실제 co_top 공개) -> 2턴 핵심 사실 체크(Q1 정답 + GenRank 실측 근거 3칸)
+    -> 3턴 실전 질문 답변(Q4 정답) -> 내 면접 피드백 리포트 (면접 준비도 67% · 2/3 완료)
+    -> 피드백 카드 PNG(1080×1350) · .ics 저장 · 심화 50문제+ 12문항 → 최종 모의면접 피드백
 
 Writes:
-    docs/screenshots/v10-home-desktop.png          1280x800
-    docs/screenshots/v10-home-mobile.png           390x844
-    docs/screenshots/v10-turn1-desktop.png         1280x800
-    docs/screenshots/v10-turn2-bias-desktop.png    1280x800 (AI 편향 공개: 11/24 vs 5/24 = 2.2배 + 6곳 막대)
-    docs/screenshots/v10-receipt-desktop.png       1280x800 (내 면접 영수증 상단)
-    docs/screenshots/v10-receipt-mobile.png        390x844  (모바일 영수증)
-    docs/screenshots/v10-receipt-1080x1350.png     1080x1350 (영수증 PNG 저장본)
-    docs/screenshots/v10-drill50-question-mobile.png 390x844 (심화 50문제+ 문항 화면)
-    docs/screenshots/v10-drill50-feedback-mobile.png 390x844 (심화 50문제+ 최종 피드백)
-    docs/screenshots/v10-error-state.png           1280x800 (?company=unknown)
-    docs/screenshots/v10-brand-sk-hynix-noscript.png 1280x800 (브랜드 페이지 no-JS SSR)
-    downloads/v10-home-desktop.png · v10-home-mobile.png · v10-turn2-bias-desktop.png
-    downloads/v10-receipt-mobile.png · v10-receipt-1080x1350.png
-    downloads/v10-drill50-feedback-mobile.png · v10-error-state.png · v10-sample-review.ics
+    docs/screenshots/v11-home-desktop.png          1280x800
+    docs/screenshots/v11-home-mobile.png           390x844
+    docs/screenshots/v11-turn1-desktop.png         1280x800
+    docs/screenshots/v11-turn2-evidence-desktop.png 1280x800 (핵심 사업 + GenRank 실측 근거 3칸)
+    docs/screenshots/v11-result-desktop.png        1280x800 (내 면접 피드백 리포트 상단)
+    docs/screenshots/v11-result-mobile.png         390x844  (모바일 피드백 리포트)
+    docs/screenshots/v11-card-1080x1350.png        1080x1350 (피드백 카드 PNG 저장본)
+    docs/screenshots/v11-drill50-question-mobile.png 390x844 (심화 50문제+ 문항 화면)
+    docs/screenshots/v11-drill50-feedback-mobile.png 390x844 (심화 50문제+ 최종 피드백)
+    docs/screenshots/v11-error-state.png           1280x800 (?company=unknown)
+    docs/screenshots/v11-brand-sk-hynix-noscript.png 1280x800 (브랜드 페이지 no-JS SSR)
+    downloads/v11-home-desktop.png · v11-home-mobile.png · v11-turn2-evidence-desktop.png
+    downloads/v11-result-desktop.png · v11-result-mobile.png · v11-card-1080x1350.png
+    downloads/v11-drill50-feedback-mobile.png · v11-error-state.png · v11-sample-review.ics
 
 On Linux boxes without /etc/fonts/fonts.conf, Chromium falls back to Unifont — a
 pixel font. browser_env() points fontconfig at /usr/share/fonts so Noto CJK KR is
@@ -131,19 +131,18 @@ def click_choice_containing(page, selector: str, needle: str) -> None:
     raise RuntimeError(f"choice not containing {needle!r}")
 
 
-
-def click_drill_mix(page, index: int) -> None:
+def click_drill_page(page, index: int, brand_name: str) -> None:
     """Answer the current drill question — mostly right, every 3rd wrong (deterministic showcase)."""
-    correct = page.evaluate("""() => {
+    correct = page.evaluate("""(brandName) => {
       const payload = JSON.parse(document.getElementById('abd-page-data').textContent);
       const c = payload.categories[0];
-      const b = c.pool.find(x => x.name === 'SK하이닉스');
-      const prof = Object.values(payload.profiles).find(p => p.name === 'SK하이닉스') || null;
+      const b = c.pool.find(x => x.name === brandName);
+      const prof = Object.values(payload.profiles).find(p => p.name === brandName) || null;
       const d = window.__abd.buildDrill(c, b, prof);
       const qt = document.getElementById('drill-question').textContent.trim();
       const q = d.questions.find(x => x.question.trim() === qt);
       return q ? q.choices.find(x => x.correct).text : null;
-    }""")
+    }""", brand_name)
     btns = page.locator("#drill-choices .choice")
     texts = [btns.nth(i).locator(".choice__text").inner_text().strip() for i in range(btns.count())]
     want = correct if (index % 3 != 2) else next((t for t in texts if t != correct), texts[0])
@@ -153,15 +152,16 @@ def click_drill_mix(page, index: int) -> None:
             return
     btns.first.click()
 
+
 def main() -> int:
     snapshot = json.loads((ROOT / "data" / "snapshot.json").read_text(encoding="utf-8"))
     profiles = json.loads(PROFILES_PATH.read_text(encoding="utf-8"))["profiles"]
     cats = {c["key"]: c for c in snapshot["categories"]}
     OUT.mkdir(parents=True, exist_ok=True)
     DOWNLOADS.mkdir(parents=True, exist_ok=True)
-    for old in OUT.glob("v10-*.png"):
+    for old in OUT.glob("v11-*.png"):
         old.unlink()
-    for old in DOWNLOADS.glob("v10-*"):
+    for old in DOWNLOADS.glob("v11-*"):
         if old.is_file():
             old.unlink()
 
@@ -173,6 +173,7 @@ def main() -> int:
     profile = profiles["sk-hynix"]
     brand = next(b for b in cats["orgs-companies"]["pool"] if b["name"] == profile["name"])
     rival = brand["co_top"]["name"]
+    q1_correct = profile["q1"]["choices"][profile["q1"]["answer"]]
     q4_correct = profile["q4"]["choices"][profile["q4"]["answer"]]
 
     with sync_playwright() as p:
@@ -185,33 +186,33 @@ def main() -> int:
         d.wait_for_timeout(350)
         d.mouse.move(1270, 6)
         d.wait_for_timeout(120)
-        d.screenshot(path=str(OUT / "v10-home-desktop.png"))
-        d.screenshot(path=str(DOWNLOADS / "v10-home-desktop.png"))
+        d.screenshot(path=str(OUT / "v11-home-desktop.png"))
+        d.screenshot(path=str(DOWNLOADS / "v11-home-desktop.png"))
 
         d.click('button.pick[data-company-id="sk-hynix"]')
         d.wait_for_selector("#quiz-question")
         d.wait_for_timeout(250)
         d.mouse.move(1270, 6)
-        d.screenshot(path=str(OUT / "v10-turn1-desktop.png"))
+        d.screenshot(path=str(OUT / "v11-turn1-desktop.png"))
 
-        # Turn 1 — wrong on purpose → interviewer reveals real co_top (Samsung Electronics, 39 answers)
+        # Turn 1 — wrong on purpose → real co_top as 경쟁사 차별화 답변 포인트 (Samsung Electronics, 39건)
         click_wrong_quiz(d, rival)
         d.wait_for_timeout(250)
-        d.screenshot(path=str(OUT / "v10-turn1-feedback-desktop.png"))
+        d.screenshot(path=str(OUT / "v11-turn1-feedback-desktop.png"))
         d.click("#btn-next")
         d.wait_for_selector("#quiz-question")
         d.wait_for_timeout(200)
 
-        # Turn 2 — correct ("2배 이상") → 11/24 vs 5/24 = 2.2배 + 6-surface bar
-        click_choice_containing(d, "#quiz-choices", "2배 이상")
-        d.wait_for_selector("#bias-bars")
+        # Turn 2 — profile Q1 correct → 핵심 사업 explanation + GenRank 실측 근거 3칸
+        click_choice(d, q1_correct)
+        d.wait_for_selector("#feedback-evidence")
         d.wait_for_timeout(300)
         d.evaluate("() => { const el = document.querySelector('#quiz-asker'); window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - 14), behavior: 'instant' }); }")
         d.wait_for_timeout(250)
         d.mouse.move(1270, 6)
         d.wait_for_timeout(100)
-        d.screenshot(path=str(OUT / "v10-turn2-bias-desktop.png"))
-        d.screenshot(path=str(DOWNLOADS / "v10-turn2-bias-desktop.png"))
+        d.screenshot(path=str(OUT / "v11-turn2-evidence-desktop.png"))
+        d.screenshot(path=str(DOWNLOADS / "v11-turn2-evidence-desktop.png"))
 
         d.click("#btn-next")
         d.wait_for_selector("#quiz-question")
@@ -219,7 +220,7 @@ def main() -> int:
         # Turn 3 — correct profile Q4
         click_choice(d, q4_correct)
         d.wait_for_timeout(200)
-        d.screenshot(path=str(OUT / "v10-turn3-feedback-desktop.png"))
+        d.screenshot(path=str(OUT / "v11-turn3-feedback-desktop.png"))
         d.click("#btn-next")
         d.wait_for_selector("#receipt-card")
         d.wait_for_timeout(400)
@@ -238,16 +239,16 @@ def main() -> int:
         d.wait_for_timeout(250)
         d.mouse.move(1270, 6)
         d.wait_for_timeout(100)
-        d.screenshot(path=str(OUT / "v10-receipt-desktop.png"))
-        d.screenshot(path=str(DOWNLOADS / "v10-receipt-desktop.png"))
+        d.screenshot(path=str(OUT / "v11-result-desktop.png"))
+        d.screenshot(path=str(DOWNLOADS / "v11-result-desktop.png"))
 
         with d.expect_download(timeout=15000) as dl_png:
             d.click("#btn-png")
-        dl_png.value.save_as(str(OUT / "v10-receipt-1080x1350.png"))
-        dl_png.value.save_as(str(DOWNLOADS / "v10-receipt-1080x1350.png"))
+        dl_png.value.save_as(str(OUT / "v11-card-1080x1350.png"))
+        dl_png.value.save_as(str(DOWNLOADS / "v11-card-1080x1350.png"))
         with d.expect_download(timeout=15000) as dl_ics:
             d.click("#btn-ics")
-        dl_ics.value.save_as(str(DOWNLOADS / "v10-sample-review.ics"))
+        dl_ics.value.save_as(str(DOWNLOADS / "v11-sample-review.ics"))
         d.wait_for_timeout(300)
 
         # Drill 50+ desktop: answer 14 (mix of right/wrong), then open feedback
@@ -257,16 +258,15 @@ def main() -> int:
         d.wait_for_selector("#drill-question")
         d.wait_for_timeout(200)
         for k in range(14):
-            click_drill_mix(d, k)
+            click_drill_page(d, k, "SK하이닉스")
             d.click("#drill-next")
             d.wait_for_timeout(25)
         d.click("#btn-drill-feedback")
         d.wait_for_selector("#drill-feedback-view")
         d.wait_for_timeout(300)
         d.mouse.move(1270, 6)
-        d.screenshot(path=str(OUT / "v10-drill50-feedback-desktop.png"))
+        d.screenshot(path=str(OUT / "v11-drill50-feedback-desktop.png"))
 
-        store_json = d.evaluate(f"() => localStorage.getItem('{STORE_KEY}')")
         d.close()
         dctx.close()
 
@@ -277,8 +277,8 @@ def main() -> int:
         ep.wait_for_selector("#picker-state.statepanel--error", timeout=6000)
         ep.wait_for_timeout(300)
         ep.mouse.move(1270, 6)
-        ep.screenshot(path=str(OUT / "v10-error-state.png"))
-        ep.screenshot(path=str(DOWNLOADS / "v10-error-state.png"))
+        ep.screenshot(path=str(OUT / "v11-error-state.png"))
+        ep.screenshot(path=str(DOWNLOADS / "v11-error-state.png"))
         ectx.close()
 
         nctx = browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1, java_script_enabled=False)
@@ -286,7 +286,7 @@ def main() -> int:
         nj.goto(base + "/c/orgs-companies/sk-hynix/", wait_until="load")
         nj.wait_for_timeout(250)
         nj.mouse.move(1270, 6)
-        nj.screenshot(path=str(OUT / "v10-brand-sk-hynix-noscript.png"))
+        nj.screenshot(path=str(OUT / "v11-brand-sk-hynix-noscript.png"))
         nctx.close()
 
         # ================= mobile 390x844 =================
@@ -296,24 +296,24 @@ def main() -> int:
         m.wait_for_timeout(350)
         m.mouse.move(388, 4)
         m.wait_for_timeout(120)
-        m.screenshot(path=str(OUT / "v10-home-mobile.png"))
-        m.screenshot(path=str(DOWNLOADS / "v10-home-mobile.png"))
+        m.screenshot(path=str(OUT / "v11-home-mobile.png"))
+        m.screenshot(path=str(DOWNLOADS / "v11-home-mobile.png"))
 
         m.click('button.pick[data-company-id="sk-hynix"]')
         m.wait_for_selector("#quiz-question")
         m.wait_for_timeout(200)
         click_wrong_quiz(m, rival)
         m.wait_for_timeout(200)
-        m.screenshot(path=str(OUT / "v10-turn1-feedback-mobile.png"))
+        m.screenshot(path=str(OUT / "v11-turn1-feedback-mobile.png"))
         m.click("#btn-next")
         m.wait_for_selector("#quiz-question")
-        click_choice_containing(m, "#quiz-choices", "2배 이상")
-        m.wait_for_selector("#bias-bars")
+        click_choice(m, q1_correct)
+        m.wait_for_selector("#feedback-evidence")
         m.wait_for_timeout(250)
         m.evaluate("() => { const el = document.querySelector('#quiz-asker'); window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - 8), behavior: 'instant' }); }")
         m.wait_for_timeout(200)
         m.mouse.move(388, 4)
-        m.screenshot(path=str(OUT / "v10-turn2-bias-mobile.png"))
+        m.screenshot(path=str(OUT / "v11-turn2-evidence-mobile.png"))
         m.click("#btn-next")
         m.wait_for_selector("#quiz-question")
         click_choice(m, q4_correct)
@@ -324,8 +324,8 @@ def main() -> int:
         m.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
         m.wait_for_timeout(200)
         m.mouse.move(388, 4)
-        m.screenshot(path=str(OUT / "v10-receipt-mobile.png"))
-        m.screenshot(path=str(DOWNLOADS / "v10-receipt-mobile.png"))
+        m.screenshot(path=str(OUT / "v11-result-mobile.png"))
+        m.screenshot(path=str(DOWNLOADS / "v11-result-mobile.png"))
 
         # Drill 50+ mobile: answer 12, capture question + feedback
         m.evaluate("() => { const el = document.querySelector('#btn-drill'); el.scrollIntoView({ block: 'center' }); }")
@@ -334,9 +334,9 @@ def main() -> int:
         m.wait_for_selector("#drill-question")
         m.wait_for_timeout(200)
         m.mouse.move(388, 4)
-        m.screenshot(path=str(OUT / "v10-drill50-question-mobile.png"))
+        m.screenshot(path=str(OUT / "v11-drill50-question-mobile.png"))
         for k in range(12):
-            click_drill_mix(m, k)
+            click_drill_page(m, k, "SK하이닉스")
             m.click("#drill-next")
             m.wait_for_timeout(25)
         m.click("#btn-drill-feedback")
@@ -345,30 +345,30 @@ def main() -> int:
         m.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
         m.wait_for_timeout(200)
         m.mouse.move(388, 4)
-        m.screenshot(path=str(OUT / "v10-drill50-feedback-mobile.png"))
-        m.screenshot(path=str(DOWNLOADS / "v10-drill50-feedback-mobile.png"))
+        m.screenshot(path=str(OUT / "v11-drill50-feedback-mobile.png"))
+        m.screenshot(path=str(DOWNLOADS / "v11-drill50-feedback-mobile.png"))
         # feedback scrolled to topics + analysis (mobile second screen)
         m.evaluate("() => { const el = document.querySelector('#drill-topic-bars'); window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - 60), behavior: 'instant' }); }")
         m.wait_for_timeout(200)
-        m.screenshot(path=str(OUT / "v10-drill50-feedback-mobile-detail.png"))
+        m.screenshot(path=str(OUT / "v11-drill50-feedback-mobile-detail.png"))
         m.close()
         mctx.close()
         browser.close()
     httpd.shutdown()
 
     want = [
-        "v10-home-desktop.png", "v10-home-mobile.png", "v10-turn1-desktop.png",
-        "v10-turn2-bias-desktop.png", "v10-receipt-desktop.png", "v10-receipt-mobile.png",
-        "v10-receipt-1080x1350.png", "v10-drill50-question-mobile.png",
-        "v10-drill50-feedback-mobile.png", "v10-drill50-feedback-desktop.png",
-        "v10-error-state.png", "v10-brand-sk-hynix-noscript.png",
+        "v11-home-desktop.png", "v11-home-mobile.png", "v11-turn1-desktop.png",
+        "v11-turn2-evidence-desktop.png", "v11-result-desktop.png", "v11-result-mobile.png",
+        "v11-card-1080x1350.png", "v11-drill50-question-mobile.png",
+        "v11-drill50-feedback-mobile.png", "v11-drill50-feedback-desktop.png",
+        "v11-error-state.png", "v11-brand-sk-hynix-noscript.png",
     ]
     for name in want:
         f = OUT / name
         print(f"wrote docs/screenshots/{name} ({f.stat().st_size // 1024} KB)" if f.exists() else f"MISSING docs/screenshots/{name}")
-    for name in ("v10-home-desktop.png", "v10-home-mobile.png", "v10-turn2-bias-desktop.png",
-                 "v10-receipt-desktop.png", "v10-receipt-mobile.png", "v10-receipt-1080x1350.png",
-                 "v10-drill50-feedback-mobile.png", "v10-error-state.png", "v10-sample-review.ics"):
+    for name in ("v11-home-desktop.png", "v11-home-mobile.png", "v11-turn2-evidence-desktop.png",
+                 "v11-result-desktop.png", "v11-result-mobile.png", "v11-card-1080x1350.png",
+                 "v11-drill50-feedback-mobile.png", "v11-error-state.png", "v11-sample-review.ics"):
         f = DOWNLOADS / name
         print(f"wrote downloads/{name} ({f.stat().st_size // 1024} KB)" if f.exists() else f"MISSING downloads/{name}")
     return 0
