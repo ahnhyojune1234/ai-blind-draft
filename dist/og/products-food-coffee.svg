@@ -1,20 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="커피 — AI 면접 퀴즈">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="커피 — 면접관 vs 나">
   <rect width="1200" height="630" fill="#fafafa"/>
-  <text x="72" y="77" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="25" fill="#111827">AI 면접 퀴즈</text>
+  <text x="72" y="77" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="25" fill="#111827">면접관 vs 나</text>
   <text x="1128" y="77" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="19" fill="#6b7280">출처 GenRank · 12.20</text>
-  <text x="72" y="139" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="22" fill="#e05a2b">면접 전날 · 4문제 · 30초</text>
+  <text x="72" y="139" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="22" fill="#e05a2b">면접관 vs 나 · 3턴 · 1분</text>
   <text x="72" y="236" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="82" fill="#111827">커피</text>
   <text x="72" y="289" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="600" font-size="29" fill="#374151">AI가 커피를 추천할 때 먼저 이름을 부르는 곳</text>
   <rect x="72" y="319" width="359" height="46" rx="23" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
   <text x="96" y="349" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="21" fill="#6b7280">질문 · “맛있는 캡슐 커피 추천해 줘”</text>
   <rect x="72" y="430" width="256" height="64" rx="16" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
-  <text x="200" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#374151">1 핵심 사업·특징</text>
+  <text x="200" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#374151">1턴 경쟁사</text>
   <rect x="338" y="430" width="256" height="64" rx="16" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
-  <text x="466" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#374151">2 함께 언급되는 경쟁사</text>
+  <text x="466" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#374151">2턴 AI 편향</text>
   <rect x="604" y="430" width="256" height="64" rx="16" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
-  <text x="732" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#374151">3 최근 AI 언급 추세</text>
+  <text x="732" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#374151">3턴 실전 체크</text>
   <rect x="870" y="430" width="256" height="64" rx="16" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>
-  <text x="998" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#374151">4 면접 실전 포인트</text>
+  <text x="998" y="469" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#374151">싱크로율 영수증</text>
   <line x1="72" y1="520" x2="1128" y2="520" stroke="#e5e7eb" stroke-width="2"/>
   <text x="72" y="564" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="24" fill="#111827">출처: GenRank.com</text>
   <text x="72" y="592" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="16" fill="#9ca3af">ahnhyojune1234.github.io/ai-blind-draft/c/products-food-coffee/</text>

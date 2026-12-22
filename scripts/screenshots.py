@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate docs/screenshots/, downloads/v5-*.png, v6-*.png, v7-*.png, v8-* and v9-* with a headless browser.
+"""Regenerate the v10 screenshots for 「면접관 vs 나 — AI 편향 블라인드 모의면접」.
 
 Requirements (not needed to build the site):
     pip install playwright pillow
@@ -8,40 +8,30 @@ Requirements (not needed to build the site):
 Usage:
     python3 scripts/screenshots.py
 
-Plays a full 4-question round for SK하이닉스 with the curated answers
-(Q1 deliberately wrong once so the localStorage 「복습할 오답」 queue has one item,
-Q2-Q4 correct -> 3/4 summary card from real GenRank.com data), then saves it to
-「내 면접 준비함」 with an interview date (D-day), one checklist item and a 1-line
-memo, and captures (v9):
-    docs/screenshots/v9-home-desktop.png      1280x800 (fresh home first viewport: 1-line subtitle + 6 company cards + rehearsal below)
-    docs/screenshots/v9-result-desktop.png    1280x800 (result top: 「이 회사에서 확인한 GenRank 실측 요약」 3 cells)
-    docs/screenshots/v9-result-mobile.png     390x844  (mobile result top with the 3-cell summary)
-    docs/screenshots/v9-error-state.png       1280x800 (?company=unknown error panel)
-    downloads/v9-home-desktop.png · downloads/v9-result-desktop.png · downloads/v9-result-mobile.png · downloads/v9-error-state.png
-    downloads/v9-sample-review.ics          same browser-generated RFC 5545 sample as v8-sample-review.ics
-and also captures (v8):
-    downloads/v8-home-desktop.png          1280x800  (home 「오늘 밤 3분 리허설 코스」 + 랜덤 질문 버튼)
-    downloads/v8-result-desktop.png        1280x800  (result 「면접 전날 실전 액션」: .ics · 치트시트)
-    downloads/v8-result-mobile.png         390x844   (mobile result 실전 액션 + 치트시트)
-    downloads/v8-cheatsheet.pdf            A4 1장   (window.print() → PDF 흑백 1장 치트시트)
-    downloads/v8-sample-review.ics         RFC 5545 (브라우저에서 생성된 복습 일정 .ics)
-    docs/screenshots/v8-*.png              (README v8 gallery)
+Plays the full v10 flow for SK하이닉스 on the locally served dist/:
+    home -> 1턴 경쟁사(일부러 오답 → 실제 co_top 공개) -> 2턴 AI 편향(정답 → 2.2배 편차 + 6곳 막대)
+    -> 3턴 실전 체크(정답) -> 내 면접 영수증 (싱크로율 67% · 2/3 적중)
+    -> 영수증 PNG(1080×1350) · .ics 저장 · 심화 50문제+ 12문항 → 최종 모의면접 피드백
 
-(v7):
-    downloads/v7-home-desktop.png          1280x800  (fresh home + revisit bar)
-    downloads/v7-brand-sk-hynix.png        1280x800  (no-JS SSR brand page /c/orgs-companies/sk-hynix/)
-    downloads/v7-brand-quiz.png            1280x800  (brand page auto-starting Q1)
-    downloads/v7-result-desktop.png        1280 wide (full result: insight + prep)
-    downloads/v7-home-mobile.png           390x844   (2-column company cards + brand-page links)
-    downloads/v7-result-mobile.png         390x844   (2-line bars + AI 6곳 편차 + 4-week sparkline)
-    downloads/v7-result-card-1080x1350.png 1080x1350 (saved interview card PNG)
-    docs/screenshots/v7-*.png              (README v7 gallery)
-    docs/screenshots/v6-*.png / v5 / legacy (still regenerated)
+Writes:
+    docs/screenshots/v10-home-desktop.png          1280x800
+    docs/screenshots/v10-home-mobile.png           390x844
+    docs/screenshots/v10-turn1-desktop.png         1280x800
+    docs/screenshots/v10-turn2-bias-desktop.png    1280x800 (AI 편향 공개: 11/24 vs 5/24 = 2.2배 + 6곳 막대)
+    docs/screenshots/v10-receipt-desktop.png       1280x800 (내 면접 영수증 상단)
+    docs/screenshots/v10-receipt-mobile.png        390x844  (모바일 영수증)
+    docs/screenshots/v10-receipt-1080x1350.png     1080x1350 (영수증 PNG 저장본)
+    docs/screenshots/v10-drill50-question-mobile.png 390x844 (심화 50문제+ 문항 화면)
+    docs/screenshots/v10-drill50-feedback-mobile.png 390x844 (심화 50문제+ 최종 피드백)
+    docs/screenshots/v10-error-state.png           1280x800 (?company=unknown)
+    docs/screenshots/v10-brand-sk-hynix-noscript.png 1280x800 (브랜드 페이지 no-JS SSR)
+    downloads/v10-home-desktop.png · v10-home-mobile.png · v10-turn2-bias-desktop.png
+    downloads/v10-receipt-mobile.png · v10-receipt-1080x1350.png
+    downloads/v10-drill50-feedback-mobile.png · v10-error-state.png · v10-sample-review.ics
 
-On Linux boxes without /etc/fonts/fonts.conf (common in slim containers),
-Chromium falls back to Unifont — a pixel font. This script detects a missing
-fontconfig and launches Chromium with a temporary fonts.conf pointing at
-/usr/share/fonts so Noto CJK KR is rendered smoothly instead.
+On Linux boxes without /etc/fonts/fonts.conf, Chromium falls back to Unifont — a
+pixel font. browser_env() points fontconfig at /usr/share/fonts so Noto CJK KR is
+rendered smoothly instead.
 """
 from __future__ import annotations
 
@@ -93,6 +83,11 @@ def browser_env() -> dict:
             env["FONTCONFIG_FILE"] = str(conf)
     except Exception as e:  # pragma: no cover
         print("fontconfig 준비 실패(무시):", e, file=sys.stderr)
+    # Local Chromium may lack libnspr4/libX.* — use bundled copies when present.
+    pwlibs = Path("/workspace/tmp/pwlibs/usr/lib/x86_64-linux-gnu")
+    if pwlibs.is_dir():
+        cur = env.get("LD_LIBRARY_PATH", "")
+        env["LD_LIBRARY_PATH"] = str(pwlibs) + ((":" + cur) if cur else "")
     return env
 
 
@@ -116,23 +111,59 @@ def click_choice(page, text: str) -> None:
     raise RuntimeError(f"choice not found: {text!r}")
 
 
+def click_wrong_quiz(page, correct_text: str) -> None:
+    btns = page.locator("#quiz-choices .choice")
+    for i in range(btns.count()):
+        t = btns.nth(i).locator(".choice__text").inner_text().strip()
+        if t != correct_text:
+            btns.nth(i).click()
+            return
+    raise RuntimeError("no wrong choice found")
+
+
+def click_choice_containing(page, selector: str, needle: str) -> None:
+    btns = page.locator(selector + " .choice")
+    for i in range(btns.count()):
+        t = btns.nth(i).locator(".choice__text").inner_text().strip()
+        if needle in t:
+            btns.nth(i).click()
+            return
+    raise RuntimeError(f"choice not containing {needle!r}")
+
+
+
+def click_drill_mix(page, index: int) -> None:
+    """Answer the current drill question — mostly right, every 3rd wrong (deterministic showcase)."""
+    correct = page.evaluate("""() => {
+      const payload = JSON.parse(document.getElementById('abd-page-data').textContent);
+      const c = payload.categories[0];
+      const b = c.pool.find(x => x.name === 'SK하이닉스');
+      const prof = Object.values(payload.profiles).find(p => p.name === 'SK하이닉스') || null;
+      const d = window.__abd.buildDrill(c, b, prof);
+      const qt = document.getElementById('drill-question').textContent.trim();
+      const q = d.questions.find(x => x.question.trim() === qt);
+      return q ? q.choices.find(x => x.correct).text : null;
+    }""")
+    btns = page.locator("#drill-choices .choice")
+    texts = [btns.nth(i).locator(".choice__text").inner_text().strip() for i in range(btns.count())]
+    want = correct if (index % 3 != 2) else next((t for t in texts if t != correct), texts[0])
+    for i, t in enumerate(texts):
+        if t == want:
+            btns.nth(i).click()
+            return
+    btns.first.click()
+
 def main() -> int:
     snapshot = json.loads((ROOT / "data" / "snapshot.json").read_text(encoding="utf-8"))
     profiles = json.loads(PROFILES_PATH.read_text(encoding="utf-8"))["profiles"]
     cats = {c["key"]: c for c in snapshot["categories"]}
     OUT.mkdir(parents=True, exist_ok=True)
     DOWNLOADS.mkdir(parents=True, exist_ok=True)
-    for old in OUT.glob("*.png"):
+    for old in OUT.glob("v10-*.png"):
         old.unlink()
-    for old in DOWNLOADS.glob("v6-*.png"):
-        old.unlink()
-    for old in DOWNLOADS.glob("v7-*.png"):
-        if not old.name.startswith("v7-demo-frame-"):
+    for old in DOWNLOADS.glob("v10-*"):
+        if old.is_file():
             old.unlink()
-    for old in DOWNLOADS.glob("v8-*"):
-        old.unlink()
-    for old in DOWNLOADS.glob("v9-*"):
-        old.unlink()
 
     httpd = Quiet(("127.0.0.1", 0), functools.partial(Handler, directory=str(DIST)))
     port = httpd.server_address[1]
@@ -142,305 +173,202 @@ def main() -> int:
     profile = profiles["sk-hynix"]
     brand = next(b for b in cats["orgs-companies"]["pool"] if b["name"] == profile["name"])
     rival = brand["co_top"]["name"]
-    prev = brand["previous_rank"]
-    rank = brand["rank"]
-    if prev is None:
-        trend_word = f"{rank}위 · 신규 진입"
-    elif rank == prev:
-        trend_word = f"{rank}위 · 지난주와 유지"
-    elif rank < prev:
-        trend_word = f"{rank}위 · 지난주 대비 {prev - rank}계단 상승"
-    else:
-        trend_word = f"{rank}위 · 지난주 대비 {rank - prev}계단 하락"
-    q1_correct = profile["q1"]["choices"][profile["q1"]["answer"]]
-
-    store_json = None
+    q4_correct = profile["q4"]["choices"][profile["q4"]["answer"]]
 
     with sync_playwright() as p:
         browser = p.chromium.launch(args=["--no-sandbox"], env=browser_env())
 
-        # ---- desktop 1280x800
+        # ================= desktop 1280x800 =================
         dctx = browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1, accept_downloads=True)
         d = dctx.new_page()
         d.goto(base + "/index.html", wait_until="networkidle")
-        d.wait_for_timeout(300)
-        d.mouse.move(640, 8)
-        d.screenshot(path=str(OUT / "v6-home-fresh-1280x800.png"))
-        d.screenshot(path=str(OUT / "v7-home-1280x800.png"))
-        d.screenshot(path=str(DOWNLOADS / "v7-home-desktop.png"))
-        # v9: fresh home first viewport (1-line subtitle + 6 company cards + rehearsal course below)
-        d.screenshot(path=str(OUT / "v9-home-desktop.png"))
-        d.screenshot(path=str(DOWNLOADS / "v9-home-desktop.png"))
-        d.screenshot(path=str(OUT / "v8-home-top-1280x800.png"))
-        d.evaluate("() => { const el = document.querySelector('#rehearsal-course'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 150, behavior: 'instant' }); }")
-        d.wait_for_timeout(250)
-        d.mouse.move(1268, 12)
+        d.wait_for_timeout(350)
+        d.mouse.move(1270, 6)
         d.wait_for_timeout(120)
-        d.screenshot(path=str(OUT / "v8-home-1280x800.png"))
-        d.screenshot(path=str(DOWNLOADS / "v8-home-desktop.png"))
-        d.evaluate("window.scrollTo({ top: 0, behavior: 'instant' })")
-        d.wait_for_timeout(150)
-        d.mouse.move(640, 8)
+        d.screenshot(path=str(OUT / "v10-home-desktop.png"))
+        d.screenshot(path=str(DOWNLOADS / "v10-home-desktop.png"))
 
         d.click('button.pick[data-company-id="sk-hynix"]')
         d.wait_for_selector("#quiz-question")
-        d.mouse.move(640, 8)
         d.wait_for_timeout(250)
-        d.screenshot(path=str(OUT / "desktop-quiz-1280x800.png"))
+        d.mouse.move(1270, 6)
+        d.screenshot(path=str(OUT / "v10-turn1-desktop.png"))
 
-        # Q1 wrong on purpose (fills the review queue), then show the red feedback
-        q1_texts = d.locator("#quiz-choices .choice__text").all_inner_texts()
-        q1_wrong = next(t for t in q1_texts if t != q1_correct)
-        click_choice(d, q1_wrong)
+        # Turn 1 — wrong on purpose → interviewer reveals real co_top (Samsung Electronics, 39 answers)
+        click_wrong_quiz(d, rival)
         d.wait_for_timeout(250)
-        d.screenshot(path=str(OUT / "desktop-quiz-feedback-1280x800.png"))
-        d.screenshot(path=str(OUT / "v6-quiz-feedback-1280x800.png"))
+        d.screenshot(path=str(OUT / "v10-turn1-feedback-desktop.png"))
         d.click("#btn-next")
+        d.wait_for_selector("#quiz-question")
         d.wait_for_timeout(200)
-        # Q2 correct
-        click_choice(d, rival)
-        d.wait_for_timeout(150)
-        d.click("#btn-next")
-        d.wait_for_timeout(200)
-        # Q3 correct
-        click_choice(d, trend_word)
-        d.wait_for_timeout(150)
-        d.click("#btn-next")
-        d.wait_for_timeout(200)
-        # Q4 correct
-        click_choice(d, profile["q4"]["choices"][profile["q4"]["answer"]])
-        d.wait_for_timeout(200)
-        d.screenshot(path=str(OUT / "desktop-quiz-q4-feedback-1280x800.png"))
-        d.click("#btn-next")
-        d.wait_for_selector("#result-view .scorebadge")
-        d.wait_for_timeout(500)
 
-        # fill 준비함: interview date (D-day), one checklist item, 1-line memo, then save
+        # Turn 2 — correct ("2배 이상") → 11/24 vs 5/24 = 2.2배 + 6-surface bar
+        click_choice_containing(d, "#quiz-choices", "2배 이상")
+        d.wait_for_selector("#bias-bars")
+        d.wait_for_timeout(300)
+        d.evaluate("() => { const el = document.querySelector('#quiz-asker'); window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - 14), behavior: 'instant' }); }")
+        d.wait_for_timeout(250)
+        d.mouse.move(1270, 6)
+        d.wait_for_timeout(100)
+        d.screenshot(path=str(OUT / "v10-turn2-bias-desktop.png"))
+        d.screenshot(path=str(DOWNLOADS / "v10-turn2-bias-desktop.png"))
+
+        d.click("#btn-next")
+        d.wait_for_selector("#quiz-question")
+        d.wait_for_timeout(200)
+        # Turn 3 — correct profile Q4
+        click_choice(d, q4_correct)
+        d.wait_for_timeout(200)
+        d.screenshot(path=str(OUT / "v10-turn3-feedback-desktop.png"))
+        d.click("#btn-next")
+        d.wait_for_selector("#receipt-card")
+        d.wait_for_timeout(400)
+
+        # save into localStorage 준비함: date + 1 checklist + memo
         d.fill("#prep-date", "2026-12-26")
         d.dispatch_event("#prep-date", "change")
-        d.wait_for_timeout(200)
+        d.wait_for_timeout(180)
         d.check("#prep-chk-core")
-        d.wait_for_timeout(200)
+        d.wait_for_timeout(180)
         d.fill("#prep-note", "D램·HBM에 집중하고, 종합 전자인 경쟁사와의 차별점으로 답한다")
-        d.wait_for_timeout(500)
+        d.wait_for_timeout(420)
         d.click("#btn-save-prep")
-        d.wait_for_timeout(2300)  # let the save toast fade before clean screenshots
-        d.mouse.move(640, 8)
-        d.wait_for_timeout(150)
-
-        d.screenshot(path=str(OUT / "desktop-reveal-1280x800.png"))
-        # v9: result top — 「이 회사에서 확인한 GenRank 실측 요약」 3 cells right under the score badge
-        d.evaluate("() => { const el = document.querySelector('#result-view'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 12, behavior: 'instant' }); }")
+        d.wait_for_timeout(2300)  # let the toast fade
+        d.evaluate("() => { const el = document.querySelector('#result-view'); window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - 8), behavior: 'instant' }); }")
         d.wait_for_timeout(250)
-        d.mouse.move(640, 8)
+        d.mouse.move(1270, 6)
         d.wait_for_timeout(100)
-        d.screenshot(path=str(OUT / "v9-result-desktop.png"))
-        d.screenshot(path=str(DOWNLOADS / "v9-result-desktop.png"))
-        d.screenshot(path=str(OUT / "desktop-reveal-full.png"), full_page=True)
-        d.screenshot(path=str(DOWNLOADS / "v5-result-desktop.png"), full_page=True)
-        d.screenshot(path=str(DOWNLOADS / "v6-result-desktop.png"), full_page=True)
+        d.screenshot(path=str(OUT / "v10-receipt-desktop.png"))
+        d.screenshot(path=str(DOWNLOADS / "v10-receipt-desktop.png"))
 
-        d.evaluate("() => { const el = document.querySelector('#block-insight'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 12, behavior: 'instant' }); }")
-        d.wait_for_timeout(250)
-        d.screenshot(path=str(OUT / "desktop-insight-1280x800.png"))
-        d.screenshot(path=str(OUT / "v6-result-insight-1280x800.png"))
-        d.screenshot(path=str(OUT / "v7-result-insight-1280x800.png"))
-        d.screenshot(path=str(DOWNLOADS / "v7-result-desktop.png"), full_page=True)
-        d.evaluate("document.querySelector('#block-next').scrollIntoView({block:'start'})")
-        d.wait_for_timeout(250)
-        d.screenshot(path=str(OUT / "desktop-next-1280x800.png"))
-        d.evaluate("document.querySelector('#block-prep').scrollIntoView({block:'start'})")
-        d.wait_for_timeout(250)
-        d.screenshot(path=str(OUT / "desktop-prep-1280x800.png"))
-
-        # ---- v8 result: 면접 전날 실전 액션 (.ics · 치트시트 복사 · 1장 인쇄)
-        d.evaluate("() => { const el = document.querySelector('#block-action'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 16, behavior: 'instant' }); }")
-        d.wait_for_timeout(300)
-        d.mouse.move(640, 8)
-        d.wait_for_timeout(120)
-        d.screenshot(path=str(OUT / "v8-result-1280x800.png"))
-        d.screenshot(path=str(DOWNLOADS / "v8-result-desktop.png"))
-        # .ics download from the real button
+        with d.expect_download(timeout=15000) as dl_png:
+            d.click("#btn-png")
+        dl_png.value.save_as(str(OUT / "v10-receipt-1080x1350.png"))
+        dl_png.value.save_as(str(DOWNLOADS / "v10-receipt-1080x1350.png"))
         with d.expect_download(timeout=15000) as dl_ics:
             d.click("#btn-ics")
-        dl_ics.value.save_as(str(DOWNLOADS / "v8-sample-review.ics"))
-        dl_ics.value.save_as(str(DOWNLOADS / "v9-sample-review.ics"))
-        d.wait_for_timeout(400)
-        d.screenshot(path=str(OUT / "v8-result-ics-1280x800.png"))
-        # print sheet: A4 PDF (1 page) + A4-sized print-media screenshot
-        try:
-            d.pdf(path=str(DOWNLOADS / "v8-cheatsheet.pdf"), format="A4", print_background=True)
-        except Exception as e:  # pragma: no cover
-            print("PDF 생성 실패(무시):", e, file=sys.stderr)
-        d.emulate_media(media="print")
-        d.set_viewport_size({"width": 794, "height": 1123})
-        d.wait_for_timeout(250)
-        d.screenshot(path=str(OUT / "v8-print-a4-794x1123.png"))
-        d.set_viewport_size({"width": 1280, "height": 800})
-        d.emulate_media(media="screen")
-        d.wait_for_timeout(150)
-        d.mouse.move(640, 8)
+        dl_ics.value.save_as(str(DOWNLOADS / "v10-sample-review.ics"))
+        d.wait_for_timeout(300)
 
-        with d.expect_download(timeout=15000) as dl:
-            d.click("#btn-png")
-        dl.value.save_as(str(OUT / "result-card-1080x1350.png"))
-        dl.value.save_as(str(OUT / "v6-result-card-1080x1350.png"))
-        dl.value.save_as(str(OUT / "v7-result-card-1080x1350.png"))
-        dl.value.save_as(str(DOWNLOADS / "v5-result-card-1080x1350.png"))
-        dl.value.save_as(str(DOWNLOADS / "v6-result-card-1080x1350.png"))
-        dl.value.save_as(str(DOWNLOADS / "v7-result-card-1080x1350.png"))
+        # Drill 50+ desktop: answer 14 (mix of right/wrong), then open feedback
+        d.evaluate("() => { const el = document.querySelector('#receipt-actions-sub'); window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - 300), behavior: 'instant' }); }")
+        d.wait_for_timeout(150)
+        d.click("#btn-drill")
+        d.wait_for_selector("#drill-question")
+        d.wait_for_timeout(200)
+        for k in range(14):
+            click_drill_mix(d, k)
+            d.click("#drill-next")
+            d.wait_for_timeout(25)
+        d.click("#btn-drill-feedback")
+        d.wait_for_selector("#drill-feedback-view")
+        d.wait_for_timeout(300)
+        d.mouse.move(1270, 6)
+        d.screenshot(path=str(OUT / "v10-drill50-feedback-desktop.png"))
 
         store_json = d.evaluate(f"() => localStorage.getItem('{STORE_KEY}')")
-
-        # back home (return visit: 준비함 + 복습할 오답 + GenRank 원본 링크)
-        d.click("#btn-other")
-        d.wait_for_timeout(2300)  # let the toast fade out
-        d.mouse.move(640, 8)
-        d.wait_for_timeout(150)
-        d.screenshot(path=str(OUT / "desktop-1280x800.png"))
-        d.screenshot(path=str(OUT / "v6-home-desktop.png"))
-        d.screenshot(path=str(DOWNLOADS / "v5-home-desktop.png"))
-        d.screenshot(path=str(DOWNLOADS / "v6-home-desktop.png"))
-
-        d.click("#tab-tech")
-        d.wait_for_timeout(200)
-        d.screenshot(path=str(OUT / "desktop-tech-1280x800.png"))
-        d.click("#tab-company")
-        d.wait_for_timeout(150)
-        d.evaluate("document.querySelector('#topics').scrollIntoView({block:'start'})")
-        d.wait_for_timeout(300)
-        d.screenshot(path=str(OUT / "desktop-topics-1280x800.png"))
         d.close()
-
-        d2 = dctx.new_page()
-        d2.goto(base + "/c/services-restaurant-brands/", wait_until="networkidle")
-        d2.wait_for_timeout(300)
-        d2.screenshot(path=str(OUT / "desktop-category-1280x800.png"))
         dctx.close()
 
-        # ---- v7 brand page: no-JS SSR facts + JS auto-start quiz
-        nctx = browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1, java_script_enabled=False)
-        nj = nctx.new_page()
-        nj.goto(base + "/c/orgs-companies/sk-hynix/", wait_until="load")
-        nj.wait_for_timeout(250)
-        nj.mouse.move(640, 8)
-        nj.screenshot(path=str(OUT / "v7-brand-sk-hynix-1280x800.png"))
-        nj.screenshot(path=str(DOWNLOADS / "v7-brand-sk-hynix.png"))
-        nj.screenshot(path=str(OUT / "v7-brand-sk-hynix-full.png"), full_page=True)
-        nctx.close()
-        bctx = browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1)
-        bp = bctx.new_page()
-        bp.goto(base + "/c/orgs-companies/sk-hynix/", wait_until="networkidle")
-        bp.wait_for_selector("#quiz-question")
-        bp.wait_for_timeout(250)
-        bp.mouse.move(640, 8)
-        bp.screenshot(path=str(OUT / "v7-brand-quiz-1280x800.png"))
-        bp.screenshot(path=str(DOWNLOADS / "v7-brand-quiz.png"))
-        bctx.close()
-
-        # ---- v9: missing company error state (?company=unknown)
+        # ================= error state + no-JS brand SSR =================
         ectx = browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1)
         ep = ectx.new_page()
         ep.goto(base + "/index.html?company=unknown", wait_until="networkidle")
         ep.wait_for_selector("#picker-state.statepanel--error", timeout=6000)
         ep.wait_for_timeout(300)
-        ep.mouse.move(640, 8)
-        ep.screenshot(path=str(OUT / "v9-error-state.png"))
-        ep.screenshot(path=str(DOWNLOADS / "v9-error-state.png"))
+        ep.mouse.move(1270, 6)
+        ep.screenshot(path=str(OUT / "v10-error-state.png"))
+        ep.screenshot(path=str(DOWNLOADS / "v10-error-state.png"))
         ectx.close()
 
-        # ---- mobile 390x844
-        # dpr 2 -> docs legacy screenshots (mobile-390x844.png ...)
-        # dpr 1 -> exact 390x844 v6 gallery + downloads (v6-home-mobile.png, v6-result-mobile.png)
-        seed_js = "try{localStorage.setItem(%s, %s)}catch(e){}" % (json.dumps(STORE_KEY), json.dumps(store_json))
-        for dpr in (2, 1):
-            mctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=dpr, is_mobile=True, has_touch=True)
-            mctx.add_init_script(seed_js)
-            m = mctx.new_page()
-            m.goto(base + "/index.html", wait_until="networkidle")
-            m.wait_for_timeout(400)
-            if dpr == 2:
-                m.screenshot(path=str(OUT / "mobile-390x844.png"))
-            else:
-                m.mouse.move(195, 6)
-                m.wait_for_timeout(150)
-                m.screenshot(path=str(OUT / "v6-home-mobile.png"))
-                m.screenshot(path=str(OUT / "v7-home-mobile-390x844.png"))
-                m.screenshot(path=str(DOWNLOADS / "v6-home-mobile.png"))
-                m.screenshot(path=str(DOWNLOADS / "v7-home-mobile.png"))
-            m.click('button.pick[data-company-id="sk-hynix"]')
-            m.wait_for_selector("#quiz-question")
-            m.mouse.move(195, 6)
-            m.wait_for_timeout(250)
-            if dpr == 2:
-                m.screenshot(path=str(OUT / "mobile-quiz-390x844.png"))
-            click_choice(m, q1_correct)
-            m.wait_for_timeout(150)
-            m.click("#btn-next")
-            m.wait_for_timeout(150)
-            click_choice(m, rival)
-            m.wait_for_timeout(150)
-            m.click("#btn-next")
-            m.wait_for_timeout(150)
-            click_choice(m, trend_word)
-            m.wait_for_timeout(150)
-            m.click("#btn-next")
-            m.wait_for_timeout(150)
-            click_choice(m, profile["q4"]["choices"][profile["q4"]["answer"]])
-            m.wait_for_timeout(150)
-            m.click("#btn-next")
-            m.wait_for_selector("#result-view .scorebadge")
-            m.wait_for_timeout(500)
-            if dpr == 2:
-                m.screenshot(path=str(OUT / "mobile-reveal-390x844.png"))
-                m.screenshot(path=str(OUT / "mobile-reveal-full.png"), full_page=True)
-            else:
-                # v9: mobile result top with the 3-cell GenRank summary
-                m.evaluate("() => { const el = document.querySelector('#result-view'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 8, behavior: 'instant' }); }")
-                m.wait_for_timeout(250)
-                m.mouse.move(195, 6)
-                m.wait_for_timeout(100)
-                m.screenshot(path=str(OUT / "v9-result-mobile.png"))
-                m.screenshot(path=str(DOWNLOADS / "v9-result-mobile.png"))
-                m.evaluate("() => { const el = document.querySelector('#block-insight'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 8, behavior: 'instant' }); }")
-                m.wait_for_timeout(300)
-                m.mouse.move(195, 6)
-                m.wait_for_timeout(120)
-                m.screenshot(path=str(OUT / "v6-result-mobile.png"))
-                m.screenshot(path=str(OUT / "v7-result-mobile-390x844.png"))
-                m.screenshot(path=str(DOWNLOADS / "v6-result-mobile.png"))
-                m.screenshot(path=str(DOWNLOADS / "v7-result-mobile.png"))
-                m.evaluate("() => { const el = document.querySelector('#block-action'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 8, behavior: 'instant' }); }")
-                m.wait_for_timeout(300)
-                m.mouse.move(195, 6)
-                m.wait_for_timeout(120)
-                m.screenshot(path=str(OUT / "v8-result-mobile-390x844.png"))
-                m.screenshot(path=str(DOWNLOADS / "v8-result-mobile.png"))
-                m.evaluate("() => { const el = document.querySelector('#result-view'); window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 12, behavior: 'instant' }); }")
-                m.wait_for_timeout(300)
-                m.screenshot(path=str(OUT / "v6-result-mobile-top.png"))
-            m.close()
-            mctx.close()
+        nctx = browser.new_context(viewport={"width": 1280, "height": 800}, device_scale_factor=1, java_script_enabled=False)
+        nj = nctx.new_page()
+        nj.goto(base + "/c/orgs-companies/sk-hynix/", wait_until="load")
+        nj.wait_for_timeout(250)
+        nj.mouse.move(1270, 6)
+        nj.screenshot(path=str(OUT / "v10-brand-sk-hynix-noscript.png"))
+        nctx.close()
 
-        m2ctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
-        m2 = m2ctx.new_page()
-        m2.goto(base + "/c/services-restaurant-brands/", wait_until="networkidle")
-        m2.wait_for_timeout(300)
-        m2.screenshot(path=str(OUT / "mobile-category-390x844.png"))
-        m2.close()
-        m2ctx.close()
+        # ================= mobile 390x844 =================
+        mctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=1, is_mobile=True, has_touch=True, accept_downloads=True)
+        m = mctx.new_page()
+        m.goto(base + "/index.html", wait_until="networkidle")
+        m.wait_for_timeout(350)
+        m.mouse.move(388, 4)
+        m.wait_for_timeout(120)
+        m.screenshot(path=str(OUT / "v10-home-mobile.png"))
+        m.screenshot(path=str(DOWNLOADS / "v10-home-mobile.png"))
+
+        m.click('button.pick[data-company-id="sk-hynix"]')
+        m.wait_for_selector("#quiz-question")
+        m.wait_for_timeout(200)
+        click_wrong_quiz(m, rival)
+        m.wait_for_timeout(200)
+        m.screenshot(path=str(OUT / "v10-turn1-feedback-mobile.png"))
+        m.click("#btn-next")
+        m.wait_for_selector("#quiz-question")
+        click_choice_containing(m, "#quiz-choices", "2배 이상")
+        m.wait_for_selector("#bias-bars")
+        m.wait_for_timeout(250)
+        m.evaluate("() => { const el = document.querySelector('#quiz-asker'); window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - 8), behavior: 'instant' }); }")
+        m.wait_for_timeout(200)
+        m.mouse.move(388, 4)
+        m.screenshot(path=str(OUT / "v10-turn2-bias-mobile.png"))
+        m.click("#btn-next")
+        m.wait_for_selector("#quiz-question")
+        click_choice(m, q4_correct)
+        m.wait_for_timeout(200)
+        m.click("#btn-next")
+        m.wait_for_selector("#receipt-card")
+        m.wait_for_timeout(400)
+        m.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
+        m.wait_for_timeout(200)
+        m.mouse.move(388, 4)
+        m.screenshot(path=str(OUT / "v10-receipt-mobile.png"))
+        m.screenshot(path=str(DOWNLOADS / "v10-receipt-mobile.png"))
+
+        # Drill 50+ mobile: answer 12, capture question + feedback
+        m.evaluate("() => { const el = document.querySelector('#btn-drill'); el.scrollIntoView({ block: 'center' }); }")
+        m.wait_for_timeout(200)
+        m.click("#btn-drill")
+        m.wait_for_selector("#drill-question")
+        m.wait_for_timeout(200)
+        m.mouse.move(388, 4)
+        m.screenshot(path=str(OUT / "v10-drill50-question-mobile.png"))
+        for k in range(12):
+            click_drill_mix(m, k)
+            m.click("#drill-next")
+            m.wait_for_timeout(25)
+        m.click("#btn-drill-feedback")
+        m.wait_for_selector("#drill-feedback-view")
+        m.wait_for_timeout(350)
+        m.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
+        m.wait_for_timeout(200)
+        m.mouse.move(388, 4)
+        m.screenshot(path=str(OUT / "v10-drill50-feedback-mobile.png"))
+        m.screenshot(path=str(DOWNLOADS / "v10-drill50-feedback-mobile.png"))
+        # feedback scrolled to topics + analysis (mobile second screen)
+        m.evaluate("() => { const el = document.querySelector('#drill-topic-bars'); window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - 60), behavior: 'instant' }); }")
+        m.wait_for_timeout(200)
+        m.screenshot(path=str(OUT / "v10-drill50-feedback-mobile-detail.png"))
+        m.close()
+        mctx.close()
         browser.close()
     httpd.shutdown()
 
-    for f in sorted(OUT.glob("*.png")):
-        print(f"wrote docs/screenshots/{f.name} ({f.stat().st_size // 1024} KB)")
-    for name in ("v6-home-desktop.png", "v6-home-mobile.png", "v6-result-desktop.png", "v6-result-mobile.png",
-                 "v6-result-card-1080x1350.png", "v7-home-desktop.png", "v7-brand-sk-hynix.png",
-                 "v7-brand-quiz.png", "v7-result-desktop.png", "v7-home-mobile.png", "v7-result-mobile.png",
-                 "v7-result-card-1080x1350.png", "v8-home-desktop.png", "v8-result-desktop.png",
-                 "v8-result-mobile.png", "v8-cheatsheet.pdf", "v8-sample-review.ics",
-                 "v9-home-desktop.png", "v9-result-desktop.png", "v9-result-mobile.png",
-                 "v9-error-state.png", "v9-sample-review.ics"):
+    want = [
+        "v10-home-desktop.png", "v10-home-mobile.png", "v10-turn1-desktop.png",
+        "v10-turn2-bias-desktop.png", "v10-receipt-desktop.png", "v10-receipt-mobile.png",
+        "v10-receipt-1080x1350.png", "v10-drill50-question-mobile.png",
+        "v10-drill50-feedback-mobile.png", "v10-drill50-feedback-desktop.png",
+        "v10-error-state.png", "v10-brand-sk-hynix-noscript.png",
+    ]
+    for name in want:
+        f = OUT / name
+        print(f"wrote docs/screenshots/{name} ({f.stat().st_size // 1024} KB)" if f.exists() else f"MISSING docs/screenshots/{name}")
+    for name in ("v10-home-desktop.png", "v10-home-mobile.png", "v10-turn2-bias-desktop.png",
+                 "v10-receipt-desktop.png", "v10-receipt-mobile.png", "v10-receipt-1080x1350.png",
+                 "v10-drill50-feedback-mobile.png", "v10-error-state.png", "v10-sample-review.ics"):
         f = DOWNLOADS / name
         print(f"wrote downloads/{name} ({f.stat().st_size // 1024} KB)" if f.exists() else f"MISSING downloads/{name}")
     return 0

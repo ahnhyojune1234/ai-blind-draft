@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OG share images (1200x630) for 「AI 면접 퀴즈」 v4 (clean minimal).
+"""OG share images (1200x630) for 「면접관 vs 나」 v10 (clean minimal).
 
 Writes dist/og/*.png with Pillow and matching dist/og/*.svg sources.
 Needs Pillow and a Korean sans font (Noto Sans CJK KR). On CI:
@@ -82,7 +82,7 @@ def render_og(spec: dict, out_dir: Path, fonts: dict) -> dict:
         d.text((x, y), text, font=F(size), fill=fill, anchor=anchor)
 
     # ---- top line: wordmark left, 출처 GenRank · 12.20 right
-    bold(pad, 56, "AI 면접 퀴즈", 25, fill=INK, stroke=1)
+    bold(pad, 56, "면접관 vs 나", 25, fill=INK, stroke=1)
     reg(W - pad, 58, spec["meta_right"], 19, fill=MUTED, anchor="ra")
 
     # ---- kicker
@@ -153,9 +153,9 @@ def render_og(spec: dict, out_dir: Path, fonts: dict) -> dict:
                 f'  <rect x="{x}" y="{sy}" width="{sw}" height="64" rx="16" fill="#ffffff" stroke="#e5e7eb" stroke-width="2"/>\n'
                 f'  <text x="{x + sw // 2}" y="{sy + 39}" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#374151">{html.escape(st)}</text>\n'
             )
-    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="{html.escape(title)} — AI 면접 퀴즈">
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="{html.escape(title)} — 면접관 vs 나">
   <rect width="{W}" height="{H}" fill="#fafafa"/>
-  <text x="{pad}" y="77" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="25" fill="#111827">AI 면접 퀴즈</text>
+  <text x="{pad}" y="77" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="25" fill="#111827">면접관 vs 나</text>
   <text x="{W - pad}" y="77" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="19" fill="#6b7280">{html.escape(spec['meta_right'])}</text>
   <text x="{pad}" y="139" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="22" fill="#e05a2b">{html.escape(spec['kicker'])}</text>
   <text x="{pad}" y="{154 + tsize}" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="{tsize}" fill="#111827">{html.escape(title)}</text>
