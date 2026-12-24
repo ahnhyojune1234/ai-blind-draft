@@ -95,6 +95,18 @@ V14_DOCS_SCREENSHOTS = [
     "v14-companies-mobile.png", "v14-discoveries-mobile.png", "v14-records-mobile.png",
     "v14-brand-sk-hynix-noscript.png", "v14-error-state.png", "v14-loading-state.png",
 ]
+V15_DOWNLOADS = {
+    "v15-home-desktop.png": (1280, 800),
+    "v15-home-mobile.png": (390, 844),
+    "v15-rival-result-mobile.png": (390, None),
+    "v15-discover-proof.png": (473, None),
+    "v15-error-fallback.png": (390, None),
+}
+V15_DOCS_SCREENSHOTS = [
+    "v15-home-desktop.png", "v15-home-mobile.png", "v15-rival-result-mobile.png",
+    "v15-discover-proof.png", "v15-error-fallback.png", "v15-rival-brief-mobile.png",
+    "v15-rival-brief-desktop.png", "v15-rival-voice-mobile.png", "v15-home-rival-log-mobile.png",
+]
 
 results: list[tuple[str, bool, str]] = []
 
@@ -477,46 +489,56 @@ def check_pages(snapshot: dict, config: dict) -> None:
                 broken.append(f"{f.relative_to(DIST)} -> {href}")
     check("all internal links/assets resolve inside dist/", not broken, broken[:8])
 
-    # ---- homepage (v14 — 「면접 패스 — 1분 음성 압박 면접관」 E-ink 4-tab shell)
+    # ---- homepage (v15 — 「면접 패스 — 경쟁사 맞대결 1분 압박 면접관」 E-ink print shell)
     hp = parse(home)
     htxt = hp.visible_text
     home_html = home.read_text(encoding="utf-8")
-    check("home title = 면접 패스 — 1분 음성 압박 면접관 | GenRank 실측",
-          hp.title.startswith("면접 패스 — 1분 음성 압박 면접관 | GenRank 실측"), hp.title[:80])
-    check("v14 home: micro status bar 면접 준비 · 2026-W52 + one-line title 1분 음성 압박 면접관 + giant D-day + inline #dday-quick-date",
+    check("home title = 면접 패스 — 경쟁사 맞대결 1분 압박 면접관 | GenRank 실측",
+          hp.title.startswith("면접 패스 — 경쟁사 맞대결 1분 압박 면접관 | GenRank 실측"), hp.title[:90])
+    check("v15 home: micro status bar 면접 준비 · 2026-W52 + one-line title 경쟁사 맞대결 1분 압박 면접관 + giant D-day + inline #dday-quick-date",
           'class="statusbar"' in home_html and "면접 준비" in htxt and 'id="status-week"' in home_html and "2026-W52" in htxt
-          and '<h1 class="etitle">1분 음성 압박 면접관</h1>' in home_html
+          and '<h1 class="etitle">경쟁사 맞대결 1분 압박 면접관</h1>' in home_html
           and 'id="hero-dday"' in home_html and 'id="dday-quick-date"' in home_html)
-    check("v14 home: 3 flat stat tiles — 연속 훈련일 / 실전 답변 수 / 평균 키워드 적중 (ids stat-streak/stat-answers/stat-hit)",
-          home_html.count('class="etile"') == 3
-          and re.findall(r'<span class="etile__label">([^<]+)</span>', home_html) == ["연속 훈련일", "실전 답변 수", "평균 키워드 적중"]
-          and all(x in home_html for x in ('id="stat-streak"', 'id="stat-answers"', 'id="stat-hit"')))
-    check("v14 home: active target company card — SK하이닉스 · 기업 및 회사 · 경쟁사 Samsung Electronics · GenRank 실측 1줄 + GenRank 원본 ↗ (#focus-gr → gr_url)",
+    check("v15 home: KPI tile grid removed — one quiet ledger line (#home-ledger) with stat-streak/stat-answers/stat-hit, zero .etiles/.etile",
+          'id="home-ledger"' in home_html and 'class="etile"' not in home_html and 'class="etiles"' not in home_html
+          and 'id="stat-streak"' in home_html and 'id="stat-answers"' in home_html and 'id="stat-hit"' in home_html
+          and "연속 훈련일" in htxt and "실전 답변" in htxt and "평균 키워드 적중" in htxt)
+    check("v15 home: active target company card — SK하이닉스 · 기업 및 회사 · 경쟁사 Samsung Electronics · GenRank 실측 1줄 + GenRank 원본 ↗ (#focus-gr → gr_url)",
           'id="focus-company"' in home_html and "지금 지원할 회사" in htxt and "SK하이닉스" in htxt
           and "기업 및 회사 · 경쟁사 Samsung Electronics" in htxt
           and "이번 주 1위 · 160.1점 · ‘Samsung Electronics’와 묶임 61.9% · 최근 4주 +3.4% 안정형" in htxt
           and 'id="focus-gr"' in home_html and "GenRank 원본 ↗" in home_html
           and "https://www.genrank.com/ko-kr/e/sk%ED%95%98%EC%9D%B4%EB%8B%89%EC%8A%A4" in home_html)
-    check("v14 home: ONE primary CTA 🎙 1분 음성 답변 시작 (#btn-voice-start) + secondary 키보드로 60초 연습 / 예시 답변으로 채점 미리보기",
-          'id="btn-voice-start"' in home_html and "🎙 1분 음성 답변 시작" in htxt
+    check("v15 home: two side-by-side CTAs — 경쟁사 맞대결 1분 압박 시작 (#btn-rival-start, primary) + 1분 음성 답변 시작 (#btn-voice-start) + keyboard/demo links, zero 🎙 emoji",
+          'id="btn-rival-start"' in home_html and "경쟁사 맞대결 1분 압박 시작" in htxt
+          and 'id="btn-voice-start"' in home_html and "1분 음성 답변 시작" in htxt
           and 'id="btn-type-start"' in home_html and "키보드로 60초 연습" in htxt
           and 'id="btn-demo-grade"' in home_html and "예시 답변으로 채점 미리보기" in htxt
-          and 'id="btn-focus-start"' not in home_html)
-    check("v14 home: fixed bottom #tabbar with 4 tabs 홈 · 회사 · 발견 · 내 기록 (thin-stroke inline SVG icons + top line indicator)",
+          and 'id="btn-focus-start"' not in home_html and "🎙" not in home_html)
+    check("v15 home: 3 real-data findings printed on home (#home-findings, 3 .efind-item) — 스포애니 68.8%p · KT/LG유플러스 100.0% · 컴포즈커피 4.4배 with formulas + GenRank 원본 ↗",
+          'id="home-findings"' in home_html and home_html.count('class="efind-item"') == 3
+          and all(x in htxt for x in ("68.8%p", "Gemini 24/32 (75.0%)", "네이버 AI탭 2/32 (6.2%)", "스포애니", "100.0%",
+                                       "103 ÷ 합집합 103", "KT", "LG유플러스", "4.4배", "194.1점 ÷ 44.4점", "컴포즈커피", "실측에서 처음 나온 사실 3"))
+          and home_html.count("GenRank 원본 ↗") >= 12)
+    check("v15 home: rival practice log + weak-question review list (#home-rival-log · #rival-log-summary · #rival-weak-list) quietly at home bottom",
+          'id="home-rival-log"' in home_html and 'id="rival-log-summary"' in home_html
+          and 'id="rival-weak-list"' in home_html and "맞대결 연습 기록 · 약점 질문" in htxt)
+    check("v15 home: fixed bottom #tabbar with 4 tabs 홈 · 회사 · 발견 · 내 기록 (thin-stroke inline SVG icons + top line indicator)",
           'id="tabbar"' in home_html and re.findall(r'<span>(홈|회사|발견|내 기록)</span>', home_html) == ["홈", "회사", "발견", "내 기록"]
           and home_html.count('<svg viewBox="0 0 24 24"') >= 4 and "tabbar__btn" in home_html and 'id="tab-home"' in home_html
           and 'id="view-home"' in home_html)
-    check("v14 home: zero old ticket/hero clutter (no hero--pass / interview-intro / panel-company / dday-bar / prep-hub on index)",
+    check("v15 home: zero old ticket/hero clutter (no hero--pass / interview-intro / panel-company / dday-bar / prep-hub on index)",
           all(x not in home_html for x in ('class="hero hero--pass"', 'id="interview-intro"', 'id="panel-company"', 'id="dday-bar"', 'id="prep-hub"')))
 
-    # ---- v14 voice session + instant report shells (index only)
+    # ---- v14/v15 voice session + instant report shells (index only)
     voice_slice = panel_slice(home_html, 'id="voice-view"', 'id="vreport-view"')
     check("v14 voice shell: 압박 질문 + GenRank 실측 badge + #voice-question + #voice-data + #voice-gr-link GenRank 원본 ↗",
           'id="voice-view"' in home_html and "압박 질문" in voice_slice and 'id="voice-question"' in voice_slice
           and 'id="voice-data"' in voice_slice and 'id="voice-gr-link"' in voice_slice and "GenRank 원본 ↗" in voice_slice
           and 'class="srcbadge srcbadge--genrank"' in voice_slice)
-    check("v14 voice shell: 60.0s countdown (#voice-count) + hairline #voice-bar/#voice-bar-fill + quiet mic meter (#voice-mic-level)",
-          'id="voice-count"' in voice_slice and ">60.0<" in voice_slice and 'id="voice-bar"' in voice_slice
+    check("v14/v15 voice shell: rival facts line #voice-rival-facts + eyebrow label #voice-eyebrow-label + 60.0s countdown (#voice-count) + hairline #voice-bar/#voice-bar-fill + quiet mic meter (#voice-mic-level)",
+          'id="voice-rival-facts"' in voice_slice and 'id="voice-eyebrow-label"' in voice_slice
+          and 'id="voice-count"' in voice_slice and ">60.0<" in voice_slice and 'id="voice-bar"' in voice_slice
           and 'id="voice-bar-fill"' in voice_slice and 'role="progressbar"' in voice_slice
           and 'id="voice-mic"' in voice_slice and 'id="voice-mic-level"' in voice_slice)
     check("v14 voice shell: live transcript #voice-transcript + typing 60s fallback #voice-textarea + error box #voice-error + stop/sample buttons",
@@ -524,7 +546,7 @@ def check_pages(snapshot: dict, config: dict) -> None:
           and 'id="voice-textarea"' in voice_slice and 'class="vtype"' in voice_slice
           and 'id="voice-error"' in voice_slice and 'id="voice-stop"' in voice_slice and 'id="voice-sample"' in voice_slice
           and "답변 완료 &amp; 즉시 채점" in voice_slice)
-    rep_slice = panel_slice(home_html, 'id="vreport-view"', '<noscript>')
+    rep_slice = panel_slice(home_html, 'id="vreport-view"', 'id="rival-view"')
     check("v14 report shell: score 0–100 #vf-score/#vf-verdict/#vf-delta + GenRank 실측 키워드 적중표 #vf-kw-list + 말하기 습관 분석 #vf-habits-body",
           'id="vreport-view"' in home_html and 'id="vf-score"' in rep_slice and "/ 100" in rep_slice
           and 'id="vf-verdict"' in rep_slice and 'id="vf-delta"' in rep_slice
@@ -539,13 +561,43 @@ def check_pages(snapshot: dict, config: dict) -> None:
           and "같은 질문 60초 다시 도전" in rep_slice and "꼬리질문 바로 연습" in rep_slice
           and "복습 일정 .ics 저장" in rep_slice and "결과 카드 PNG 저장 (1080×1350)" in rep_slice and "개선 답변 복사" in rep_slice)
 
+    # ---- v15 rival briefing + rival report shells (index only)
+    rival_slice = panel_slice(home_html, 'id="rival-view"', 'id="rival-report-view"')
+    check("v15 rival briefing shell: ‘왜 거기 말고 우리죠?’ + #rival-question + #rival-data + #rival-gr-link + 60초 브리핑",
+          'id="rival-view"' in rival_slice and "왜 거기 말고 우리죠?" in rival_slice
+          and 'id="rival-question"' in rival_slice and 'id="rival-data"' in rival_slice
+          and 'id="rival-gr-link"' in rival_slice and "SK하이닉스 지원자님, Samsung Electronics 말고 꼭 SK하이닉스여야 하는 이유를 60초 안에 말씀해 보세요." in rival_slice)
+    check("v15 rival briefing: side-by-side 실측 비교표 #rival-table (6 rows index/momentum/top_model/solo/shared/total) + GenRank 원본 ↗ per row + 묶임 formula",
+          'id="rival-table"' in rival_slice and rival_slice.count('data-row=') == 6
+          and all(x in rival_slice for x in ('data-row="index"', 'data-row="momentum"', 'data-row="top_model"', 'data-row="solo"', 'data-row="shared"', 'data-row="total"'))
+          and "1위 · 160.1점" in rival_slice and "3위 · 127.1점" in rival_slice
+          and "안정형 +3.4%" in rival_slice and "급상승형 +35.1%" in rival_slice
+          and "구글 AI 개요 11/24 (45.8%)" in rival_slice and "11답변 단독" in rival_slice and "13답변 단독" in rival_slice
+          and "39/63답변 · 61.9%" in rival_slice and "46/144 (31.9%)" in rival_slice
+          and "묶임 지수 61.9% = 함께 언급 39 ÷ 합집합 63 (50 + 52 − 39)" in rival_slice
+          and rival_slice.count('class="rcmp__link"') >= 8)
+    check("v15 rival briefing actions: 60초 말하기 시작 (#rival-start-voice, primary) · 타이핑으로 답하기 (#rival-start-type) · 예시 답변으로 채점 미리보기 (#rival-demo)",
+          all(x in rival_slice for x in ('id="rival-start-voice"', 'id="rival-start-type"', 'id="rival-demo"'))
+          and "60초 말하기 시작" in rival_slice and "타이핑으로 답하기" in rival_slice and "예시 답변으로 채점 미리보기" in rival_slice)
+    rf_slice = panel_slice(home_html, 'id="rival-report-view"', '<noscript>')
+    check("v15 rival report shell: score #rf-score/#rf-verdict/#rf-delta + 내 회사 고유 실측 키워드 적중 #rf-kw-list + 뻔한 답변 감점 #rf-generic-body",
+          'id="rival-report-view"' in rf_slice and 'id="rf-score"' in rf_slice and 'id="rf-verdict"' in rf_slice and 'id="rf-delta"' in rf_slice
+          and "내 회사 고유 실측 키워드 적중" in rf_slice and 'id="rf-kw-list"' in rf_slice
+          and "뻔한 답변 감점" in rf_slice and 'id="rf-generic-body"' in rf_slice)
+    check("v15 rival report shell: 맞대결 꼬리질문 (#rf-followup-q/#rf-followup-ev) + 3문장 차별화 초안 (#rf-draft-list) + next actions retry/voice/weak/copy/home + 출처 GenRank 원본",
+          'id="rf-followup-q"' in rf_slice and 'id="rf-followup-ev"' in rf_slice
+          and "3문장 차별화 초안" in rf_slice and 'id="rf-draft-list"' in rf_slice
+          and all(x in rf_slice for x in ('id="rf-btn-retry"', 'id="rf-btn-voice"', 'id="rf-btn-weak"', 'id="rf-btn-copy"', 'id="rf-btn-home"'))
+          and "같은 맞대결 60초 다시 도전" in rf_slice and "약점 질문에 저장" in rf_slice
+          and 'id="rf-src-gr"' in rf_slice and "출처: GenRank.com" in rf_slice)
+
     # ---- Tab 2: 회사
     comp_slice = panel_slice(home_html, 'id="view-companies"', 'id="view-discoveries"')
-    check("v14 회사 tab: search + 19 topic pills + 144 company rows in 144 company-lines + 🎙 1분 음성 button per row + GenRank 원본 ↗ link per row",
+    check("v15 회사 tab: search + 19 topic pills + 144 company rows in 144 company-lines + 1분 음성 button per row (zero 🎙) + GenRank 원본 ↗ link per row",
           'id="company-search"' in comp_slice and comp_slice.count('class="filterpill') == 19
           and comp_slice.count('class="company-row"') == 144 and comp_slice.count('class="company-line"') == 144
           and comp_slice.count('class="mini-btn company-voice"') == 144 and comp_slice.count('mini-link gr-mini') == 144
-          and comp_slice.count("GenRank 원본 ↗") >= 144)
+          and comp_slice.count("GenRank 원본 ↗") >= 144 and "🎙" not in comp_slice)
     check("v14 회사 tab: first row SK하이닉스 — monogram SK + 묶임 61.9% · 안정형 + › chevron + data-company-id=sk-hynix",
           '<span class="monogram" aria-hidden="true">SK</span>' in comp_slice and "묶임 61.9% · 안정형" in comp_slice
           and 'company-row__chev' in comp_slice and 'data-company-id="sk-hynix"' in comp_slice)
@@ -556,11 +608,11 @@ def check_pages(snapshot: dict, config: dict) -> None:
 
     # ---- Tab 3: 발견
     disc_slice = panel_slice(home_html, 'id="view-discoveries"', 'id="view-records"')
-    check("v14 발견 tab: 3 discovery cards + GenRank 원본 links + 3 회사 페이지 links + 4 🎙 이 수치로 1분 답변 연습하기 links",
+    check("v15 발견 tab: 3 discovery cards + GenRank 원본 links + 3 회사 페이지 links + 4 이 수치로 1분 답변 연습하기 links (zero 🎙)",
           disc_slice.count('class="disc-card"') == 3 and disc_slice.count("GenRank 원본 ↗") >= 4
           and disc_slice.count("회사 페이지") == 3
           and disc_slice.count("이 수치로 1분 답변 연습하기") == 4
-          and disc_slice.count('class="linkbtn disc-voice-link"') == 4 and 'id="discoveries"' in disc_slice)
+          and disc_slice.count('class="linkbtn disc-voice-link"') == 4 and 'id="discoveries"' in disc_slice and "🎙" not in disc_slice)
     disc_ok = ("82.5%" in htxt and "+43.1%p" in htxt and "80 ÷ 합집합 97" in htxt and "치지직" in htxt and "SOOP" in htxt
                and "28.7%" in htxt and "-18.9%p" in htxt and "27 ÷ 합집합 94" in htxt and "애니타임 피트니스" in htxt
                and "+571.0%" in htxt and "152.7%" in htxt and "9.1 → 61.0" in htxt and "ChatGPT" in htxt)
@@ -582,9 +634,10 @@ def check_pages(snapshot: dict, config: dict) -> None:
           'id="rec-draft"' in rec_slice and "1분 답변 초안" in rec_slice and 'id="rec-btn-review"' in rec_slice
           and 'id="rec-btn-drill"' in rec_slice and 'id="rec-btn-cheatsheet"' in rec_slice and 'id="rec-btn-png"' in rec_slice
           and "1080×1350" in rec_slice and "출처: GenRank.com · 측정 주 2026-12-20" in htxt)
-    check("v14 내 기록 tab: 내 1분 음성 답변 기록 (#rec-voice-log) + 🎙 1분 음성 답변 시작 (#rec-btn-voice) + GenRank 원본 링크 (#rec-gr-link)",
+    check("v15 내 기록 tab: 내 1분 음성 답변 기록 (#rec-voice-log) + 1분 음성 답변 시작 (#rec-btn-voice, zero 🎙) + GenRank 원본 링크 (#rec-gr-link)",
           'id="rec-voice"' in rec_slice and 'id="rec-voice-log"' in rec_slice and 'id="rec-btn-voice"' in rec_slice
-          and "내 1분 음성 답변 기록" in rec_slice and 'id="rec-gr-link"' in rec_slice and "GenRank 원본 ↗" in rec_slice)
+          and "내 1분 음성 답변 기록" in rec_slice and 'id="rec-gr-link"' in rec_slice and "GenRank 원본 ↗" in rec_slice
+          and "🎙" not in rec_slice)
     check("v14 내 기록 tab: internal-only storage note + #rec-source + footer source GenRank",
           "이 브라우저에만 저장" in htxt and 'id="rec-source"' in rec_slice and "출처: GenRank.com" in htxt)
 
@@ -666,7 +719,7 @@ def check_pages(snapshot: dict, config: dict) -> None:
           (DIST / "favicon.svg").exists() and (DIST / "assets" / "styles.css").exists() and (DIST / "assets" / "app.js").exists())
     check("dist has data/snapshot.json + data/company_profiles.json",
           (DIST / "data" / "snapshot.json").exists() and (DIST / "data" / "company_profiles.json").exists())
-    check("dist embeds snapshot payload in home page (categories + profiles + 3 v13 discoveries)", bool(hp.payload and len(hp.payload.get("categories", [])) == 4 and len(hp.payload.get("profiles", {})) == 18 and len(hp.payload.get("discoveries", [])) == 3))
+    check("dist embeds snapshot payload in home page (categories + profiles + 3 v13 discoveries + 3 v15 findings)", bool(hp.payload and len(hp.payload.get("categories", [])) == 4 and len(hp.payload.get("profiles", {})) == 18 and len(hp.payload.get("discoveries", [])) == 3 and len(hp.payload.get("v15Discoveries", [])) == 3))
     og = DIST / "og" / "home.png"
     check("OG home.png exists 1200×630", og.exists() and png_size(og) == (1200, 630), png_size(og) if og.exists() else None)
     og_bad = [c["key"] for c in snapshot["categories"] if not (DIST / "og" / f"{c['key']}.png").exists() or png_size(DIST / "og" / f"{c['key']}.png") != (1200, 630)]
@@ -720,11 +773,22 @@ def check_app_and_css() -> None:
         "vf-btn-turns", "vf-btn-home", "voice-error-mic", "voice-error-switch",
         "GenRank 실측 키워드 적중표", "말 빠르기", "군더더기", "추상 빈말", "맞춤 압박 꼬리질문 1개",
         "240–320", "window.__abd.voice",
+        # v15 markers: rival head-to-head, findings on home, print ledger, weak-question review
+        "RIVAL_GENERIC", "RIVAL_CONTRAST_RE", "rivalFor", "rivalCompareRows", "rivalTableDom", "buildRivalQuestion",
+        "buildRivalFactsLine", "rivalKeywordModel", "detectRivalGeneric", "analyzeRivalSpeech", "buildRivalFollowup",
+        "buildRivalDraft", "buildRivalSampleAnswer", "recordRivalAttempt", "renderRivalLog", "retryRivalWeak",
+        "openRivalBrief", "renderRivalReport", "initRivalSession", "btn-rival-start", "rival-start-voice",
+        "rival-start-type", "rival-demo", "rival-back", "rival-table-host", "voice-rival-facts", "voice-eyebrow-label",
+        "rf-btn-retry", "rf-btn-voice", "rf-btn-weak", "rf-btn-copy", "rf-btn-home", "rival-log-summary",
+        "rival-weak-list", "맞대결 준비도", "최대 −20", "window.__abd.rival",
     ]
     missing = [m for m in markers if m not in app]
     check("src/app.js contains all v13 markers (D-day bar · milestones .ics · position matrix · discoveries · 8s timeout/offline skeleton)", not missing, missing[:8])
     check("app.js has no misleading '더 자주 추천' copy", ("더 자주 " + "추천") not in app)
     check("app.js has zero banned framing copy", not [b for b in BANNED_FRAMING + BANNED_FRAMING_SUB if b in app], [b for b in BANNED_FRAMING + BANNED_FRAMING_SUB if b in app])
+    check("app.js + dist index have zero banned 'AI 추천'/'AI가 더 자주' copy and zero 🎙 emoji",
+          "AI 추천" not in app and "AI가 더 자주" not in app and "🎙" not in app
+          and "AI 추천" not in (DIST / "index.html").read_text(encoding="utf-8"))
     check("app.js localStorage key stays stable v5 store (+drills +drafts +activity)", "ai-interview-quiz:v5:store" in app and "o.drills" in app and "o.drafts" in app and "store.drafts" in app and "o.activity" in app)
     check("app.js uses AbortController 8s timeout + retry for snapshot fetch (fetchJsonWithTimeout)", "var FETCH_TIMEOUT_MS = 8000" in app and "ctrl.abort()" in app and "code: 'timeout'" in app and "code: 'http'" in app and "function showLoadingNotice" in app)
     css_markers = [".receipt__score", ".biasbars", ".biasbar.is-high", ".challenge {", ".drill {", ".topicbar", ".srcbadge--genrank",
@@ -736,7 +800,11 @@ def check_app_and_css() -> None:
                    "--bg: #f4f2ec", "--card: #fbf9f4", "--tile: #e2e0d8", "--ink: #1f1f1d", "--ink-2: #52514c",
                    "--muted: #66655f", "--line: #d5d2c9", "--accent: #1f1f1d",
                    ".statusbar", ".ehero", ".ehero__dday", ".ehero__sub", ".ehero__date",
-                   ".etiles", ".etile", ".etile__num", ".etile__label",
+                   ".eledger", ".home-grid", ".home-main", ".home-side", ".efocus__ctas", ".efocus__cta--ghost",
+                   ".efind", ".efind-item", ".efind-item__formula", ".efind-item__why",
+                   ".rlog", ".rlog__summary", ".rweaks", ".rweak",
+                   ".rcmp", ".rcmp__mine", ".rcmp__rival", ".rcmp__win", ".rcmp__formula", ".rcmp__link",
+                   ".vrival-facts", ".rgen", ".rgen__item", ".rgen__sum", ".rival", ".rival-report",
                    ".efocus", ".efocus__cover", ".efocus__name", ".efocus__meta", ".pbar", ".pbar__track", ".pbar__fill", ".pbar__pct", ".efocus__lines", ".efocus__cta",
                    ".tabbar", ".tabbar__btn", ".tabbar__btn.is-active", ".tabbar__btn svg",
                    ".searchbox__input", ".topicpills", ".filterpill", ".company-list", ".company-row", ".monogram", ".company-row__chev",
@@ -910,39 +978,140 @@ def check_lock_indices() -> None:
               and "변동폭 (최대−최소)÷평균 = 152.7%" in hp_txt)
 
 
+def check_v15_discoveries() -> None:
+    """v15: recompute the three home-screen findings independently from the 144-brand snapshot."""
+    ds = json.loads((DIST / "data" / "snapshot.json").read_text(encoding="utf-8"))
+    cats = ds["categories"]
+    v15 = ds.get("v15_discoveries") or []
+    check("dist snapshot carries exactly 3 v15 findings (model_gap / co_lock / topic_gap)",
+          len(v15) == 3 and [d.get("id") for d in v15] == ["model_gap", "co_lock", "topic_gap"], [d.get("id") for d in v15])
+    if len(v15) != 3:
+        return
+    # 01 model_gap — max best-vs-worst surface mention rate across all 144 brands
+    def rate(b, mid):
+        for s in b["surfaces"]:
+            if s["model_id"] == mid and s.get("trials"):
+                return s["mentions"] / s["trials"]
+        return None
+    best = None
+    for c in cats:
+        mids = [s["model_id"] for s in c["surfaces"]]
+        labels = {s["model_id"]: s["label"] for s in c["surfaces"]}
+        for b in c["pool"]:
+            rs = [(m, rate(b, m)) for m in mids]
+            if any(r is None for _, r in rs):
+                continue
+            hi = max(rs, key=lambda x: (x[1], labels[x[0]]))
+            lo = min(rs, key=lambda x: (x[1], labels[x[0]]))
+            gap = round((hi[1] - lo[1]) * 100.0, 1)
+            key = (gap, b.get("mentions_total", 0), -b["rank"], b["name"])
+            if best is None or key > best[0]:
+                best = (key, c, b, hi, lo)
+    _, bc, bb, bhi, blo = best
+    d1, d2, d3 = v15
+    check("v15 finding #1 recomputed: 스포애니 (헬스장 1위) surface gap 68.8%p = Gemini 24/32 (75.0%) − 네이버 AI탭 2/32 (6.2%), 6곳 중 5곳 1위 · 네이버 AI탭 4위",
+          bb["name"] == "스포애니" and bc["key"] == "services-fitness-gyms" and d1["brand_name"] == "스포애니"
+          and d1["gap_pp"] == 68.8 and d1["hi_label"] == "Gemini" and d1["hi_mentions"] == 24 and d1["hi_trials"] == 32
+          and d1["lo_label"] == "네이버 AI탭" and d1["lo_mentions"] == 2 and d1["lo_trials"] == 32
+          and d1["first_count"] == 5 and d1["lo_rank"] == 4 and d1["n_models"] == 6 and d1["gr_url"] == bb["gr_url"], d1)
+    # 02 co_lock — max Jaccard pct, tie-break shared, union, -rank, name
+    bl = None
+    for c in cats:
+        for b in c["pool"]:
+            ct = b.get("co_top") or {}
+            lk = ct.get("lock")
+            if not lk:
+                continue
+            key = (lk["pct"], lk["shared"], lk["union"], -b["rank"], b["name"])
+            if bl is None or key > bl[0]:
+                bl = (key, c, b, ct, lk)
+    _, lc, lb, lct, llk = bl
+    check("v15 finding #2 recomputed: KT ↔ LG유플러스 (이동통신) Jaccard 100.0% = 103 ÷ (103 + 103 − 103), median 94.7% (+5.3%p), solo 0답변",
+          lb["name"] == "KT" and lct["name"] == "LG유플러스" and lc["key"] == "services-telecom-mobile"
+          and d2["brand_name"] == "KT" and d2["rival_name"] == "LG유플러스" and d2["pct"] == 100.0
+          and d2["shared"] == 103 and d2["self"] == 103 and d2["rival_answers"] == 103 and d2["union"] == 103
+          and d2["median"] == 94.7 and d2["delta"] == 5.3 and d2["solo_self"] == 0 and d2["solo_rival"] == 0, d2)
+    # 03 topic_gap — same brand in two topics, max rank gap then score ratio
+    by = {}
+    for c in cats:
+        for b in c["pool"]:
+            by.setdefault(b["name"], []).append((c, b))
+    bt = None
+    for name, items in by.items():
+        for i in range(len(items)):
+            for j in range(i + 1, len(items)):
+                (ci, bi), (cj, bj) = items[i], items[j]
+                rd = abs(bi["rank"] - bj["rank"])
+                ratio = max(bi["score"], bj["score"]) / min(bi["score"], bj["score"])
+                key = (rd, round(ratio, 2), name)
+                if bt is None or key > bt[0]:
+                    bt = (key, name, items[i], items[j])
+    _, tname, (tc1, tb1), (tc2, tb2) = bt
+    hi_pair, lo_pair = ((tc1, tb1), (tc2, tb2)) if tb1["score"] >= tb2["score"] else ((tc2, tb2), (tc1, tb1))
+    check("v15 finding #3 recomputed: 컴포즈커피 카페 및 베이커리 1위 194.1점 vs 커피 7위 44.4점 — 4.4배 · 6계단 차",
+          tname == "컴포즈커피" and d3["brand_name"] == "컴포즈커피" and d3["hi_cat_key"] == "places-cafes"
+          and d3["lo_cat_key"] == "products-food-coffee" and d3["hi_rank"] == 1 and d3["lo_rank"] == 7
+          and d3["hi_score"] == 194.1 and d3["lo_score"] == 44.4 and d3["score_ratio"] == 4.4 and d3["rank_gap"] == 6,
+          d3)
+    hp_txt = (DIST / "index.html").read_text(encoding="utf-8")
+    check("v15 home HTML renders exact finding formulas: 68.8%p = Gemini 24/32 (75.0%) − 네이버 AI탭 2/32 (6.2%) · 100.0% = 함께 언급 103 ÷ 합집합 103 (103 + 103 − 103) · 4.4배 = 194.1점 ÷ 44.4점 · 6계단",
+          "68.8%p</b> = Gemini 24/32 (75.0%) − 네이버 AI탭 2/32 (6.2%)" in hp_txt
+          and "100.0%</b> = 함께 언급 103 ÷ 합집합 103 (103 + 103 − 103)" in hp_txt
+          and "4.4배</b> = 194.1점 ÷ 44.4점 · 순위 차 1위 ↔ 7위 = 6계단" in hp_txt)
+
+
 def check_readme_and_assets() -> None:
     if not README.exists():
         check("README.md exists", False)
         return
     rd = README.read_text(encoding="utf-8")
-    head = "\n".join(rd.splitlines()[:110])
-    check("README title/top describes v14 「면접 패스 — 1분 음성 압박 면접관」 + Web Speech API + 타이핑 60초 + 키워드 적중표 + 말 빠르기 + 꼬리질문 + 3문장 개선 답변 + GenRank 원본",
-          "v14" in head and "1분 음성 압박 면접관" in head and "Web Speech" in head and "타이핑 60초" in head
-          and "키워드 적중" in head and "말 빠르기" in head and "꼬리질문" in head and "개선 답변" in head
-          and "GenRank 원본" in head and "면접 패스" in head)
-    check("README explains the E-ink design rationale (warm monochrome tokens · zero blue/gradient/shadow · no brand assets copied)",
+    head = "\n".join(rd.splitlines()[:150])
+    check("README top describes v15 「면접 패스 — 경쟁사 맞대결 1분 압박 면접관」 + 실측 발견 3건 + 1분 음성 압박 면접관 + Web Speech + 타이핑 60초 + 키워드 적중 + 말 빠르기 + 꼬리질문 + 개선 답변 + GenRank 원본",
+          "v15" in head and "경쟁사 맞대결" in head and "실측에서 처음 나온 사실 3" in head and "1분 음성 압박 면접관" in head
+          and "Web Speech" in head and "타이핑 60초" in head and "키워드 적중" in head and "말 빠르기" in head
+          and "꼬리질문" in head and "개선 답변" in head and "GenRank 원본" in head and "면접 패스" in head)
+    check("README embeds all five required v15 screenshots as markdown images right at the top (home desktop / home mobile / rival result mobile / discover proof / error fallback)",
+          all(("docs/screenshots/" + n) in head for n in (
+              "v15-home-desktop.png", "v15-home-mobile.png", "v15-rival-result-mobile.png",
+              "v15-discover-proof.png", "v15-error-fallback.png"))
+          and head.count("![") >= 5)
+    check("README explains the E-ink print rationale (warm monochrome tokens · zero blue/gradient/shadow · zero emoji · no KPI tile grid · no brand assets copied)",
           "E-ink" in rd and "#f4f2ec" in rd.lower() and "#e2e0d8" in rd.lower()
-          and "#1f1f1d" in rd.lower() and "#d5d2c9" in rd.lower() and "그림자" in rd and "그라데이션" in rd and "로고" in rd)
-    check("README documents the 4-tab IA 홈 · 회사 · 발견 · 내 기록 + one-screen home + voice CTA",
-          all(x in rd for x in ("홈 · 회사 · 발견 · 내 기록", "tabbar", "144개", "지금 지원할 회사", "내 기록", "1분 음성 답변 시작")))
+          and "#1f1f1d" in rd.lower() and "#d5d2c9" in rd.lower() and "그림자" in rd and "그라데이션" in rd and "로고" in rd
+          and "이모지" in rd and "타일" in rd)
+    check("README documents the 4-tab IA 홈 · 회사 · 발견 · 내 기록 + one-screen home + two CTAs 경쟁사 맞대결 1분 압박 시작 / 1분 음성 답변 시작",
+          all(x in rd for x in ("홈 · 회사 · 발견 · 내 기록", "tabbar", "144개", "지금 지원할 회사", "내 기록",
+                                "경쟁사 맞대결 1분 압박 시작", "1분 음성 답변 시작")))
+    check("README documents the new v15 rival head-to-head mode (자동 매칭 · 실측 비교표 6행 · 고유 키워드 적중 vs 뻔한 답변 감점 · 꼬리질문 · 3문장 차별화 초안 · localStorage 연속 기록/약점 질문)",
+          all(x in rd for x in ("경쟁사 맞대결", "왜 거기 말고 우리죠", "자동 매칭", "비교표", "고유 실측 키워드",
+                                "뻔한 답변 감점", "3문장 차별화 초안", "약점 질문", "localStorage")))
+    check("README documents the v15 rival scoring formula (고유 키워드 55 + 차별화 화법 20 + 말하기 습관 25 − 뻔한 답변 최대 −20 − 군더더기 최대 −10, clamp 0–100)",
+          all(x in rd for x in ("맞대결 준비도", "최대 55", "최대 20", "최대 25", "최대 −20", "최대 −10", "clamp")))
     check("README documents the 60s voice session flow (60.0s 카운트다운 · 진행 바 · 마이크 레벨 · 실시간 전사 · 조기 종료 · 자동 채점)",
-          all(x in rd for x in ("60.0s", "진행 바", "마이크 레벨", "실시간", "즉시 채점", "초기화" if False else "60초")))
+          all(x in rd for x in ("60.0s", "진행 바", "마이크 레벨", "실시간", "즉시 채점", "60초")))
     check("README explains Web Speech API + typing fallback + 1-click 예시 답변 (ko-KR · interimResults · continuous · not-allowed/no-speech/network)",
           all(x in rd for x in ("Web Speech API", "ko-KR", "interimResults", "continuous", "타이핑 60초", "예시 답변",
                                 "not-allowed", "no-speech", "network", "audio-capture", "unsupported")))
-    check("README documents exact scoring formula (키워드 60 + 말 빠르기 15 + 시간 10 + 분량 15 − 군더더기 − 추상 빈말, 240–320자/분)",
+    check("README documents v14 scoring formula (키워드 60 + 말 빠르기 15 + 시간 10 + 분량 15 − 군더더기 − 추상 빈말, 240–320자/분)",
           all(x in rd for x in ("0–100", "키워드", "240–320", "SPM", "자/분", "군더더기", "추상 빈말", "clamp")))
     check("README lists all 9 verified GenRank API v2 paths", all(p in rd for p in EXPECTED_API_PATHS),
           [p for p in EXPECTED_API_PATHS if p not in rd])
+    check("README documents the three v15 real-data findings with exact numbers & formulas (스포애니 68.8%p · KT/LG유플러스 100.0% · 컴포즈커피 4.4배)",
+          all(x in rd for x in ("스포애니", "68.8%p", "Gemini 24/32 (75.0%)", "네이버 AI탭 2/32 (6.2%)",
+                                "KT", "LG유플러스", "100.0%", "103 ÷ 합집합 103",
+                                "컴포즈커피", "4.4배", "194.1점 ÷ 44.4점", "6계단")))
     check("README documents v13 discovery numbers (치지직 82.5% +43.1%p · 애니타임 28.7% -18.9%p · Copilot +571.0% vs ChatGPT +4.5%)",
           "82.5%" in rd and "+43.1%p" in rd and "치지직" in rd and "SOOP" in rd
           and "28.7%" in rd and "-18.9%p" in rd and "애니타임 피트니스" in rd
           and "+571.0%" in rd and "152.7%" in rd and "Microsoft Copilot" in rd)
-    check("README has error/empty-state handler table (existing 10 + v14 speech fallback handlers)",
+    check("README has error/empty-state handler table (existing 10 + v14/v15 speech fallback handlers)",
           all(fn in rd for fn in ("showLoadingNotice", "showCompanyLoadingPanel", "showCompanyNotFoundPanel",
                                   "showSnapshotFailureNotice", "showSnapshotFormatErrorNotice",
                                   "showStorageDisabledPanel", "showEmptyRivalsBlock", "voiceHandleSpeechError",
                                   "switchVoiceToType", "voiceShowError")))
+    check("README cites real source paths + line numbers for the error/fallback code and the v15 findings/scoring code",
+          all(x in rd for x in ("src/app.js", "scripts/build_site.py", "voiceHandleSpeechError", "switchVoiceToType",
+                                "analyzeRivalSpeech", "rivalCompareRows", "compute_v15_discoveries", "L2397", "L2438", "L2461")))
     check("README embeds verbatim src/app.js Web Speech API recognition + error/fallback + typing switch code",
           "function voiceStartRecognition(" in rd and "rec.lang = 'ko-KR'" in rd and "rec.interimResults = true" in rd
           and "rec.continuous = true" in rd and "function voiceHandleSpeechError(" in rd
@@ -953,50 +1122,68 @@ def check_readme_and_assets() -> None:
           and "kwPts + spmPts + timePts + lenPts - fillerPenalty - clichePenalty" in rd
           and "Math.min(10, fillerCount)" in rd and "Math.min(10, cliches.length * 5)" in rd
           and "spm >= 240 && spm <= 320" in rd)
+    check("README embeds verbatim v15 rival scoring code (analyzeRivalSpeech · detectRivalGeneric · RIVAL_GENERIC) and rival compare row logic",
+          "function analyzeRivalSpeech(" in rd and "function detectRivalGeneric(" in rd and "RIVAL_GENERIC" in rd
+          and "genericPenalty = Math.min(15, generic.length * 5)" in rd and "rivalOnlyPenalty = rivalOnly ? 5 : 0" in rd
+          and "function rivalCompareRows(" in rd and "if (rb) w = t1.rate > t2.rate ? 'mine'" in rd)
+    check("README embeds verbatim v15 discovery computation (compute_v15_discoveries: surface rate gap / Jaccard max / cross-topic gap)",
+          "def compute_v15_discoveries(" in rd and "round((hi_rate - lo_rate) * 100.0, 1)" in rd
+          and "key = (lk[\"pct\"], lk[\"shared\"], lk[\"union\"], -b[\"rank\"], b[\"name\"])" in rd
+          and "ratio = hi_score / lo_score" in rd and "score_ratio" in rd)
     check("README embeds verbatim src/app.js 8s timeout + AbortController + HTTP error + retry + skeleton/offline handler code",
           "function fetchJsonWithTimeout(" in rd and "var FETCH_TIMEOUT_MS = 8000" in rd
           and "new AbortController()" in rd and "ctrl.abort()" in rd and "code: 'http'" in rd
           and "function showLoadingNotice(" in rd and "snapshot-loading" in rd and "skel__bar" in rd
           and "function showSnapshotFailureNotice(" in rd and "notice--offline" in rd
           and "다시 시도" in rd and "function showStorageDisabledPanel(" in rd and "statepanel--error" in rd)
-    check("README embeds verbatim v14 mobile @media (max-width: 599px) CSS (voice · report grid · kw · 48px targets · tabbar)",
+    check("README embeds verbatim mobile @media (max-width: 599px) CSS (voice · report grid · kw · 48px targets · tabbar)",
           "@media (max-width: 599px)" in rd and ".vrep-actions__grid { grid-template-columns: 1fr; }" in rd
           and ".kw { grid-template-columns: 62px 1fr; }" in rd and ".voice, .vreport {" in rd
           and "min-height: 48px" in rd and ".tabbar {" in rd and ".tabbar__btn.is-active::before" in rd
-          and ".company-row {" in rd and 'body[data-page=\"index\"] .wrap.ewrap' in rd)
+          and ".company-row {" in rd and 'body[data-page="index"] .wrap.ewrap' in rd)
     check("README embeds verbatim rival_lock_pct (Jaccard) + v13 outlier/discovery computation code (honest bounds)",
           "union = self_a + rival_a - shared" in rd and "shared / union * 100.0" in rd
           and "def compute_discoveries(" in rd and "mentions_total" in rd and "100%" in rd and "change >= 20.0" in rd)
     check("README documents 심화 50문제+ → 최종 모의면접 피드백 (GenRank 실측/공개 정보 기반 badges, 10문항 min, localStorage resume)",
           "심화 50문제+" in rd and "최종 모의면접 피드백" in rd and "10문항" in rd and "공개 정보 기반" in rd)
-    check("README documents ?challenge= duel link and v14 결과 카드 PNG 1080×1350",
-          "?challenge=" in rd and "1080×1350" in rd and "결과 카드" in rd)
-    check("README embeds v14 screenshots (home mobile/desktop, voice-active mobile, feedback mobile/desktop, card, companies, discoveries, records, brand, error/loading)",
-          all(("docs/screenshots/" + n) in rd for n in (
-              "v14-home-desktop.png", "v14-home-mobile.png", "v14-voice-active-mobile.png",
-              "v14-feedback-mobile.png", "v14-feedback-desktop.png", "v14-card-1080x1350.png",
-              "v14-companies-mobile.png", "v14-discoveries-mobile.png", "v14-records-mobile.png",
-              "v14-brand-sk-hynix-noscript.png", "v14-error-state.png", "v14-loading-state.png")))
-    check("README mentions real .ics sample (downloads/v14-sample-milestones.ics)",
-          "v14-sample-milestones.ics" in rd)
-    check("README does not advertise blog.naver.com or '더 자주 추천' or banned framing",
-          "blog.naver.com" not in rd and ("더 자주 " + "추천") not in rd
+    check("README documents ?challenge= duel link and 결과 카드 PNG 1080×1350", "?challenge=" in rd and "1080×1350" in rd and "결과 카드" in rd)
+    check("README lists the v15 screenshot gallery (home desktop/mobile, rival brief, rival voice, rival result, discover proof, error fallback, rival log)",
+          all(("docs/screenshots/" + n) in rd for n in V15_DOCS_SCREENSHOTS))
+    check("README keeps the v14 screenshot gallery",
+          all(("docs/screenshots/" + n) in rd for n in V14_DOCS_SCREENSHOTS))
+    check("README mentions real .ics sample (downloads/v14-sample-milestones.ics)", "v14-sample-milestones.ics" in rd)
+    check("README does not advertise blog.naver.com or '더 자주 추천' or 'AI 추천' or banned framing",
+          "blog.naver.com" not in rd and ("더 자주 " + "추천") not in rd and "AI 추천" not in rd
           and not [b for b in BANNED_FRAMING + BANNED_FRAMING_SUB if b in rd],
           [b for b in BANNED_FRAMING + BANNED_FRAMING_SUB if b in rd])
 
-    # docs screenshots
-    miss = [n for n in V14_DOCS_SCREENSHOTS if not (ROOT / "docs" / "screenshots" / n).exists()]
-    check("docs/screenshots has all v14 screenshots", not miss, miss)
+    # docs screenshots (v15 + v14 kept)
+    miss = [n for n in V15_DOCS_SCREENSHOTS + V14_DOCS_SCREENSHOTS if not (ROOT / "docs" / "screenshots" / n).exists()]
+    check("docs/screenshots has all v15 + v14 screenshots", not miss, miss)
+    raw_home = (ROOT / "src" / "app.js").read_text(encoding="utf-8")
+    check("app.js and dist index.html contain zero 🎙 emoji", "🎙" not in raw_home and "🎙" not in (DIST / "index.html").read_text(encoding="utf-8"))
     # downloads (workspace-only delivery folder — not committed to git, so absent in CI)
     if DOWNLOADS.is_dir():
         dl_bad = []
-        for name, dim in V14_DOWNLOADS.items():
+        for name, dim in V15_DOWNLOADS.items():
             f = DOWNLOADS / name
             if not f.exists():
                 dl_bad.append(name + ":missing")
+            else:
+                sz = png_size(f)
+                if dim[1] is not None and sz != dim:
+                    dl_bad.append(f"{name}:{sz}!={dim}")
+                if dim[1] is None and sz[0] != dim[0]:
+                    dl_bad.append(f"{name}:{sz} width!={dim[0]}")
+        check("downloads/v15-*.png exist (home desktop 1280×800 · mobile 390×844 · rival result 390 wide · discover proof · error fallback)", not dl_bad, dl_bad)
+        dl_bad2 = []
+        for name, dim in V14_DOWNLOADS.items():
+            f = DOWNLOADS / name
+            if not f.exists():
+                dl_bad2.append(name + ":missing")
             elif png_size(f) != dim:
-                dl_bad.append(f"{name}:{png_size(f)}!={dim}")
-        check("downloads/v14-*.png exist with exact dimensions (home 390×844 / 1280×800 · voice-active 390×844 · feedback 390×844 · card 1080×1350)", not dl_bad, dl_bad)
+                dl_bad2.append(f"{name}:{png_size(f)}!={dim}")
+        check("downloads/v14-*.png exist with exact dimensions (kept from v14)", not dl_bad2, dl_bad2)
         mics = DOWNLOADS / "v14-sample-milestones.ics"
         if mics.exists():
             raw = mics.read_bytes()
@@ -1016,14 +1203,14 @@ def check_readme_and_assets() -> None:
         else:
             check("downloads/v14-sample-milestones.ics exists", False)
     else:
-        check("downloads/v14-*.png + v14-sample-milestones.ics: skipped outside workspace (CI checkout has no downloads/)", True)
+        check("downloads/v15-*.png + v14-*.png + v14-sample-milestones.ics: skipped outside workspace (CI checkout has no downloads/)", True)
 
 
 def print_report() -> int:
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)
     failed = [(n, d) for n, ok, d in results if not ok]
-    print(f"\n=== verify_site v14: {passed}/{total} checks passed ===")
+    print(f"\n=== verify_site v15: {passed}/{total} checks passed ===")
     if failed:
         print("FAILED:")
         for n, d in failed:
@@ -1040,6 +1227,7 @@ def main() -> int:
     check_lock_indices()
     check_pages(snapshot, config)
     check_app_and_css()
+    check_v15_discoveries()
     check_readme_and_assets()
     return print_report()
 

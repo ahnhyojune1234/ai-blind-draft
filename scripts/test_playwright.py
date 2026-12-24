@@ -287,18 +287,18 @@ def main() -> int:
         page.goto(base + "/index.html", wait_until="networkidle")
         page.wait_for_timeout(200)
         check("desktop home: no JS errors on load", not errors, errors)
-        # ---- v14: 「면접 패스 — 1분 음성 압박 면접관」 E-ink home
-        check("v14 desktop home: title = 면접 패스 — 1분 음성 압박 면접관 | GenRank 실측",
-              page.title() == "면접 패스 — 1분 음성 압박 면접관 | GenRank 실측", page.title())
-        check("v14 desktop home: status bar 면접 준비 · 2026-W52 + one-line title 1분 음성 압박 면접관 + giant D-day + 면접일 정하기 ›",
+        # ---- v15: 「면접 패스 — 경쟁사 맞대결 1분 압박 면접관」 E-ink print home (2 columns on desktop)
+        check("v15 desktop home: title = 면접 패스 — 경쟁사 맞대결 1분 압박 면접관 | GenRank 실측",
+              page.title() == "면접 패스 — 경쟁사 맞대결 1분 압박 면접관 | GenRank 실측", page.title())
+        check("v15 desktop home: status bar 면접 준비 · 2026-W52 + one-line title 경쟁사 맞대결 1분 압박 면접관 + giant D-day + 면접일 정하기 ›",
               page.inner_text(".statusbar__brand").strip() == "면접 준비" and page.inner_text("#status-week").strip() == "2026-W52"
-              and page.inner_text(".etitle").strip() == "1분 음성 압박 면접관"
+              and page.inner_text(".etitle").strip() == "경쟁사 맞대결 1분 압박 면접관"
               and page.inner_text("#hero-dday").strip() == "D-day" and page.inner_text("#hero-dday-btn").strip() == "면접일 정하기 ›",
               (page.inner_text(".statusbar"), page.inner_text(".etitle")))
-        tile_labels = [t.strip() for t in page.locator(".etile__label").all_inner_texts()]
-        tile_vals = [t.strip() for t in page.locator(".etile__num").all_inner_texts()]
-        check("v14 desktop home: 3 flat stat tiles — 연속 훈련일 / 실전 답변 수 / 평균 키워드 적중",
-              tile_labels == ["연속 훈련일", "실전 답변 수", "평균 키워드 적중"] and tile_vals == ["1", "0", "0%"], (tile_labels, tile_vals))
+        ledger = " ".join(page.inner_text("#home-ledger").split())
+        check("v15 desktop home: KPI tile grid removed (0 .etile) → one quiet ledger line 연속 훈련일 1일 · 실전 답변 0회 · 평균 키워드 적중 0%",
+              page.locator(".etile").count() == 0 and page.locator(".etiles").count() == 0
+              and ledger == "연속 훈련일 1일 · 실전 답변 0회 · 평균 키워드 적중 0%", ledger)
         check("v14 desktop home: active target company — SK하이닉스 · 기업 · 경쟁사 Samsung Electronics · GenRank 실측 line + GenRank 원본 ↗ link",
               page.inner_text(".efocus__label").startswith("지금 지원할 회사")
               and page.inner_text("#focus-name").strip() == "SK하이닉스" and page.inner_text("#focus-cover").strip() == "SK"
@@ -307,27 +307,41 @@ def main() -> int:
               and page.get_attribute("#focus-gr", "href") == sk["gr_url"] and page.inner_text("#focus-gr").strip() == "GenRank 원본 ↗"
               and page.inner_text("#focus-evidence .srcbadge").strip() == "GenRank 실측",
               page.inner_text("#focus-company"))
-        check("v14 desktop home: ONE primary CTA 🎙 1분 음성 답변 시작 + secondary 키보드로 60초 연습 / 예시 답변으로 채점 미리보기",
-              page.inner_text("#btn-voice-start").strip() == "🎙 1분 음성 답변 시작"
+        check("v15 desktop home: two CTAs — 경쟁사 맞대결 1분 압박 시작 (#btn-rival-start primary ink) + 1분 음성 답변 시작 (#btn-voice-start outline) + keyboard/demo links, zero 🎙 emoji",
+              page.inner_text("#btn-rival-start").strip() == "경쟁사 맞대결 1분 압박 시작"
+              and page.inner_text("#btn-voice-start").strip() == "1분 음성 답변 시작"
               and page.inner_text("#btn-type-start").strip() == "키보드로 60초 연습"
               and page.inner_text("#btn-demo-grade").strip() == "예시 답변으로 채점 미리보기"
-              and page.locator("#btn-focus-start").count() == 0)
+              and page.locator("#btn-focus-start").count() == 0
+              and "🎙" not in page.inner_text("#view-home"))
         vh = page.locator("#view-home").bounding_box()
         tb = page.locator("#tabbar").bounding_box()
-        check("v14 desktop home: serene E-ink column (≤620px) — every home block fits above the fixed tab bar (no scroll)",
-              vh is not None and vh["width"] <= 620 and vh["y"] + vh["height"] <= tb["y"] + 1
-              and page.evaluate("document.documentElement.scrollHeight") <= 800, (vh, tb))
+        grid_cols = page.evaluate("getComputedStyle(document.querySelector('.home-grid')).gridTemplateColumns")
+        check("v15 desktop home: 2-column print grid (≥900px, ≤1000px) — left focus/CTAs + right findings/rival log, all above the fixed tab bar, no horizontal overflow",
+              vh is not None and vh["width"] <= 1000 and vh["y"] + vh["height"] <= tb["y"] + 1
+              and len(grid_cols.split()) == 2 and page.evaluate("document.documentElement.scrollWidth") <= 1280, (vh, tb, grid_cols))
+        find_txt = page.inner_text("#home-findings")
+        check("v15 desktop home: 3 real-data findings printed on home — 스포애니 68.8%p · KT/LG유플러스 100.0% · 컴포즈커피 4.4배 with formulas + 7 GenRank 원본 ↗ links",
+              page.locator(".efind-item").count() == 3
+              and all(x in find_txt for x in ("스포애니", "68.8%p", "Gemini 24/32 (75.0%)", "네이버 AI탭 2/32 (6.2%)",
+                                              "KT", "LG유플러스", "100.0%", "103 ÷ 합집합 103",
+                                              "컴포즈커피", "4.4배", "194.1점 ÷ 44.4점", "6계단"))
+              and page.locator("#home-findings .gr-link").count() == 7
+              and page.locator("#home-findings .gr-link").first.get_attribute("href") == "https://www.genrank.com/ko-kr/e/%EC%8A%A4%ED%8F%AC%EC%95%A0%EB%8B%88",
+              find_txt[:200])
+        check("v15 desktop home: rival practice log + weak-question review list quietly at home bottom (empty state)",
+              "맞대결 기록 없음" in page.inner_text("#rival-log-summary") and page.locator("#rival-weak-list .rweak").count() == 0)
         tab_labels = [t.strip() for t in page.locator(".tabbar__btn span").all_inner_texts()]
         check("v14 tabbar: 4 fixed tabs 홈 / 회사 / 발견 / 내 기록 + thin-stroke inline SVG icons, 홈 active with top line",
               tab_labels == ["홈", "회사", "발견", "내 기록"] and page.locator(".tabbar svg").count() == 4
               and page.locator("#tab-home.is-active").count() == 1 and page.get_attribute("#tab-home", "aria-current") == "page"
               and page.evaluate("getComputedStyle(document.querySelector('#tab-home'), '::before').content") != "none", tab_labels)
-        check("v14 desktop home: E-ink tokens — paper #f4f2ec, tile #e2e0d8, ink CTA #1f1f1d, zero shadows",
+        check("v15 desktop home: E-ink tokens — paper #f4f2ec, primary ink CTA #1f1f1d, outline voice CTA card #fbf9f4, zero shadows, zero blue/gradient",
               page.evaluate("getComputedStyle(document.querySelector('.ewrap')).backgroundColor") == "rgb(244, 242, 236)"
-              and page.evaluate("getComputedStyle(document.querySelector('.etile')).backgroundColor") == "rgb(226, 224, 216)"
-              and page.evaluate("getComputedStyle(document.querySelector('#btn-voice-start')).backgroundColor") == "rgb(31, 31, 29)"
-              and page.evaluate("getComputedStyle(document.querySelector('.etile')).boxShadow") == "none"
-              and page.evaluate("getComputedStyle(document.querySelector('#btn-voice-start')).boxShadow") == "none")
+              and page.evaluate("getComputedStyle(document.querySelector('#btn-rival-start')).backgroundColor") == "rgb(31, 31, 29)"
+              and page.evaluate("getComputedStyle(document.querySelector('#btn-voice-start')).backgroundColor") == "rgb(251, 249, 244)"
+              and page.evaluate("getComputedStyle(document.querySelector('.efind-item')).boxShadow") == "none"
+              and page.evaluate("getComputedStyle(document.querySelector('#btn-rival-start')).boxShadow") == "none")
         # inline date picker → D-4
         page.click("#hero-dday-btn")
         page.wait_for_timeout(120)
@@ -478,7 +492,7 @@ def main() -> int:
         page.click("#vf-btn-home")
         page.wait_for_selector("#view-home:not([hidden])")
         page.wait_for_timeout(250)
-        check("v14 home after voice attempts: tiles updated — 실전 답변 수 3 · 평균 키워드 적중 58%",
+        check("v15 home after voice attempts: ledger updated — 실전 답변 3회 · 평균 키워드 적중 58%",
               page.inner_text("#stat-answers").strip() == "3" and page.inner_text("#stat-hit").strip() == "58%",
               (page.inner_text("#stat-answers"), page.inner_text("#stat-hit")))
         check("v14 desktop home: zero JS errors after voice flow", not errors, errors)
@@ -898,14 +912,15 @@ def main() -> int:
         check(f"v14 returning home: giant {dday_text('2026-12-26')} + 2026년 12월 26일 면접 subtitle",
               page.inner_text("#hero-dday").strip() == dday_text("2026-12-26") and page.inner_text("#hero-dday-btn").strip() == "2026년 12월 26일 면접",
               (page.inner_text("#hero-dday"), page.inner_text("#hero-dday-btn")))
-        ret_vals = [t.strip() for t in page.locator(".etile__num").all_inner_texts()]
-        check("v14 returning home: tiles — 연속 훈련일 1 · 실전 답변 수 3 · 평균 키워드 적중 58%",
+        ret_vals = [page.inner_text(s).strip() for s in ("#stat-streak", "#stat-answers", "#stat-hit")]
+        check("v15 returning home: ledger — 연속 훈련일 1 · 실전 답변 3회 · 평균 키워드 적중 58%",
               ret_vals == ["1", "3", "58%"], ret_vals)
-        check("v14 returning home: focus block SK하이닉스 · GenRank 실측 line · GenRank 원본 ↗ · 🎙 1분 음성 답변 시작 CTA",
+        check("v15 returning home: focus block SK하이닉스 · GenRank 실측 line · GenRank 원본 ↗ · 경쟁사 맞대결 1분 압박 시작 + 1분 음성 답변 시작 CTAs",
               page.inner_text("#focus-name").strip() == "SK하이닉스"
               and "묶임 61.9%" in page.inner_text("#focus-ev-text")
               and page.get_attribute("#focus-gr", "href") == sk["gr_url"]
-              and page.inner_text("#btn-voice-start").strip() == "🎙 1분 음성 답변 시작", page.inner_text("#focus-company"))
+              and page.inner_text("#btn-rival-start").strip() == "경쟁사 맞대결 1분 압박 시작"
+              and page.inner_text("#btn-voice-start").strip() == "1분 음성 답변 시작", page.inner_text("#focus-company"))
         rvh = page.locator("#view-home").bounding_box(); rtb = page.locator("#tabbar").bounding_box()
         check("v13e returning home: still ONE serene screen above the tab bar (bottom ≤ tabbar top)",
               rvh is not None and rvh["y"] + rvh["height"] <= rtb["y"] + 1, (rvh, rtb))
@@ -1507,11 +1522,12 @@ def main() -> int:
         rtb2 = rp.locator("#tabbar").bounding_box()
         check("v13e seeded returning home: serene single screen above tab bar (bottom ≤ tabbar top)",
               rb is not None and rb["y"] + rb["height"] <= rtb2["y"] + 1, (rb, rtb2))
-        check(f"v14 seeded returning home: giant {dday_text('2026-12-26')} · SK하이닉스 · 연속 훈련일 2 · 실전 답변 수 0 · 🎙 1분 음성 답변 시작 CTA",
+        check(f"v15 seeded returning home: giant {dday_text('2026-12-26')} · SK하이닉스 · 연속 훈련일 2 · 실전 답변 0회 · rival + voice CTAs",
               rp.inner_text("#hero-dday").strip() == dday_text("2026-12-26") and rp.inner_text("#hero-dday-btn").strip() == "2026년 12월 26일 면접"
               and rp.inner_text("#focus-name").strip() == "SK하이닉스" and rp.inner_text("#stat-answers").strip() == "0"
               and rp.inner_text("#stat-hit").strip() == "0%" and rp.inner_text("#stat-streak").strip() == "2"
-              and rp.inner_text("#btn-voice-start").strip() == "🎙 1분 음성 답변 시작",
+              and rp.inner_text("#btn-rival-start").strip() == "경쟁사 맞대결 1분 압박 시작"
+              and rp.inner_text("#btn-voice-start").strip() == "1분 음성 답변 시작",
               rp.inner_text("#view-home")[:300])
         rp.click("#tab-records")
         rp.wait_for_timeout(200)
@@ -1612,23 +1628,23 @@ def main() -> int:
         # ---- v13-e mobile home: ONE serene screen with generous paper space, everything above the tab bar
         mvh = mp.locator("#view-home").bounding_box()
         mtb = mp.locator("#tabbar").bounding_box()
-        check("v13e mobile home: single-screen calm — #view-home ends above the fixed tab bar (no scroll needed, docHeight 844)",
-              mvh is not None and mvh["y"] + mvh["height"] <= mtb["y"] + 1
-              and mp.evaluate("document.documentElement.scrollHeight") <= 844
-              and mp.evaluate("window.scrollY") == 0, (mvh, mtb))
-        blocks = mp.eval_on_selector_all("#view-home .statusbar, #hero-dday, #home-tiles, #focus-company, #btn-voice-start",
+        check("v15 mobile home: first screen (390×844, scrollY 0) — scrollable editorial page, no horizontal overflow, both CTAs visible above the tab bar",
+              mp.evaluate("document.documentElement.scrollWidth") <= 390 and mp.evaluate("window.scrollY") == 0
+              and mp.evaluate("document.documentElement.scrollHeight") > 844, (mvh, mtb))
+        blocks = mp.eval_on_selector_all("#view-home .statusbar, #hero-dday, #home-ledger, #focus-company, #btn-rival-start, #btn-voice-start",
                                          "els => els.map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom), Math.round(r.height)]; })")
-        check("v14 mobile home: status bar · title · giant D-day · 3 tiles · focus block · 🎙 CTA all visible in the 390×844 first screen",
-              all(0 <= b[0] and b[1] <= 778 and b[2] > 0 for b in blocks) and blocks[1][2] >= 70, blocks)
-        tile_labels = [t.strip() for t in mp.locator(".etile__label").all_inner_texts()]
-        check("v14 mobile home: 3 flat tiles 연속 훈련일 / 실전 답변 수 / 평균 키워드 적중 + focus SK하이닉스 GenRank 실측 line + GenRank 원본 ↗",
-              tile_labels == ["연속 훈련일", "실전 답변 수", "평균 키워드 적중"]
+        check("v15 mobile home: status bar · giant D-day · ledger · focus block · 경쟁사 맞대결 CTA · 1분 음성 CTA all visible in the 390×844 first screen",
+              len(blocks) == 6 and all(0 <= b[0] and b[1] <= 778 and b[2] > 0 for b in blocks) and blocks[1][2] >= 70, blocks)
+        check("v15 mobile home: zero KPI tiles, zero 🎙 — ledger line + focus SK하이닉스 GenRank 실측 line + GenRank 원본 ↗ + two CTAs",
+              mp.locator(".etile").count() == 0 and "🎙" not in mp.inner_text("#view-home")
+              and " ".join(mp.inner_text("#home-ledger").split()).startswith("연속 훈련일")
               and mp.inner_text("#focus-name").strip() == "SK하이닉스"
               and "이번 주 1위 · 160.1점" in mp.inner_text("#focus-ev-text") and "61.9%" in mp.inner_text("#focus-ev-text")
               and mp.inner_text("#focus-gr").strip() == "GenRank 원본 ↗"
-              and mp.inner_text("#btn-voice-start").strip() == "🎙 1분 음성 답변 시작")
-        tap_bad = mp.eval_on_selector_all(".tabbar__btn, #btn-voice-start, #hero-dday-btn, #btn-type-start, #btn-demo-grade", "els => els.filter(e => e.offsetParent && e.getBoundingClientRect().height < 40).map(e => e.textContent.trim().slice(0,20))")
-        check("v14 mobile home: primary controls ≥40/44px touch target (voice CTA 50px · tabbar 48px+)", not tap_bad, tap_bad)
+              and mp.inner_text("#btn-rival-start").strip() == "경쟁사 맞대결 1분 압박 시작"
+              and mp.inner_text("#btn-voice-start").strip() == "1분 음성 답변 시작")
+        tap_bad = mp.eval_on_selector_all(".tabbar__btn, #btn-rival-start, #btn-voice-start, #hero-dday-btn, #btn-type-start, #btn-demo-grade", "els => els.filter(e => e.offsetParent && e.getBoundingClientRect().height < 40).map(e => e.textContent.trim().slice(0,20))")
+        check("v15 mobile home: primary controls ≥40/44px touch target (two CTAs 50px · tabbar 48px+)", not tap_bad, tap_bad)
         check("v13e mobile home: 4-tab bar labels 홈 / 회사 / 발견 / 내 기록 with thin SVG icons",
               [t.strip() for t in mp.locator(".tabbar__btn span").all_inner_texts()] == ["홈", "회사", "발견", "내 기록"]
               and mp.locator(".tabbar svg").count() == 4)
@@ -1785,15 +1801,17 @@ def main() -> int:
         # ---- 회사 tab: 144 voice buttons + GenRank 원본 link per row
         vp.click("#tab-companies")
         vp.wait_for_timeout(150)
-        check("v14 회사 tab: every one of 144 rows has 🎙 1분 음성 button + GenRank 원본 ↗ link to that brand's gr_url",
+        check("v15 회사 tab: every one of 144 rows has 1분 음성 button (zero 🎙) + GenRank 원본 ↗ link to that brand's gr_url",
               vp.locator("#company-list .company-voice").count() == 144 and vp.locator("#company-list .gr-mini").count() == 144
               and vp.locator("#company-list .gr-mini").first.get_attribute("href") == sk["gr_url"]
-              and vp.locator("#company-list .gr-mini").first.inner_text().strip() == "GenRank 원본 ↗")
+              and vp.locator("#company-list .gr-mini").first.inner_text().strip() == "GenRank 원본 ↗"
+              and vp.locator("#company-list .company-voice").first.inner_text().strip() == "1분 음성"
+              and "🎙" not in vp.inner_text("#view-companies"))
         vp.locator('#company-list .company-voice[data-company-id="sk-hynix"]').first.click()
         vp.wait_for_selector("#voice-view:not([hidden])")
         vp.wait_for_timeout(200)
         assert_no_overflow(vp, "mobile v14 voice session")
-        check("v14 회사 tab: 🎙 1분 음성 button starts that company's 60s voice session (SK하이닉스 question · ko-KR · interim · continuous)",
+        check("v15 회사 tab: 1분 음성 button starts that company's 60s voice session (SK하이닉스 question · ko-KR · interim · continuous)",
               "SK하이닉스" in vp.inner_text("#voice-question") and "Samsung Electronics" in vp.inner_text("#voice-question")
               and vp.evaluate("window.__sr.lang") == "ko-KR" and vp.evaluate("window.__sr.interimResults") is True
               and vp.evaluate("window.__sr.continuous") is True and vp.inner_text("#voice-mode-tag").startswith("질문 · 음성 모드"),
@@ -1893,7 +1911,7 @@ def main() -> int:
         # ---- 발견 tab: 이 수치로 1분 답변 연습하기 → 치지직 voice session
         vp.click("#tab-discoveries")
         vp.wait_for_timeout(200)
-        check("v14 발견 tab: 4× 🎙 이 수치로 1분 답변 연습하기 + matrix GenRank 실측 line with GenRank 원본 ↗ (focus company gr_url)",
+        check("v15 발견 tab: 4× 이 수치로 1분 답변 연습하기 (zero 🎙) + matrix GenRank 실측 line with GenRank 원본 ↗ (focus company gr_url)",
               vp.locator("#view-discoveries .disc-voice-link").count() == 4
               and vp.get_attribute("#disc-pm-link", "href") == sk["gr_url"]
               and "이번 주 1위 · 160.1점" in vp.inner_text("#disc-pos-ev") and "GenRank 원본 ↗" == vp.inner_text("#disc-pm-link").strip())
@@ -1921,7 +1939,7 @@ def main() -> int:
         vp.click("#rec-btn-voice")
         vp.wait_for_selector("#voice-view:not([hidden])")
         vp.wait_for_timeout(150)
-        check("v14 내 기록: 🎙 1분 음성 답변 시작 resumes with the current focus company (치지직)",
+        check("v15 내 기록: 1분 음성 답변 시작 resumes with the current focus company (치지직)",
               "치지직" in vp.inner_text("#voice-question"), vp.inner_text("#voice-question")[:60])
         vp.click("#voice-back")
         vp.wait_for_timeout(150)
@@ -1974,6 +1992,283 @@ def main() -> int:
               "if DOWNLOADS.is_dir():" in vsrc and "downloads/" not in app_js_src
               and "api.genrank.com" not in app_js_src and "/api/v2/" not in app_js_src)
 
+        # =============================================================
+        # H. v15 — 경쟁사 맞대결 1분 압박 모드 · 실측 발견 3건 · 오류 대체 입력 · 약점 질문
+        # =============================================================
+        spo = brand_of(snapshot, "services-fitness-gyms", "스포애니")
+        kt = brand_of(snapshot, "services-telecom-mobile", "KT")
+        lgu = brand_of(snapshot, "services-telecom-mobile", "LG유플러스")
+        comp = brand_of(snapshot, "places-cafes", "컴포즈커피")
+        cats_gr = {c["key"]: c["gr_url"] for c in snapshot["categories"]}
+        xctx = browser.new_context(viewport={"width": 1280, "height": 800}, locale="ko-KR",
+                                   permissions=["clipboard-read", "clipboard-write"])
+        xctx.add_init_script(FAKE_SR_JS)
+        xp = xctx.new_page()
+        xerrs: list[str] = []
+        xp.on("pageerror", lambda e: xerrs.append("pageerror: " + str(e)))
+        xp.on("console", lambda m: xerrs.append("console: " + m.text) if m.type == "error" else None)
+        xp.goto(base + "/index.html", wait_until="networkidle")
+        xp.wait_for_timeout(250)
+
+        # ---- findings visible on home (no tab click) ----
+        m1 = xp.locator("#finding-model_gap")
+        m2 = xp.locator("#finding-co_lock")
+        m3 = xp.locator("#finding-topic_gap")
+        check("v15 home findings: #home-findings visible on load (not a hidden tab) — 3 facts with 2/2/3 = 7 GenRank 원본 ↗ links to the exact brand/category pages",
+              xp.locator("#home-findings").is_visible() and xp.locator(".efind-item").count() == 3
+              and m1.locator(".gr-link").count() == 2 and m2.locator(".gr-link").count() == 2 and m3.locator(".gr-link").count() == 3
+              and m1.locator(".gr-link").first.get_attribute("href") == spo["gr_url"]
+              and m1.locator(".gr-link").nth(1).get_attribute("href") == cats_gr["services-fitness-gyms"]
+              and m2.locator(".gr-link").first.get_attribute("href") == kt["gr_url"]
+              and m2.locator(".gr-link").nth(1).get_attribute("href") == lgu["gr_url"]
+              and m3.locator(".gr-link").first.get_attribute("href") == comp["gr_url"]
+              and m3.locator(".gr-link").nth(1).get_attribute("href") == cats_gr["places-cafes"]
+              and m3.locator(".gr-link").nth(2).get_attribute("href") == cats_gr["products-food-coffee"],
+              (m1.inner_text()[:120], m2.inner_text()[:120], m3.inner_text()[:120]))
+        f1 = " ".join(m1.inner_text().split())
+        f2 = " ".join(m2.inner_text().split())
+        f3 = " ".join(m3.inner_text().split())
+        check("v15 home findings: exact real numbers & formulas — 스포애니 68.8%p (Gemini 24/32 75.0% − 네이버 AI탭 2/32 6.2%, 5곳 1위, 네이버 AI탭 4위) · KT/LG유플러스 100.0% (103 ÷ 103 (103+103−103), 중앙값 94.7% +5.3%p) · 컴포즈커피 4.4배 (194.1 ÷ 44.4, 1위↔7위 6계단)",
+              all(x in f1 for x in ("68.8%p", "Gemini 24/32 (75.0%)", "네이버 AI탭 2/32 (6.2%)", "5곳에서 1위", "4위(6.2%)", "헬스장 1위"))
+              and all(x in f2 for x in ("100.0%", "함께 언급 103 ÷ 합집합 103 (103 + 103 − 103)", "중앙값 94.7% 대비 +5.3%p", "단독으로 나오지 않았습니다"))
+              and all(x in f3 for x in ("4.4배", "194.1점 ÷ 44.4점", "순위 차 1위 ↔ 7위 = 6계단", "카페 및 베이커리", "커피")), (f1, f2, f3))
+
+        # ---- rival briefing ----
+        xp.click("#btn-rival-start")
+        xp.wait_for_selector("#rival-view:not([hidden])")
+        xp.wait_for_timeout(250)
+        check("v15 rival briefing: question = SK하이닉스 지원자님, Samsung Electronics 말고 꼭 SK하이닉스여야 하는 이유를 60초 안에 말씀해 보세요. + 실측 data line + GenRank 원본 ↗",
+              xp.inner_text("#rival-question").strip() == "SK하이닉스 지원자님, Samsung Electronics 말고 꼭 SK하이닉스여야 하는 이유를 60초 안에 말씀해 보세요."
+              and "이번 주 기업 1위 · 160.1점 · ‘Samsung Electronics’와 함께 언급 39답변(묶임 61.9%) · 최근 4주 +3.4% 안정형" in xp.inner_text("#rival-data")
+              and xp.get_attribute("#rival-gr-link", "href") == sk["gr_url"]
+              and xp.inner_text("#rival-mode-tag").strip() == "경쟁사 맞대결 · Samsung Electronics"
+              and "왜 거기 말고 우리죠?" in xp.inner_text("#rival-view"),
+              xp.inner_text("#rival-question"))
+        rows_txt = {}
+        for rk in ("index", "momentum", "top_model", "solo", "shared", "total"):
+            rows_txt[rk] = " ".join(xp.inner_text(f'#rival-table tbody tr[data-row="{rk}"]').split())
+        check("v15 rival table: 6 real comparison rows with winner marks — index 1위 160.1점(우리 우위) vs 3위 127.1점 / momentum 안정형 +3.4% vs 급상승형 +35.1%(경쟁사 우위) / top_model 구글 AI 개요 11/24 45.8% vs 13/24 54.2%",
+              xp.locator("#rival-table tbody tr").count() == 6
+              and "1위 · 160.1점" in rows_txt["index"] and "3위 · 127.1점" in rows_txt["index"] and "우리 우위" in rows_txt["index"]
+              and "안정형 +3.4%" in rows_txt["momentum"] and "급상승형 +35.1%" in rows_txt["momentum"] and "경쟁사 우위" in rows_txt["momentum"]
+              and "구글 AI 개요 11/24 (45.8%)" in rows_txt["top_model"] and "구글 AI 개요 13/24 (54.2%)" in rows_txt["top_model"] and "경쟁사 우위" in rows_txt["top_model"],
+              rows_txt)
+        check("v15 rival table: solo 11답변 단독 vs 13답변 단독 (경쟁사 우위) · shared 39/63답변 61.9% (공통) · total 46/144 31.9% vs 48/144 33.3% · each row has its own GenRank 원본 ↗ (6 + 2 header = 8)",
+              "11답변 단독" in rows_txt["solo"] and "13답변 단독" in rows_txt["solo"] and "경쟁사 우위" in rows_txt["solo"]
+              and "39/63답변 · 61.9%" in rows_txt["shared"] and "공통" in rows_txt["shared"]
+              and "46/144 (31.9%)" in rows_txt["total"] and "48/144 (33.3%)" in rows_txt["total"]
+              and xp.locator("#rival-table tbody tr .rcmp__link").count() == 6
+              and xp.locator("#rival-table thead .rcmp__link").count() == 2
+              and xp.locator("#rival-table tbody tr .rcmp__link").first.get_attribute("href") == sk["gr_url"]
+              and xp.get_attribute("#rival-table tbody tr[data-row='shared'] .rcmp__link", "href") == sam["gr_url"]
+              and "묶임 지수 61.9% = 함께 언급 39 ÷ 합집합 63 (50 + 52 − 39)" in " ".join(xp.inner_text("#rival-table-host").split()),
+              rows_txt)
+        check("v15 rival briefing: actions 60초 말하기 시작 (primary) · 타이핑으로 답하기 · 예시 답변으로 채점 미리보기; no horizontal overflow on desktop",
+              xp.inner_text("#rival-start-voice").strip() == "60초 말하기 시작"
+              and xp.inner_text("#rival-start-type").strip() == "타이핑으로 답하기"
+              and xp.inner_text("#rival-demo").strip() == "예시 답변으로 채점 미리보기"
+              and xp.evaluate("document.documentElement.scrollWidth") <= 1280
+              and "🎙" not in xp.inner_text("#rival-view"))
+
+        # ---- rival demo → report 90 · 맞대결 압승 ----
+        xp.click("#rival-demo")
+        xp.wait_for_selector("#rival-report-view:not([hidden])")
+        xp.wait_for_timeout(300)
+        check("v15 rival demo: 90점 · 맞대결 압승 · 첫 시도 · SK하이닉스 vs Samsung Electronics · 음성/예시 label",
+              xp.inner_text("#rf-title").strip() == "SK하이닉스 vs Samsung Electronics"
+              and xp.inner_text("#rf-score").strip() == "90" and xp.inner_text("#rf-verdict").strip() == "맞대결 압승"
+              and "첫 시도" in xp.inner_text("#rf-delta") and "예시 답변" in xp.inner_text("#rf-meta"),
+              (xp.inner_text("#rf-score"), xp.inner_text("#rf-verdict"), xp.inner_text("#rf-delta")))
+        check("v15 rival report: 5/5 내 회사 고유 실측 키워드 적중 (회사명 8 · 순위·점수 12 · 4주 흐름 10 · 강세 모델 10 · 단독 언급·묶임 15) each with 실측 evidence + GenRank 원본 ↗; 뻔한 답변 0개",
+              xp.locator("#rf-kw-list .kw").count() == 5 and xp.locator("#rf-kw-list .kw.is-hit").count() == 5
+              and xp.locator("#rf-kw-list .kw.is-miss").count() == 0
+              and all(x in xp.inner_text("#rf-kw-list") for x in ("회사명 · 8점", "순위·점수 · 12점", "4주 흐름 · 10점", "강세 모델 · 10점", "단독 언급·묶임 · 15점"))
+              and all(x in xp.inner_text("#rf-kw-list") for x in ("SK하이닉스", "1위 · 160.1점", "안정형 +3.4%", "구글 AI 개요 11/24 (45.8%)", "단독 11답변 · 묶임 61.9%"))
+              and xp.locator("#rf-kw-list .kw .kw__link").count() == 5
+              and xp.locator("#rf-kw-list .kw .kw__link").first.get_attribute("href") == sk["gr_url"]
+              and "뻔한 답변 0개" in xp.inner_text("#rf-generic-body"))
+        check("v15 rival report: follow-up question + 3-sentence differentiation draft + next actions (retry primary / voice / weak / copy / home) + source GenRank 원본 ↗",
+              "한 가지만 더 말해 보세요" in xp.inner_text("#rf-followup-q")
+              and xp.locator("#rf-draft-list li").count() == 3
+              and "Samsung Electronics" in xp.inner_text("#rf-draft-list") and "SK하이닉스" in xp.inner_text("#rf-draft-list")
+              and all(xp.locator(sel).is_visible() for sel in ("#rf-btn-retry", "#rf-btn-voice", "#rf-btn-weak", "#rf-btn-copy", "#rf-btn-home"))
+              and xp.inner_text("#rf-btn-retry").strip() == "같은 맞대결 60초 다시 도전"
+              and xp.get_attribute("#rf-src-gr", "href") == sk["gr_url"])
+        rv_store = xp.evaluate(f"() => JSON.parse(localStorage.getItem('{STORE_KEY}')).rival")
+        check("v15 localStorage: demo rival attempt stored in rival.attempts (score 90 · hits 5 · ownEvidenceHits 4 · mode demo) and rival.weak stays empty",
+              len(rv_store["attempts"]) == 1 and rv_store["attempts"][0]["score"] == 90 and rv_store["attempts"][0]["hits"] == 5
+              and rv_store["attempts"][0]["ownEvidenceHits"] == 4 and rv_store["attempts"][0]["mode"] == "demo"
+              and rv_store["attempts"][0]["rivalName"] == "Samsung Electronics" and len(rv_store["weak"]) == 0, rv_store)
+
+        # ---- retry → rival voice session with live transcript ----
+        xp.click("#rf-btn-retry")
+        xp.wait_for_selector("#voice-view:not([hidden])")
+        xp.wait_for_timeout(300)
+        check("v15 rival voice session: tag 맞대결 · 음성 모드 · 60초 + eyebrow 경쟁사 맞대결 질문 + same rival question + facts line (5 real numbers)",
+              xp.inner_text("#voice-mode-tag").strip().startswith("맞대결 · 음성 모드 · 60초")
+              and xp.inner_text("#voice-eyebrow-label").strip() == "경쟁사 맞대결 질문"
+              and xp.inner_text("#voice-question").strip() == "SK하이닉스 지원자님, Samsung Electronics 말고 꼭 SK하이닉스여야 하는 이유를 60초 안에 말씀해 보세요."
+              and xp.locator("#voice-rival-facts").is_visible()
+              and all(x in xp.inner_text("#voice-rival-facts") for x in ("1위 · 160.1점", "최근 4주 +3.4% 안정형", "구글 AI 개요 11/24 (45.8%)", "단독 11답변 (묶임 39/63답변 · 61.9%)")),
+              xp.inner_text("#voice-rival-facts"))
+        xp.evaluate("""() => window.__sr.emit([
+            Object.assign([{ transcript: '저는 업계 1위 기업 SK하이닉스를 선택했습니다. 이번 주 1위이고 160.1점입니다. ' }], { isFinal: true }),
+            Object.assign([{ transcript: '구글 AI 개요에서 11/24, 45.8%로 언급됐고 단독 언급도 11답변입니다. ' }], { isFinal: true }),
+            Object.assign([{ transcript: '삼성전자 말고 SK하이닉스여야 하는 이유는 이 수치 때문이고, 복지가 좋은 회사라고 생각합니다. 그래서 지원했습니다.' }], { isFinal: true })
+        ])""")
+        xp.wait_for_timeout(120)
+        xp.evaluate("window.__abd.voice.skip(33)")
+        xp.wait_for_timeout(120)
+        xp.click("#voice-stop")
+        xp.wait_for_selector("#rival-report-view:not([hidden])")
+        xp.wait_for_timeout(300)
+        gen_txt = " ".join(xp.inner_text("#rf-generic-body").split())
+        check("v15 rival voice answer: 75점 · 차별화 통함 · 4/5 hits (4주 흐름 miss) · 뻔한 답변 3개(업계 1위·복지가 좋다·좋은 회사) −15점 · delta −15 (90 → 75)",
+              xp.inner_text("#rf-score").strip() == "75" and xp.inner_text("#rf-verdict").strip() == "차별화 통함"
+              and xp.locator("#rf-kw-list .kw.is-hit").count() == 4 and xp.locator("#rf-kw-list .kw.is-miss").count() == 1
+              and "4주 흐름" in xp.locator("#rf-kw-list .kw.is-miss").inner_text()
+              and all(x in gen_txt for x in ("업계 1위", "복지가 좋다", "좋은 회사", "뻔한 답변 감점 −15점"))
+              and "이전 시도 대비 -15점 (90 → 75)" in xp.inner_text("#rf-delta")
+              and "최근 4주" in xp.inner_text("#rf-followup-q"),
+              (xp.inner_text("#rf-score"), xp.inner_text("#rf-verdict"), xp.inner_text("#rf-delta"), gen_txt[:120]))
+        rv_store2 = xp.evaluate(f"() => JSON.parse(localStorage.getItem('{STORE_KEY}')).rival")
+        check("v15 localStorage: voice rival attempt appended (attempts=2, newest 75 first, mode voice, sec 27) · weak stays 0 (75 ≥ 70, evidence ≥ 2, contrast)",
+              len(rv_store2["attempts"]) == 2 and rv_store2["attempts"][0]["score"] == 75 and rv_store2["attempts"][0]["mode"] == "voice"
+              and rv_store2["attempts"][0]["sec"] == 27 and len(rv_store2["weak"]) == 0, rv_store2)
+
+        # ---- copy draft ----
+        xp.click("#rf-btn-copy")
+        xp.wait_for_timeout(200)
+        clip = xp.evaluate("() => navigator.clipboard.readText()")
+        check("v15 rival report: 차별화 초안 복사 puts the 3-sentence draft on the clipboard + #rf-msg confirmation",
+              "SK하이닉스" in clip and "Samsung Electronics" in clip and "실측" in clip or ("SK하이닉스" in clip and "차별화" in clip)
+              and "복사했어요" in xp.inner_text("#rf-msg"), clip[:120])
+
+        # ---- low answer → weak question saved → home log ----
+        xp.click("#rf-btn-retry")
+        xp.wait_for_selector("#voice-view:not([hidden])")
+        xp.wait_for_timeout(250)
+        xp.evaluate("window.__abd.voice.toType('user')")
+        xp.wait_for_timeout(150)
+        xp.fill("#voice-textarea", "저는 SK하이닉스를 선택했습니다. 복지가 좋은 회사라고 생각합니다.")
+        xp.wait_for_timeout(120)
+        xp.click("#voice-stop")
+        xp.wait_for_selector("#rival-report-view:not([hidden])")
+        xp.wait_for_timeout(250)
+        low_score = int(xp.inner_text("#rf-score").strip())
+        low_store = xp.evaluate(f"() => JSON.parse(localStorage.getItem('{STORE_KEY}')).rival")
+        check("v15 weak question: a low rival answer (cliché + missing evidence) is auto-saved to rival.weak with lastScore/bestScore/missing",
+              low_score < 70 and len(low_store["weak"]) == 1
+              and low_store["weak"][0]["brandName"] == "SK하이닉스" and low_store["weak"][0]["rivalName"] == "Samsung Electronics"
+              and low_store["weak"][0]["lastScore"] == low_score and low_store["weak"][0]["bestScore"] == low_score
+              and len(low_store["weak"][0]["missing"]) >= 1, (low_score, low_store["weak"]))
+        xp.click("#rf-btn-weak")
+        xp.wait_for_timeout(150)
+        check("v15 weak question: #rf-btn-weak reports it is already saved in the weak list", "이미 약점 질문에 저장" in xp.inner_text("#rf-msg"), xp.inner_text("#rf-msg"))
+        xp.click("#rf-btn-home")
+        xp.wait_for_selector("#view-home:not([hidden])")
+        xp.wait_for_timeout(250)
+        log_txt = xp.inner_text("#rival-log-summary")
+        check("v15 home rival log: 맞대결 연습 3회 · 최고 90점 · 약점 질문 1개 · 기록한 날 1일 + 1 weak row (SK하이닉스 vs Samsung Electronics · 이 질문 다시 도전 →)",
+              "맞대결 연습 3회" in log_txt and "최고 90점" in log_txt and "약점 질문 1개" in log_txt and "기록한 날 1일" in log_txt
+              and xp.locator("#rival-weak-list .rweak").count() == 1
+              and "SK하이닉스 vs Samsung Electronics" in xp.inner_text("#rival-weak-list .rweak")
+              and "이 질문 다시 도전" in xp.inner_text("#rival-weak-list .rweak__btn"), log_txt)
+        xp.click("#rival-weak-list .rweak__btn")
+        xp.wait_for_selector("#rival-view:not([hidden])")
+        xp.wait_for_timeout(200)
+        check("v15 weak question retry: 이 질문 다시 도전 → opens the same rival briefing (SK하이닉스 question) in rival view",
+              "SK하이닉스 지원자님, Samsung Electronics 말고" in xp.inner_text("#rival-question")
+              and xp.locator("#rival-table tbody tr").count() == 6)
+
+        # ---- no-lock fallback rival (unit via exposed __abd.rival) ----
+        fb = xp.evaluate(r"""() => {
+          function mk(id, name, ms, rank, score) {
+            return { id: id, name: name, rank: rank, score: score, mentions_total: ms[0] + ms[1], trials_total: 48,
+              gr_url: 'https://www.genrank.com/ko-kr/e/' + id, co_top: null, ai_surfaces: 2, ai_surfaces_total: 2,
+              top_surface: { model_id: 'm1', label: 'Model1', mentions: ms[0], trials: 24 },
+              momentum: { label: '안정형', change_pct: 1.0, range_pct: 2.0 },
+              surfaces: [{ model_id: 'm1', label: 'Model1', mentions: ms[0], trials: 24 }, { model_id: 'm2', label: 'Model2', mentions: ms[1], trials: 24 }] };
+          }
+          const cat = { key: 'x', name: '테스트', gr_url: 'https://www.genrank.com/ko-kr/c/x', pool: [mk('a', 'Alpha', [12, 12], 1, 100), mk('b', 'Beta', [11, 11], 2, 90), mk('c', 'Gamma', [2, 2], 3, 20)] };
+          const rv = window.__abd.rival.forBrand(cat, cat.pool[0]);
+          const rows = window.__abd.rival.rows(cat, cat.pool[0]);
+          const q = window.__abd.rival.question(cat, cat.pool[0]);
+          return { name: rv.name, fallback: rv.fallback, hasLock: rv.hasLock, keys: rows.map(r => r.key), q: q.question,
+                   data: q.evidence };
+        }""")
+        check("v15 rival fallback: brand without co_top → same-topic nearest mention-rate profile (Alpha → Beta, fallback true, hasLock false), 4 rows only (no solo/shared), honest auto-match data line",
+              fb["name"] == "Beta" and fb["fallback"] is True and fb["hasLock"] is False
+              and fb["keys"] == ["index", "momentum", "top_model", "total"]
+              and fb["q"] == "Alpha 지원자님, Beta 말고 꼭 Alpha여야 하는 이유를 60초 안에 말씀해 보세요."
+              and "가장 비슷한 ‘Beta’를 자동 매칭" in fb["data"], fb)
+
+        # ---- mic denied inside rival mode → guidance + typing fallback (same timer) ----
+        xp.click("#rival-start-voice")
+        xp.wait_for_selector("#voice-view:not([hidden])")
+        xp.wait_for_timeout(300)
+        xp.evaluate("window.__sr.fail('not-allowed')")
+        xp.wait_for_timeout(300)
+        c0 = float(xp.inner_text("#voice-count"))
+        xp.wait_for_timeout(300)
+        c1 = float(xp.inner_text("#voice-count"))
+        check("v15 rival mic denied (not-allowed): Korean guidance + same-timer 타이핑 60초 모드 auto-switch + textarea visible + 마이크 다시 켜기 button + countdown still ticking",
+              xp.get_attribute("#voice-error", "data-code") == "mic-denied"
+              and "마이크 권한이 거부됐어요" in xp.inner_text("#voice-error")
+              and "타이핑 60초 모드" in xp.inner_text("#voice-mode-tag") and xp.locator("#voice-textarea").is_visible()
+              and xp.locator("#voice-error-mic").is_visible() and c1 < c0, (c0, c1, xp.inner_text("#voice-error")[:80]))
+        xp.click("#voice-error-mic")
+        xp.wait_for_timeout(200)
+        check("v15 rival 마이크 다시 켜기: back to 맞대결 · 음성 모드 with facts line intact, error box hidden, same timer running",
+              xp.inner_text("#voice-mode-tag").strip().startswith("맞대결 · 음성 모드") and xp.locator("#voice-error").is_hidden()
+              and xp.locator("#voice-rival-facts").is_visible() and float(xp.inner_text("#voice-count")) < 60.0)
+        check("v15 desktop rival flow: zero JS errors", not xerrs, xerrs[:4])
+        xctx.close()
+
+        # ---- mobile 390×844 rival flow: overflow 0 on brief + table + report ----
+        xmctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=1, is_mobile=True, has_touch=True,
+                                    permissions=["microphone"], locale="ko-KR")
+        xmctx.add_init_script(FAKE_SR_JS)
+        xm = xmctx.new_page()
+        xmerrs: list[str] = []
+        xm.on("pageerror", lambda e: xmerrs.append("pageerror: " + str(e)))
+        xm.on("console", lambda m: xmerrs.append("console: " + m.text) if m.type == "error" else None)
+        xm.goto(base + "/index.html", wait_until="networkidle")
+        xm.wait_for_timeout(250)
+        assert_no_overflow(xm, "mobile v15 home")
+        check("v15 mobile home: 3 findings appear below the first screen inside #home-findings with formulas and GenRank 원본 ↗ (scroll to #home-findings)",
+              xm.locator("#home-findings .efind-item").count() == 3
+              and xm.locator("#home-findings .gr-link").count() == 7
+              and xm.locator("#home-findings .efind-item__formula").first.is_visible())
+        xm.click("#btn-rival-start")
+        xm.wait_for_selector("#rival-view:not([hidden])")
+        xm.wait_for_timeout(250)
+        assert_no_overflow(xm, "mobile v15 rival briefing")
+        tbl_box = xm.locator("#rival-table").bounding_box()
+        check("v15 mobile rival briefing: table fits 390px (width ≤ 358 · 6 rows · each row GenRank 원본 ↗) and CTAs visible",
+              tbl_box is not None and tbl_box["width"] <= 358 and xm.locator("#rival-table tbody tr").count() == 6
+              and xm.locator("#rival-table tbody tr .rcmp__link").count() == 6
+              and xm.locator("#rival-start-voice").is_visible() and xm.locator("#rival-start-type").is_visible(),
+              tbl_box)
+        xm.click("#rival-start-voice")
+        xm.wait_for_selector("#voice-view:not([hidden])")
+        xm.wait_for_timeout(300)
+        assert_no_overflow(xm, "mobile v15 rival voice session")
+        xm.evaluate("""() => window.__sr.emit([Object.assign([{ transcript: '저는 SK하이닉스를 선택했습니다. 이번 주 1위이고 160.1점입니다. ' }], { isFinal: true })])""")
+        xm.wait_for_timeout(120)
+        xm.evaluate("window.__abd.voice.skip(33)")
+        xm.wait_for_timeout(120)
+        xm.click("#voice-stop")
+        xm.wait_for_selector("#rival-report-view:not([hidden])")
+        xm.wait_for_timeout(300)
+        assert_no_overflow(xm, "mobile v15 rival report")
+        check("v15 mobile rival result: report renders all blocks (5 kw rows · 뻔한 답변 감점 · 꼬리질문 · 3문장 초안 · 5 action buttons) with label 음성 답변, zero JS errors",
+              xm.locator("#rf-kw-list .kw").count() == 5 and "음성 답변" in xm.inner_text("#rf-meta")
+              and xm.locator("#rf-draft-list li").count() == 3
+              and all(xm.locator(s).is_visible() for s in ("#rf-btn-retry", "#rf-btn-voice", "#rf-btn-weak", "#rf-btn-copy", "#rf-btn-home"))
+              and not xmerrs, xmerrs[:3])
+        xmctx.close()
+
         browser.close()
     httpd_root.shutdown()
     httpd_sub.shutdown()
@@ -1981,7 +2276,7 @@ def main() -> int:
 
     passed = sum(1 for _, ok, _ in results if ok)
     failed = [(n, d) for n, ok, d in results if not ok]
-    print(f"\n=== test_playwright v14: {passed}/{len(results)} checks passed ===")
+    print(f"\n=== test_playwright v15: {passed}/{len(results)} checks passed ===")
     if failed:
         print("FAILED:")
         for n, d in failed:

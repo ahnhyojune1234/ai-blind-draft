@@ -1200,7 +1200,7 @@
     } catch (e) { return false; }
   }
   var STORE_OK = storageUsable();
-  function emptyStore() { return { v: 5, wrong: {}, prep: {}, attempts: {}, notes: {}, drills: {}, drafts: {}, voice: { attempts: [], last: null }, activity: { days: {}, lastPct: null, lastAt: null, examDate: '', focus: null } }; }
+  function emptyStore() { return { v: 5, wrong: {}, prep: {}, attempts: {}, notes: {}, drills: {}, drafts: {}, voice: { attempts: [], last: null }, rival: { attempts: [], weak: [] }, activity: { days: {}, lastPct: null, lastAt: null, examDate: '', focus: null } }; }
   function loadStore() {
     if (!STORE_OK) return emptyStore();
     try {
@@ -1218,6 +1218,10 @@
       if (o.voice && typeof o.voice === 'object') {
         s.voice.attempts = Array.isArray(o.voice.attempts) ? o.voice.attempts.slice(0, 60) : [];
         s.voice.last = (o.voice.last && typeof o.voice.last === 'object') ? o.voice.last : null;
+      }
+      if (o.rival && typeof o.rival === 'object') {
+        s.rival.attempts = Array.isArray(o.rival.attempts) ? o.rival.attempts.slice(0, 40) : [];
+        s.rival.weak = Array.isArray(o.rival.weak) ? o.rival.weak.slice(0, 20) : [];
       }
       if (o.activity && typeof o.activity === 'object') {
         s.activity.days = (o.activity.days && typeof o.activity.days === 'object') ? o.activity.days : {};
@@ -1443,6 +1447,8 @@
   var VIEWS = { home: $('#view-home'), companies: $('#view-companies'), discoveries: $('#view-discoveries'), records: $('#view-records') };
   var voiceEl = $('#voice-view');
   var vreportEl = $('#vreport-view');
+  var rivalEl = $('#rival-view');
+  var rivalReportEl = $('#rival-report-view');
   var TAB_KEYS = ['home', 'companies', 'discoveries', 'records'];
   var stateTab = 'home';
   var returnTab = 'home';
@@ -1497,6 +1503,8 @@
     if (drillEl) drillEl.hidden = which !== 'drill';
     if (voiceEl) voiceEl.hidden = which !== 'voice';
     if (vreportEl) vreportEl.hidden = which !== 'vreport';
+    if (rivalEl) rivalEl.hidden = which !== 'rival';
+    if (rivalReportEl) rivalReportEl.hidden = which !== 'rivalreport';
     if (TABBAR) TABBAR.hidden = which !== 'home';
     if (document.body) document.body.classList.toggle('flow-active', which !== 'home');
     renderMobileBar();
@@ -1618,12 +1626,16 @@
     if (cov) { cov.textContent = mono; cov.classList.toggle('efocus__cover--long', mono.length > 2); }
     var nm = $('#focus-name'); if (nm) nm.textContent = brand.name;
     var lk = rivalLockInfo(cat, brand);
+    var rv = rivalFor(cat, brand);
     var meta = $('#focus-meta');
-    if (meta) meta.textContent = dirShortOf(cat) + ' · 경쟁사 ' + (lk.rivalName || '—');
+    if (meta) meta.textContent = dirShortOf(cat) + ' · 경쟁사 ' + (lk.rivalName || rv.name || '—');
     var ev = $('#focus-ev-text'); if (ev) ev.textContent = homeEvidence(cat, brand);
     var gr = $('#focus-gr'); if (gr) gr.setAttribute('href', brand.gr_url || '');
     var cta = $('#btn-voice-start');
     if (cta) cta.setAttribute('data-qid', fc.qid);
+    var rcta = $('#btn-rival-start');
+    if (rcta) rcta.setAttribute('data-qid', fc.qid);
+    renderRivalLog();
   }
   function renderDiscoveriesMatrix() {
     var host = $('#disc-pm-host');
@@ -1715,7 +1727,7 @@
       clear(vlog);
       var atts = voiceAttempts();
       if (!atts.length) {
-        vlog.appendChild(ce('p', 'rec-draft__empty', '아직 1분 음성 답변 기록이 없어요. 홈에서 🎙 1분 음성 답변을 시작하면 점수·키워드 적중·말 빠르기가 여기에 쌓입니다.'));
+        vlog.appendChild(ce('p', 'rec-draft__empty', '아직 1분 음성 답변 기록이 없어요. 홈에서 1분 음성 답변을 시작하면 점수·키워드 적중·말 빠르기가 여기에 쌓입니다.'));
       } else {
         var ul = ce('ul', 'rec-vlist');
         atts.slice(0, 6).forEach(function (a) {
@@ -1767,7 +1779,13 @@
         if (/^\d{4}-\d{2}-\d{2}$/.test(dateEl.value)) setGlobalExamDate(dateEl.value);
       });
     }
-    // v14: ONE primary CTA — 🎙 1분 음성 답변 시작 (+ 키보드 60초 / 예시 1클릭 미리보기, 같은 타이머·채점기)
+    // v15: 「경쟁사 맞대결 — 왜 거기 말고 우리죠?」 opens the side-by-side briefing for the focus company
+    var rStart = $('#btn-rival-start');
+    if (rStart) rStart.addEventListener('click', function () {
+      var fc = focusCompany(); if (!fc) return;
+      openRivalBrief(fc.cat, fc.brand);
+    });
+    // v14: 1분 음성 답변 시작 (+ 키보드 60초 / 예시 1클릭 미리보기, 같은 타이머·채점기)
     var vStart = $('#btn-voice-start');
     if (vStart) vStart.addEventListener('click', function () {
       var fc = focusCompany(); if (!fc) return;
@@ -1979,13 +1997,18 @@
 
   var voiceState = {
     active: false, finished: false, mode: 'voice', demoUsed: false, cat: null, brand: null, profile: null,
-    qid: '', level: 0, question: '', evidence: '', grUrl: '',
+    qid: '', level: 0, question: '', evidence: '', grUrl: '', rival: false, rivalInfo: null,
     startedAt: 0, deadline: 0, elapsedMs: 0, timerId: null,
     recognition: null, recActive: false, recRestarts: 0, finalText: '', interimText: '', hadError: false,
     audioCtx: null, stream: null, meterRaf: null, analyser: null,
     report: null, bubble: ''
   };
   var lastVoiceReport = null;
+  var lastRivalReport = null;
+  function voiceModePrefix() {
+    if (voiceState.rival) return '맞대결' + (voiceState.level > 0 ? ' 꼬리질문' : '');
+    return voiceState.level > 0 ? '꼬리질문' : '질문';
+  }
 
   function voiceAttempts() {
     return (STORE_OK && store.voice && Array.isArray(store.voice.attempts)) ? store.voice.attempts : [];
@@ -2305,7 +2328,7 @@
         voiceState.mode = 'voice'; voiceState.hadError = false; voiceState.recRestarts = 0;
         voiceState.finalText = (ta && ta.value) ? ta.value : voiceState.finalText;
         voiceState.interimText = '';
-        var tag = $('#voice-mode-tag'); if (tag) tag.textContent = (voiceState.level > 0 ? '꼬리질문' : '질문') + ' · 음성 모드 · 60초';
+        var tag = $('#voice-mode-tag'); if (tag) tag.textContent = voiceModePrefix() + ' · 음성 모드 · 60초';
         clear(box); box.hidden = true;
         voiceStartMeter();
         if (!voiceStartRecognition()) switchVoiceToType('unsupported');
@@ -2445,7 +2468,7 @@
     }
     stopVoiceMeter();
     var tag = $('#voice-mode-tag');
-    if (tag) tag.textContent = (voiceState.level > 0 ? '꼬리질문' : '질문') + ' · 타이핑 60초 모드';
+    if (tag) tag.textContent = voiceModePrefix() + ' · 타이핑 60초 모드';
     var mic = $('#voice-mic'); if (mic) mic.hidden = true;
     var tr = $('#voice-transcript'); if (tr) tr.hidden = true;
     var ta = $('#voice-textarea');
@@ -2515,10 +2538,13 @@
     stopVoiceTimer(); stopVoiceRecognition(); stopVoiceMeter(); hideVoiceError();
     var profile = findProfile(cat, brand);
     var level = Number(opts.followup) || 0;
+    var isRival = !!opts.rival;
     var q;
-    if (level > 0) q = buildFollowupQuestion(cat, brand, profile, opts.report || lastVoiceReport || null);
+    if (isRival && level === 0) q = buildRivalQuestion(cat, brand, profile);
+    else if (level > 0) q = buildFollowupQuestion(cat, brand, profile, opts.report || lastVoiceReport || null);
     else q = { question: buildVoiceQuestion(cat, brand, profile), evidence: voiceDataLine(cat, brand), grUrl: brand.gr_url };
     voiceState.active = true; voiceState.finished = false; voiceState.demoUsed = false;
+    voiceState.rival = isRival; voiceState.rivalInfo = isRival ? rivalFor(cat, brand) : null;
     voiceState.cat = cat; voiceState.brand = brand; voiceState.profile = profile;
     voiceState.qid = qidFor(cat, brand); voiceState.level = level;
     voiceState.question = q.question; voiceState.evidence = q.evidence || voiceDataLine(cat, brand);
@@ -2536,7 +2562,13 @@
     var qEl = $('#voice-question'); if (qEl) qEl.textContent = voiceState.question;
     var dEl = $('#voice-data'); if (dEl) dEl.textContent = voiceState.evidence;
     var vgr = $('#voice-gr-link'); if (vgr) vgr.setAttribute('href', voiceState.grUrl);
-    var tag = $('#voice-mode-tag'); if (tag) tag.textContent = (level > 0 ? '꼬리질문' : '질문') + ' · 음성 모드 · 60초';
+    var rfacts = $('#voice-rival-facts');
+    if (rfacts) {
+      if (isRival) { rfacts.hidden = false; rfacts.textContent = buildRivalFactsLine(cat, brand); }
+      else { rfacts.hidden = true; rfacts.textContent = ''; }
+    }
+    var eyl = $('#voice-eyebrow-label'); if (eyl) eyl.textContent = isRival ? '경쟁사 맞대결 질문' : '압박 질문';
+    var tag = $('#voice-mode-tag'); if (tag) tag.textContent = voiceModePrefix() + ' · 음성 모드 · 60초';
     var cEl = $('#voice-count'); if (cEl) cEl.textContent = '60.0';
     var fill = $('#voice-bar-fill'); if (fill) fill.style.width = '0%';
     var bar = $('#voice-bar'); if (bar) bar.setAttribute('aria-valuenow', '0');
@@ -2551,7 +2583,7 @@
     if (voiceState.mode === 'demo') {
       voiceState.demoUsed = true;
       voiceState.mode = 'type';
-      var sample = buildSampleAnswer(cat, brand, profile);
+      var sample = isRival ? buildRivalSampleAnswer(cat, brand, profile) : buildSampleAnswer(cat, brand, profile);
       voiceState.finalText = sample;
       if (ta) ta.value = sample;
       voiceState.startedAt = Date.now() - 25000;
@@ -2595,36 +2627,48 @@
     else if (reason === 'timeout') elapsed = VOICE_SECONDS * 1000;
     else elapsed = Math.max(1000, Math.min(VOICE_SECONDS * 1000, Date.now() - voiceState.startedAt));
     var sec = Math.max(1, Math.min(VOICE_SECONDS, elapsed / 1000));
-    var rep = analyzeSpeech(voiceState.cat, voiceState.brand, voiceState.profile, text, sec);
+    var isRival = !!voiceState.rival;
+    var rep = isRival
+      ? analyzeRivalSpeech(voiceState.cat, voiceState.brand, voiceState.profile, text, sec)
+      : analyzeSpeech(voiceState.cat, voiceState.brand, voiceState.profile, text, sec);
     rep.followupLevel = voiceState.level;
     rep.question = voiceState.question;
     rep.mode = (wasDemo || reason === 'demo') ? 'demo' : (modeNow === 'type' ? 'type' : 'voice');
     rep.at = new Date().toISOString();
-    var qkey = voiceState.qid + ':' + voiceState.level;
+    var qkey = isRival ? ('rival:' + voiceState.brand.id + ':' + voiceState.level) : (voiceState.qid + ':' + voiceState.level);
     var prev = null;
-    var list = voiceAttempts();
+    var list = isRival ? rivalAttempts() : voiceAttempts();
     for (var i = 0; i < list.length; i++) { if (list[i].qkey === qkey) { prev = list[i]; break; } }
     rep.prevScore = prev ? prev.score : null;
     rep.delta = prev ? rep.score - prev.score : null;
     rep.qkey = qkey;
     if (STORE_OK) {
-      if (!store.voice) store.voice = { attempts: [], last: null };
-      store.voice.attempts.unshift({
-        id: 'v' + Date.now() + Math.floor(Math.random() * 1000), qkey: qkey, qid: voiceState.qid,
-        catKey: voiceState.cat.key, brandId: voiceState.brand.id, brandName: voiceState.brand.name,
-        level: voiceState.level, question: voiceState.question, score: rep.score, hits: rep.hitCount,
-        kwPts: rep.kwPts, spm: rep.spm, spmLabel: rep.spmLabel, sec: rep.sec, chars: rep.chars,
-        fillerCount: rep.fillerCount, clicheCount: rep.clicheCount, mode: rep.mode, at: rep.at
-      });
-      if (store.voice.attempts.length > 60) store.voice.attempts.length = 60;
-      store.voice.last = { catKey: voiceState.cat.key, brandId: voiceState.brand.id, qid: voiceState.qid, at: Date.now() };
+      if (isRival) {
+        recordRivalAttempt(rep);
+      } else {
+        if (!store.voice) store.voice = { attempts: [], last: null };
+        store.voice.attempts.unshift({
+          id: 'v' + Date.now() + Math.floor(Math.random() * 1000), qkey: qkey, qid: voiceState.qid,
+          catKey: voiceState.cat.key, brandId: voiceState.brand.id, brandName: voiceState.brand.name,
+          level: voiceState.level, question: voiceState.question, score: rep.score, hits: rep.hitCount,
+          kwPts: rep.kwPts, spm: rep.spm, spmLabel: rep.spmLabel, sec: rep.sec, chars: rep.chars,
+          fillerCount: rep.fillerCount, clicheCount: rep.clicheCount, mode: rep.mode, at: rep.at
+        });
+        if (store.voice.attempts.length > 60) store.voice.attempts.length = 60;
+        store.voice.last = { catKey: voiceState.cat.key, brandId: voiceState.brand.id, qid: voiceState.qid, at: Date.now() };
+      }
       if (store.activity) store.activity.focus = { catKey: voiceState.cat.key, brandId: voiceState.brand.id, at: Date.now() };
       markActivityDay();
       persist();
     }
     voiceState.report = rep;
-    lastVoiceReport = rep;
-    renderVoiceReport(rep);
+    if (isRival) {
+      lastRivalReport = rep;
+      renderRivalReport(rep);
+    } else {
+      lastVoiceReport = rep;
+      renderVoiceReport(rep);
+    }
     renderEinkHome();
     scrollTop();
   }
@@ -2867,7 +2911,7 @@
     var bSample = $('#voice-sample');
     if (bSample) bSample.addEventListener('click', function () {
       if (!voiceState.active || voiceState.finished) return;
-      var sample = buildSampleAnswer(voiceState.cat, voiceState.brand, voiceState.profile);
+      var sample = voiceState.rival ? buildRivalSampleAnswer(voiceState.cat, voiceState.brand, voiceState.profile) : buildSampleAnswer(voiceState.cat, voiceState.brand, voiceState.profile);
       voiceState.finalText = sample; voiceState.interimText = '';
       var ta = $('#voice-textarea'); if (ta) ta.value = sample;
       voiceRenderTranscript(); voiceUpdateStats();
@@ -2920,12 +2964,642 @@
     });
   }
 
+  // ==========================================================================
+  // v15: 「경쟁사 맞대결 — 왜 거기 말고 우리죠?」 1-minute pressure mode
+  //   auto-match the most co-mentioned rival (co_top, else nearest mention-rate
+  //   profile) → side-by-side real metrics table → 60s voice/typing answer →
+  //   own-company keyword hits vs generic-answer penalty → follow-up +
+  //   3-sentence differentiation draft + localStorage rival log & weak list.
+  //   Zero API calls: every number comes from the snapshot.json in the page.
+  // ==========================================================================
+  var RIVAL_GENERIC = [
+    { label: '업계 1위', re: /업계\s*(?:1위|최고|탑)/ },
+    { label: '세계·국내 1위', re: /(?:세계|글로벌|국내)\s*(?:1위|최고|탑)/ },
+    { label: '시장 1위', re: /시장\s*(?:1위|점유율\s*1위)/ },
+    { label: '압도적·독보적', re: /압도적|독보적/ },
+    { label: '대기업', re: /대기업/ },
+    { label: '좋은 회사', re: /(?:좋은|유명한|최고의)\s*회사/ },
+    { label: '복지가 좋다', re: /복지(?:가|도)?\s*(?:좋|최고)/ },
+    { label: '안정적인 회사', re: /안정적인?\s*(?:회사|기업|직장)/ },
+    { label: '성장하는 회사', re: /성장하는\s*(?:회사|기업)/ }
+  ];
+  var RIVAL_CONTRAST_RE = /말고|달리|반면|차이|차별|비해|대비|비교/;
+
+  function surfaceRateMap(brand) {
+    var m = {};
+    (brand && brand.surfaces ? brand.surfaces : []).forEach(function (s) {
+      if (s && s.model_id) m[s.model_id] = (s.trials ? s.mentions / s.trials : 0);
+    });
+    return m;
+  }
+  function rivalFor(cat, brand) {
+    var ct = (brand && brand.co_top) ? brand.co_top : null;
+    var pool = (cat && cat.pool) ? cat.pool : [];
+    var rb = null;
+    if (ct && ct.name) {
+      for (var i = 0; i < pool.length; i++) { if (pool[i].name === ct.name) { rb = pool[i]; break; } }
+    }
+    var lock = (ct && ct.lock && typeof ct.lock.pct === 'number') ? ct.lock : null;
+    if (rb) {
+      return { name: ct.name || rb.name, brand: rb, hasLock: !!lock, lock: lock, fallback: false, grUrl: ct.gr_url || rb.gr_url || '' };
+    }
+    var mine = surfaceRateMap(brand);
+    var best = null, bd = null;
+    for (var j = 0; j < pool.length; j++) {
+      var x = pool[j];
+      if (!x || x.id === brand.id) continue;
+      var r = surfaceRateMap(x);
+      var keys = Object.keys(mine).filter(function (k) { return Object.prototype.hasOwnProperty.call(r, k); });
+      if (!keys.length) continue;
+      var d = 0;
+      keys.forEach(function (k) { var df = mine[k] - r[k]; d += df * df; });
+      if (bd === null || d < bd - 1e-12 || (Math.abs(d - bd) < 1e-12 && best && x.name < best.name)) { bd = d; best = x; }
+    }
+    return {
+      name: best ? best.name : ((ct && ct.name) || '같은 주제 경쟁사'), brand: best, hasLock: false, lock: null, fallback: true,
+      grUrl: best ? best.gr_url : ((ct && ct.gr_url) || (cat ? cat.gr_url : ''))
+    };
+  }
+  function signedPct(v) { return (v >= 0 ? '+' : '') + fmt1(v) + '%'; }
+  function topSurfaceOf(b) {
+    var ts = (b && b.top_surface) ? b.top_surface : {};
+    var t = ts.trials || 0;
+    var rate = t ? (ts.mentions || 0) / t * 100 : 0;
+    return { label: ts.label || '—', mentions: ts.mentions || 0, trials: t, rate: rate,
+      text: (ts.label || '—') + ' ' + (ts.mentions || 0) + '/' + t + ' (' + rate.toFixed(1) + '%)' };
+  }
+  function rivalCompareRows(cat, brand) {
+    var rv = rivalFor(cat, brand);
+    var rb = rv.brand;
+    var rows = [];
+    var w = 'tie';
+    if (rb) {
+      if (brand.rank < rb.rank || (brand.rank === rb.rank && brand.score > rb.score)) w = 'mine';
+      else if (brand.rank > rb.rank || (brand.rank === rb.rank && brand.score < rb.score)) w = 'rival';
+    }
+    rows.push({ key: 'index', label: '이번 주 순위·점수', mine: brand.rank + '위 · ' + fmt1(brand.score) + '점',
+      theirs: rb ? (rb.rank + '위 · ' + fmt1(rb.score) + '점') : '—', winner: w, link: brand.gr_url });
+    var m1 = brand.momentum || {};
+    var m2 = (rb && rb.momentum) ? rb.momentum : {};
+    var c1 = (m1.change_pct === null || m1.change_pct === undefined) ? null : m1.change_pct;
+    var c2 = (m2.change_pct === null || m2.change_pct === undefined) ? null : m2.change_pct;
+    w = 'tie';
+    if (rb && c1 !== null && c2 !== null) w = c1 > c2 ? 'mine' : (c1 < c2 ? 'rival' : 'tie');
+    rows.push({ key: 'momentum', label: '최근 4주 점수 흐름',
+      mine: c1 !== null ? ((m1.label || '—') + ' ' + signedPct(c1)) : '기록 없음',
+      theirs: (rb && c2 !== null) ? ((m2.label || '—') + ' ' + signedPct(c2)) : '—', winner: w, link: brand.gr_url });
+    var t1 = topSurfaceOf(brand);
+    var t2 = rb ? topSurfaceOf(rb) : { rate: -1, text: '—' };
+    w = 'tie';
+    if (rb) w = t1.rate > t2.rate ? 'mine' : (t1.rate < t2.rate ? 'rival' : 'tie');
+    rows.push({ key: 'top_model', label: '강세 AI 모델 (최다 언급률)', mine: t1.text, theirs: t2.text, winner: w, link: brand.gr_url });
+    var lk = rv.lock;
+    if (lk && rb) {
+      var solo1 = lk.self - lk.shared, solo2 = lk.rival - lk.shared;
+      w = solo1 > solo2 ? 'mine' : (solo1 < solo2 ? 'rival' : 'tie');
+      rows.push({ key: 'solo', label: '단독 언급 답변 (4주)', mine: solo1 + '답변 단독', theirs: solo2 + '답변 단독', winner: w, link: brand.gr_url });
+      rows.push({ key: 'shared', label: '함께 언급 · 묶임 지수 (4주)',
+        mine: lk.shared + '/' + lk.union + '답변 · ' + Number(lk.pct).toFixed(1) + '%',
+        theirs: lk.shared + '/' + lk.union + '답변 · ' + Number(lk.pct).toFixed(1) + '%', winner: 'shared',
+        link: (brand.co_top && brand.co_top.gr_url) || cat.gr_url });
+    }
+    var tr1 = brand.trials_total ? brand.mentions_total / brand.trials_total * 100 : 0;
+    var tr2 = (rb && rb.trials_total) ? rb.mentions_total / rb.trials_total * 100 : -1;
+    w = 'tie';
+    if (rb) w = tr1 > tr2 ? 'mine' : (tr1 < tr2 ? 'rival' : 'tie');
+    rows.push({ key: 'total', label: '6개 AI 전체 언급률',
+      mine: brand.mentions_total + '/' + brand.trials_total + ' (' + tr1.toFixed(1) + '%)',
+      theirs: rb ? (rb.mentions_total + '/' + rb.trials_total + ' (' + tr2.toFixed(1) + '%)') : '—', winner: w, link: brand.gr_url });
+    return rows;
+  }
+  function rivalLinkNode(url, aria) {
+    var a = ce('a', 'rcmp__link', 'GenRank 원본 ↗');
+    a.href = url || ''; a.target = '_blank'; a.rel = 'noopener';
+    a.setAttribute('aria-label', aria || 'GenRank 원본 보기 (새 탭)');
+    return a;
+  }
+  function rivalTableDom(cat, brand) {
+    var rv = rivalFor(cat, brand);
+    var rb = rv.brand;
+    var table = ce('table', 'rcmp');
+    table.id = 'rival-table';
+    table.setAttribute('aria-label', '경쟁사 실측 비교표');
+    table.appendChild(ce('caption', 'rcmp__cap', '두 회사의 실측 차이 — 각 항목 오른쪽 GenRank 원본에서 바로 확인'));
+    var thead = ce('thead');
+    var hr = ce('tr');
+    var th0 = ce('th', null, '항목'); th0.setAttribute('scope', 'col'); hr.appendChild(th0);
+    var thM = ce('th', 'rcmp__mine', brand.name + ' '); thM.setAttribute('scope', 'col');
+    thM.appendChild(rivalLinkNode(brand.gr_url, brand.name + ' GenRank 원본 보기 (새 탭)')); hr.appendChild(thM);
+    var thR = ce('th', 'rcmp__rival', rv.name + ' '); thR.setAttribute('scope', 'col');
+    thR.appendChild(rivalLinkNode(rb ? rb.gr_url : rv.grUrl, rv.name + ' GenRank 원본 보기 (새 탭)')); hr.appendChild(thR);
+    var thS = ce('th', 'rcmp__src', '원본'); thS.setAttribute('scope', 'col'); hr.appendChild(thS);
+    thead.appendChild(hr); table.appendChild(thead);
+    var tbody = ce('tbody');
+    rivalCompareRows(cat, brand).forEach(function (r) {
+      var tr = ce('tr'); tr.setAttribute('data-row', r.key);
+      var th = ce('th', null, r.label); th.setAttribute('scope', 'row');
+      if (r.winner === 'tie') th.appendChild(ce('span', 'rcmp__tie', '동일'));
+      if (r.winner === 'shared') th.appendChild(ce('span', 'rcmp__tie', '공통'));
+      tr.appendChild(th);
+      var tdM = ce('td', 'rcmp__mine', r.mine);
+      if (r.winner === 'mine') tdM.appendChild(ce('span', 'rcmp__win', '우리 우위'));
+      tr.appendChild(tdM);
+      var tdR = ce('td', 'rcmp__rival', r.theirs);
+      if (r.winner === 'rival') tdR.appendChild(ce('span', 'rcmp__win rcmp__win--rival', '경쟁사 우위'));
+      tr.appendChild(tdR);
+      var tdS = ce('td', 'rcmp__src'); tdS.appendChild(rivalLinkNode(r.link, r.label + ' GenRank 원본 보기 (새 탭)')); tr.appendChild(tdS);
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    var frag = ce('div', 'rcmp-wrap'); frag.appendChild(table);
+    var lk = rv.lock;
+    if (lk && rb) {
+      frag.appendChild(ce('p', 'rcmp__formula', '묶임 지수 ' + Number(lk.pct).toFixed(1) + '% = 함께 언급 ' + lk.shared + ' ÷ 합집합 ' + lk.union +
+        ' (' + lk.self + ' + ' + lk.rival + ' − ' + lk.shared + ') · 같은 주제 ' + lk.n + '곳 중앙값 ' + Number(lk.median).toFixed(1) + '% · 4주 창 ' +
+        lk.window_from + '~' + lk.window_to + ' · ' + cat.name));
+    } else if (rb) {
+      frag.appendChild(ce('p', 'rcmp__formula', '동반 언급 1위 기록이 없어 같은 주제 8곳 중 6개 모델 언급률이 가장 비슷한 회사를 자동 매칭했습니다 · 출처: GenRank.com'));
+    }
+    return frag;
+  }
+  function rivalDataLine(cat, brand) {
+    var rv = rivalFor(cat, brand);
+    var mom = brand.momentum || {};
+    var chg = (mom.change_pct === null || mom.change_pct === undefined) ? '—' : signedPct(mom.change_pct);
+    if (rv.lock) {
+      return '이번 주 ' + dirShortOf(cat) + ' ' + brand.rank + '위 · ' + fmt1(brand.score) + '점 · ‘' + rv.name + '’와 함께 언급 ' +
+        rv.lock.shared + '답변(묶임 ' + Number(rv.lock.pct).toFixed(1) + '%) · 최근 4주 ' + chg + ' ' + (mom.label || '');
+    }
+    return '이번 주 ' + dirShortOf(cat) + ' ' + brand.rank + '위 · ' + fmt1(brand.score) + '점 · 같은 주제 8곳 중 모델별 언급률이 가장 비슷한 ‘' + rv.name +
+      '’를 자동 매칭 · 최근 4주 ' + chg + ' ' + (mom.label || '');
+  }
+  function buildRivalQuestion(cat, brand) {
+    var rv = rivalFor(cat, brand);
+    return {
+      question: brand.name + ' 지원자님, ' + rv.name + ' 말고 꼭 ' + brand.name + '여야 하는 이유를 60초 안에 말씀해 보세요.',
+      evidence: rivalDataLine(cat, brand), grUrl: brand.gr_url
+    };
+  }
+  function buildRivalFactsLine(cat, brand) {
+    var rv = rivalFor(cat, brand);
+    var mom = brand.momentum || {};
+    var ts = topSurfaceOf(brand);
+    var chg = (mom.change_pct === null || mom.change_pct === undefined) ? '—' : signedPct(mom.change_pct);
+    var bits = [brand.rank + '위 · ' + fmt1(brand.score) + '점', '최근 4주 ' + chg + ' ' + (mom.label || ''), ts.label + ' ' + ts.mentions + '/' + ts.trials + ' (' + ts.rate.toFixed(1) + '%)'];
+    if (rv.lock) bits.push('단독 ' + (rv.lock.self - rv.lock.shared) + '답변 (묶임 ' + rv.lock.shared + '/' + rv.lock.union + '답변 · ' + Number(rv.lock.pct).toFixed(1) + '%)');
+    return '기억할 내 회사 수치 — ' + bits.join(' · ');
+  }
+
+  function rivalKeywordModel(cat, brand) {
+    var rv = rivalFor(cat, brand);
+    var rb = rv.brand;
+    var mom = brand.momentum || {};
+    var ts = topSurfaceOf(brand);
+    function toks(arr) {
+      var out = [];
+      function add(s) {
+        if (s === null || s === undefined) return;
+        var c = voiceCompact(s);
+        if (c && out.indexOf(c) === -1) out.push(c);
+      }
+      arr.forEach(add);
+      return out;
+    }
+    var scoreTxt = fmt1(brand.score);
+    var indexToks = [brand.rank + '위', scoreTxt + '점', scoreTxt, String(Math.floor(brand.score)) + '점'];
+    var momToks = [];
+    if (mom.label) momToks.push(mom.label);
+    if (mom.change_pct !== null && mom.change_pct !== undefined) {
+      momToks.push(signedPct(mom.change_pct));
+      momToks.push(fmt1(Math.abs(mom.change_pct)) + '%');
+      momToks.push(fmt1(Math.abs(mom.change_pct)));
+      momToks.push(String(mom.change_pct));
+    }
+    if (!momToks.length) momToks.push(dirShortOf(cat));
+    var topToks = [ts.label, ts.mentions + '/' + ts.trials, ts.mentions + '번'];
+    if (ts.trials) { topToks.push(ts.rate.toFixed(1) + '%'); topToks.push(ts.rate.toFixed(1)); }
+    var soloToks;
+    var soloShown, soloEv, soloLink;
+    if (rv.lock) {
+      var lk = rv.lock;
+      var solo = lk.self - lk.shared;
+      var soloR = lk.rival - lk.shared;
+      soloToks = ['단독', solo + '답변', solo + '번', lk.shared + '답변', Number(lk.pct).toFixed(1) + '%', Number(lk.pct).toFixed(1), '묶임'];
+      soloShown = '단독 ' + solo + '답변 · 묶임 ' + Number(lk.pct).toFixed(1) + '%';
+      soloEv = '4주 ' + lk.union + '답변 중 함께 ' + lk.shared + ' · 단독 ' + solo + '답변 (‘' + rv.name + '’ 단독 ' + soloR + '답변)';
+      soloLink = (brand.co_top && brand.co_top.gr_url) || brand.gr_url;
+    } else {
+      soloToks = ['차이', '차별', '비교', '경쟁', '강점'];
+      soloShown = '동반 언급 기록 없음 · 같은 주제 비교';
+      soloEv = '이번 주 같은 주제 8곳 중 모델별 언급률이 가장 비슷한 ‘' + rv.name + '’와 비교 · 동반 언급 1위 기록 없음';
+      soloLink = brand.gr_url;
+    }
+    var theirMom = (rb && rb.momentum) ? ((rb.momentum.label || '') + ' ' + (rb.momentum.change_pct !== null && rb.momentum.change_pct !== undefined ? signedPct(rb.momentum.change_pct) : '')) : '';
+    var theirTop = rb ? topSurfaceOf(rb) : null;
+    return [
+      { key: 'company', label: '회사명', weight: 8, tokens: voiceNameTokens(brand.name), shown: brand.name,
+        evidence: '이번 주 ' + brand.rank + '위 · ' + scoreTxt + '점 · AI ' + (brand.ai_surfaces || 0) + '/' + (brand.ai_surfaces_total || 6) + '곳 언급', link: brand.gr_url },
+      { key: 'index', label: '순위·점수', weight: 12, tokens: toks(indexToks), shown: brand.rank + '위 · ' + scoreTxt + '점',
+        evidence: '이번 주 ' + brand.rank + '위 · ' + scoreTxt + '점' + (rb ? ' vs ‘' + rv.name + '’ ' + rb.rank + '위 · ' + fmt1(rb.score) + '점' : ''), link: brand.gr_url },
+      { key: 'momentum', label: '4주 흐름', weight: 10, tokens: toks(momToks),
+        shown: (mom.label || '—') + (mom.change_pct !== null && mom.change_pct !== undefined ? ' ' + signedPct(mom.change_pct) : ''),
+        evidence: '최근 4주 ' + (mom.change_pct !== null && mom.change_pct !== undefined ? signedPct(mom.change_pct) : '—') + ' ' + (mom.label || '') + (rb ? ' vs ‘' + rv.name + '’ ' + theirMom : ''), link: brand.gr_url },
+      { key: 'top_model', label: '강세 모델', weight: 10, tokens: toks(topToks), shown: ts.text,
+        evidence: ts.text + (theirTop ? ' vs ‘' + rv.name + '’ ' + theirTop.text : ''), link: brand.gr_url },
+      { key: 'solo', label: '단독 언급·묶임', weight: 15, tokens: toks(soloToks), shown: soloShown, evidence: soloEv, link: soloLink }
+    ];
+  }
+  function detectRivalGeneric(text) {
+    var t = String(text || '');
+    var out = [];
+    RIVAL_GENERIC.forEach(function (g) { if (g.re.test(t) && out.indexOf(g.label) === -1) out.push(g.label); });
+    VOICE_CLICHES.forEach(function (c) { if (c.re.test(t) && out.indexOf(c.label) === -1) out.push(c.label); });
+    return out;
+  }
+  // 맞대결 준비도 = clamp(0, 100,
+  //   내 회사 고유 키워드 (최대 55 = 회사명 8 + 순위·점수 12 + 4주 흐름 10 + 강세 모델 10 + 단독 언급·묶임 15)
+  // + 차별화 화법 (최대 20 = 비교 표현 10 + 근거 2종 이상 & 120자 10)
+  // + 말하기 습관 (최대 25 = 말 빠르기 15 + 시간 활용 10)
+  // − 뻔한 답변 감점 (최대 −20 = 상투 표현·추상 빈말 1개당 −5 최대 −15 + 경쟁사 실측만 인용 −5)
+  // − 군더더기 (최대 −10 = min(10, 개수))
+  // )
+  function analyzeRivalSpeech(cat, brand, profile, text, spokenSec) {
+    var raw = String(text || '').trim();
+    var noSpace = raw.replace(/\s/g, '');
+    var chars = noSpace.length;
+    var sec = Math.max(1, Math.min(VOICE_SECONDS, Number(spokenSec) || 1));
+    var spm = chars > 0 ? Math.round(chars / sec * 60) : 0;
+    var spmLabel, spmPts;
+    if (chars < 10) { spmLabel = '답변 부족'; spmPts = 0; }
+    else if (spm >= 240 && spm <= 320) { spmLabel = '안정적'; spmPts = 15; }
+    else if (spm >= 180 && spm < 240) { spmLabel = '조금 느림'; spmPts = 10; }
+    else if (spm > 320 && spm <= 380) { spmLabel = '조금 빠름'; spmPts = 10; }
+    else if (spm >= 120 && spm < 180) { spmLabel = '많이 느림'; spmPts = 5; }
+    else if (spm > 380 && spm <= 450) { spmLabel = '많이 빠름'; spmPts = 5; }
+    else { spmLabel = spm < 120 ? '많이 느림' : '많이 빠름'; spmPts = 0; }
+    var compact = voiceCompact(raw);
+    var kws = rivalKeywordModel(cat, brand).map(function (k) {
+      var hit = false;
+      for (var i = 0; i < k.tokens.length; i++) {
+        if (k.tokens[i] && compact.indexOf(k.tokens[i]) !== -1) { hit = true; break; }
+      }
+      return { key: k.key, label: k.label, weight: k.weight, shown: k.shown, evidence: k.evidence, link: k.link, hit: hit };
+    });
+    var kwPts = 0, hitCount = 0, ownEvidenceHits = 0, missing = [];
+    kws.forEach(function (k) {
+      if (k.hit) { kwPts += k.weight; hitCount += 1; if (k.key !== 'company') ownEvidenceHits += 1; } else missing.push(k.key);
+    });
+    var contrast = RIVAL_CONTRAST_RE.test(raw);
+    var contrastPts = contrast ? 10 : 0;
+    var evidencePts = (ownEvidenceHits >= 2 && chars >= 120) ? 10 : 0;
+    var timePts = Math.round(Math.min(1, sec / 25) * 10);
+    var generic = detectRivalGeneric(raw);
+    var genericPenalty = Math.min(15, generic.length * 5);
+    var rv = rivalFor(cat, brand);
+    var rivalToks = voiceNameTokens(rv.name);
+    var rivalMentioned = false;
+    for (var ri = 0; ri < rivalToks.length; ri++) { if (rivalToks[ri] && compact.indexOf(rivalToks[ri]) !== -1) { rivalMentioned = true; break; } }
+    var rivalOnly = rivalMentioned && ownEvidenceHits === 0;
+    var rivalOnlyPenalty = rivalOnly ? 5 : 0;
+    var fillers = countFillers(raw);
+    var fillerCount = fillers.reduce(function (s, f) { return s + f.count; }, 0);
+    var fillerPenalty = Math.min(10, fillerCount);
+    var score = Math.max(0, Math.min(100, kwPts + contrastPts + evidencePts + spmPts + timePts - genericPenalty - rivalOnlyPenalty - fillerPenalty));
+    var verdict = score >= 85 ? '맞대결 압승' : score >= 70 ? '차별화 통함' : score >= 55 ? '한 가지 더 말하면 통함' : score >= 40 ? '근거 보강 필요' : '처음부터 다시';
+    var wc = raw ? raw.split(/\s+/).filter(Boolean).length : 0;
+    return {
+      cat: cat, brand: brand, profile: profile, rival: rv, rivalName: rv.name, rivalBrand: rv.brand,
+      rivalLock: rv.lock, text: raw, chars: chars, words: wc, sec: Math.round(sec),
+      spm: spm, spmLabel: spmLabel, spmPts: spmPts, timePts: timePts, contrast: contrast, contrastPts: contrastPts,
+      evidencePts: evidencePts, ownEvidenceHits: ownEvidenceHits, rivalMentioned: rivalMentioned, rivalOnly: rivalOnly,
+      kws: kws, hitCount: hitCount, kwPts: kwPts, missing: missing,
+      generic: generic, genericPenalty: genericPenalty, rivalOnlyPenalty: rivalOnlyPenalty,
+      fillers: fillers, fillerCount: fillerCount, fillerPenalty: fillerPenalty,
+      score: score, verdict: verdict, followupLevel: 0, prevScore: null, delta: null, at: new Date().toISOString()
+    };
+  }
+
+  function buildRivalFollowup(cat, brand, profile, rep) {
+    var r = rep || lastRivalReport || { missing: [], generic: [], fillerCount: 0 };
+    var rv = rivalFor(cat, brand);
+    var rb = rv.brand;
+    var miss = r.missing || [];
+    var mom = brand.momentum || {};
+    var ts = topSurfaceOf(brand);
+    if (miss.indexOf('solo') !== -1) {
+      if (rv.lock) {
+        var solo = rv.lock.self - rv.lock.shared;
+        return { question: '방금 답변에 ‘' + rv.name + '’와의 차이를 보여 줄 실측이 없었어요. 단독 언급 ' + solo + '답변 · 묶임 ' + Number(rv.lock.pct).toFixed(1) + '%(함께 ' + rv.lock.shared + '/' + rv.lock.union + '답변)을 넣어 15초 안에 다시 말해 보세요.',
+          evidence: '4주 ' + rv.lock.union + '답변 중 함께 ' + rv.lock.shared + '답변 · 단독 ' + solo + '답변 (‘' + rv.name + '’ 단독 ' + (rv.lock.rival - rv.lock.shared) + '답변)',
+          grUrl: (brand.co_top && brand.co_top.gr_url) || brand.gr_url };
+      }
+      return { question: '이번 주 같은 주제 8곳 중 ‘' + rv.name + '’와 무엇이 다른지 한 문장으로, 15초 안에 말해 보세요.',
+        evidence: '이번 주 ' + brand.rank + '위 · ' + fmt1(brand.score) + '점 vs ‘' + rv.name + '’ ' + (rb ? rb.rank + '위 · ' + fmt1(rb.score) + '점' : '—'), grUrl: brand.gr_url };
+    }
+    if (miss.indexOf('top_model') !== -1) {
+      return { question: '이 회사가 가장 강한 AI 모델은 ‘' + ts.label + '’(' + ts.mentions + '/' + ts.trials + ' · ' + ts.rate.toFixed(1) + '%)입니다. 이 수치를 근거로 왜 여기가 원하는 지원자인지 15초 안에 말해 보세요.',
+        evidence: '강세 모델 ' + ts.text, grUrl: brand.gr_url };
+    }
+    if (miss.indexOf('momentum') !== -1) {
+      var chg = (mom.change_pct === null || mom.change_pct === undefined) ? '—' : signedPct(mom.change_pct);
+      return { question: '최근 4주 ' + chg + ' ' + (mom.label || '') + ' 흐름을 빼고 말했어요. 이 흐름이 ‘' + rv.name + '’와 어떻게 다른지 15초로 말해 보세요.',
+        evidence: '최근 4주 ' + chg + ' ' + (mom.label || '') + (rb && rb.momentum ? ' vs ‘' + rv.name + '’ ' + (rb.momentum.label || '') + ' ' + (rb.momentum.change_pct !== null && rb.momentum.change_pct !== undefined ? signedPct(rb.momentum.change_pct) : '') : ''), grUrl: brand.gr_url };
+    }
+    if (miss.indexOf('index') !== -1) {
+      return { question: '이번 주 ' + brand.rank + '위 · ' + fmt1(brand.score) + '점이라는 수치를 빼고 말했어요. 이 숫자를 근거로 “왜 ‘' + rv.name + '’가 아니라 ‘' + brand.name + '’인지” 15초로 설명해 보세요.',
+        evidence: '이번 주 ' + brand.rank + '위 · ' + fmt1(brand.score) + '점' + (rb ? ' vs ‘' + rv.name + '’ ' + rb.rank + '위 · ' + fmt1(rb.score) + '점' : ''), grUrl: brand.gr_url };
+    }
+    if (miss.indexOf('company') !== -1) {
+      return { question: '방금 답변에 회사 이름이 없었어요. “저는 ‘' + rv.name + '’ 말고 ‘' + brand.name + '’을 선택한 이유가 ___입니다”로 시작해 15초 안에 말해 보세요.',
+        evidence: '이번 주 ' + brand.rank + '위 · ' + fmt1(brand.score) + '점', grUrl: brand.gr_url };
+    }
+    if (!r.contrast) {
+      return { question: '경쟁사와의 차이를 보여 주는 비교 표현(‘말고·달리·반면’)이 없었어요. ‘' + rv.name + '’와 달리 ‘' + brand.name + '’는 ___이다’ 한 문장을 15초 안에 말해 보세요.',
+        evidence: rivalDataLine(cat, brand), grUrl: brand.gr_url };
+    }
+    if (r.generic && r.generic.length) {
+      return { question: '‘' + r.generic[0] + '’는 경쟁사에도 그대로 통하는 표현이에요. 대신 ‘' + brand.name + '’의 ' + (rv.lock ? ('단독 ' + (rv.lock.self - rv.lock.shared) + '답변 · 묶임 ' + Number(rv.lock.pct).toFixed(1) + '%') : ts.text) + ' 수치로 15초 안에 바꿔 말해 보세요.',
+        evidence: rivalDataLine(cat, brand), grUrl: brand.gr_url };
+    }
+    if ((r.fillerCount || 0) >= 3) {
+      return { question: '군더더기 ‘' + (r.fillers && r.fillers[0] ? r.fillers[0].word : '음') + '’ 없이, 같은 차별화 답변을 15초 안에 한 번 더 또렷하게 말해 보세요.',
+        evidence: rivalDataLine(cat, brand), grUrl: brand.gr_url };
+    }
+    return { question: '면접관: “‘' + brand.name + '’ ' + brand.rank + '위 · ' + fmt1(brand.score) + '점, ‘' + rv.name + '’와 달리 한 가지만 더 말해 보세요.”',
+      evidence: rivalDataLine(cat, brand), grUrl: brand.gr_url };
+  }
+  function buildRivalDraft(cat, brand, profile) {
+    var rv = rivalFor(cat, brand);
+    var rb = rv.brand;
+    var mom = brand.momentum || {};
+    var ts = topSurfaceOf(brand);
+    var chg = (mom.change_pct === null || mom.change_pct === undefined) ? '기록 없음' : signedPct(mom.change_pct);
+    var s1 = brand.name + '는 ' + dirShortOf(cat) + ' 주제 이번 주 ' + brand.rank + '위 · ' + fmt1(brand.score) + '점이고, 최근 4주 ' + chg + ' ' + (mom.label || '') + ' 흐름입니다.';
+    var s2;
+    if (rv.lock) {
+      var solo = rv.lock.self - rv.lock.shared;
+      var theirMom = rb && rb.momentum && rb.momentum.change_pct !== null && rb.momentum.change_pct !== undefined ? (rb.momentum.label || '') + ' ' + signedPct(rb.momentum.change_pct) : '';
+      s2 = '‘' + rv.name + '’와 함께 언급된 답변이 ' + rv.lock.shared + '건(묶임 ' + Number(rv.lock.pct).toFixed(1) + '%)으로 가장 많지만, ‘' + rv.name + '’와 달리 ' + brand.name + '는 ' + ts.label + ' ' + ts.mentions + '/' + ts.trials + '(' + ts.rate.toFixed(1) + '%)에서 언급되고 단독 언급도 ' + solo + '답변' + (theirMom ? '입니다(' + rv.name + ' 흐름 ' + theirMom + ')' : '입니다') + '.';
+    } else {
+      s2 = '이번 주에는 특정 경쟁사와의 동반 언급 1위가 없지만, ‘' + rv.name + '’와 비슷한 언급률 중 ' + brand.name + '는 ' + ts.label + ' ' + ts.mentions + '/' + ts.trials + '(' + ts.rate.toFixed(1) + '%)에서 강하며 ' + dirShortOf(cat) + ' 주제 ' + brand.rank + '위입니다.';
+    }
+    var kw = (profile && profile.keywords && profile.keywords.length) ? profile.keywords.slice(0, 2).join('·') : ts.label;
+    var s3 = '그래서 저는 ‘' + rv.name + '’가 아니라 ‘' + brand.name + '’의 ' + kw + ' 강점을 이번 주 실측 수치와 함께 업무에 바로 연결하겠습니다.';
+    return [s1, s2, s3];
+  }
+  function buildRivalSampleAnswer(cat, brand, profile) {
+    var rv = rivalFor(cat, brand);
+    var mom = brand.momentum || {};
+    var ts = topSurfaceOf(brand);
+    var chg = (mom.change_pct === null || mom.change_pct === undefined) ? '' : signedPct(mom.change_pct);
+    var soloBit = rv.lock ? (' 그리고 ‘' + rv.name + '’와 달리 ' + brand.name + '는 단독 언급 ' + (rv.lock.self - rv.lock.shared) + '답변(묶임 ' + Number(rv.lock.pct).toFixed(1) + '%)으로 차이가 납니다.') : '';
+    return '저는 ' + rv.name + ' 말고 ' + brand.name + '여야 한다고 생각합니다. ' +
+      brand.name + '는 이번 주 ' + dirShortOf(cat) + ' ' + brand.rank + '위 · ' + fmt1(brand.score) + '점이고, 최근 4주 ' + chg + ' ' + (mom.label || '') + ' 흐름입니다. ' +
+      ts.label + '에서 ' + ts.mentions + '/' + ts.trials + ' (' + ts.rate.toFixed(1) + '%)로 언급됐습니다.' + soloBit;
+  }
+
+  function rivalAttempts() {
+    return (STORE_OK && store.rival && Array.isArray(store.rival.attempts)) ? store.rival.attempts : [];
+  }
+  function rivalWeakList() {
+    return (STORE_OK && store.rival && Array.isArray(store.rival.weak)) ? store.rival.weak : [];
+  }
+  function recordRivalAttempt(rep) {
+    if (!STORE_OK) return;
+    if (!store.rival) store.rival = { attempts: [], weak: [] };
+    if (!Array.isArray(store.rival.attempts)) store.rival.attempts = [];
+    if (!Array.isArray(store.rival.weak)) store.rival.weak = [];
+    store.rival.attempts.unshift({
+      id: 'r' + Date.now() + Math.floor(Math.random() * 1000), qkey: rep.qkey, catKey: rep.cat.key,
+      brandId: rep.brand.id, brandName: rep.brand.name, rivalName: rep.rivalName,
+      level: rep.followupLevel, question: rep.question, score: rep.score, hits: rep.hitCount,
+      ownEvidenceHits: rep.ownEvidenceHits, genericCount: rep.generic.length, genericPenalty: rep.genericPenalty,
+      rivalOnlyPenalty: rep.rivalOnlyPenalty, contrast: rep.contrast, spm: rep.spm, spmLabel: rep.spmLabel,
+      sec: rep.sec, chars: rep.chars, fillerCount: rep.fillerCount, mode: rep.mode, at: rep.at
+    });
+    if (store.rival.attempts.length > 40) store.rival.attempts.length = 40;
+    var weak = rep.score < 70 || rep.ownEvidenceHits < 2 || !rep.contrast;
+    var wkey = rep.cat.key + ':' + rep.brand.id + ':' + (rep.followupLevel || 0);
+    var found = -1;
+    for (var i = 0; i < store.rival.weak.length; i++) { if (store.rival.weak[i].wkey === wkey) { found = i; break; } }
+    if (weak) {
+      var item = { wkey: wkey, catKey: rep.cat.key, brandId: rep.brand.id, brandName: rep.brand.name,
+        rivalName: rep.rivalName, level: rep.followupLevel || 0, question: rep.question,
+        lastScore: rep.score, bestScore: found >= 0 ? Math.max(store.rival.weak[found].bestScore || 0, rep.score) : rep.score,
+        missing: rep.missing.slice(0, 4), at: Date.now() };
+      if (found >= 0) store.rival.weak.splice(found, 1);
+      store.rival.weak.unshift(item);
+      if (store.rival.weak.length > 20) store.rival.weak.length = 20;
+    } else if (found >= 0) {
+      store.rival.weak.splice(found, 1);
+    }
+  }
+  function rivalBestScore() {
+    var best = 0;
+    rivalAttempts().forEach(function (a) { if (typeof a.score === 'number' && a.score > best) best = a.score; });
+    return best;
+  }
+  function renderRivalLog() {
+    var sum = $('#rival-log-summary');
+    if (!sum) return;
+    var atts = rivalAttempts();
+    var weak = rivalWeakList();
+    if (!atts.length) {
+      sum.textContent = '맞대결 기록 없음 — 첫 맞대결을 시작하면 연속 기록과 약점 질문이 여기에 쌓입니다.';
+    } else {
+      var days = {};
+      atts.forEach(function (a) { var d = new Date(a.at); if (!isNaN(d.getTime())) { var k = String(d.getFullYear()) + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); days[k] = 1; } });
+      sum.textContent = '맞대결 연습 ' + atts.length + '회 · 최고 ' + rivalBestScore() + '점 · 약점 질문 ' + weak.length + '개 · 기록한 날 ' + Object.keys(days).length + '일';
+    }
+    var ul = $('#rival-weak-list');
+    if (!ul) return;
+    clear(ul);
+    weak.slice(0, 3).forEach(function (w) {
+      var li = ce('li', 'rweak');
+      li.appendChild(ce('span', 'rweak__name', w.brandName + ' vs ' + w.rivalName));
+      li.appendChild(ce('span', 'rweak__meta', '마지막 ' + w.lastScore + '점 · 최고 ' + w.bestScore + '점' + (w.missing && w.missing.length ? ' · 빠진 근거 ' + w.missing.length + '개' : '')));
+      var b = ce('button', 'linkbtn rweak__btn', '이 질문 다시 도전 →');
+      b.type = 'button';
+      b.addEventListener('click', function () { retryRivalWeak(w); });
+      li.appendChild(b);
+      ul.appendChild(li);
+    });
+  }
+  function retryRivalWeak(w) {
+    var cat = findCat(w.catKey);
+    if (!cat) return;
+    var brand = null;
+    for (var i = 0; i < cat.pool.length; i++) { if (cat.pool[i].id === w.brandId) brand = cat.pool[i]; }
+    if (!brand) return;
+    showTabview('home');
+    openRivalBrief(cat, brand);
+  }
+
+  function openRivalBrief(cat, brand) {
+    if (!rivalEl || !cat || !brand) return;
+    var rv = rivalFor(cat, brand);
+    var q = buildRivalQuestion(cat, brand);
+    var qEl = $('#rival-question'); if (qEl) qEl.textContent = q.question;
+    var dEl = $('#rival-data'); if (dEl) dEl.textContent = q.evidence;
+    var gl = $('#rival-gr-link'); if (gl) gl.setAttribute('href', brand.gr_url || '');
+    var tag = $('#rival-mode-tag'); if (tag) tag.textContent = '경쟁사 맞대결 · ' + rv.name;
+    var host = $('#rival-table-host');
+    if (host) { clear(host); host.appendChild(rivalTableDom(cat, brand)); }
+    rivalEl.setAttribute('data-cat', cat.key); rivalEl.setAttribute('data-brand', brand.id);
+    lastRivalBrief = { cat: cat, brand: brand };
+    showOnly('rival');
+    scrollTop();
+  }
+  var lastRivalBrief = null;
+
+  function renderRivalReport(rep) {
+    if (!rivalReportEl) return;
+    var cat = rep.cat, brand = rep.brand, profile = rep.profile;
+    showOnly('rivalreport');
+    var t = $('#rf-title'); if (t) t.textContent = brand.name + ' vs ' + rep.rivalName;
+    var meta = $('#rf-meta');
+    if (meta) meta.textContent = cat.name + ' · 이번 주 ' + brand.rank + '위 · ' + fmt1(brand.score) + '점 · ' + (rep.mode === 'voice' ? '음성 답변' : rep.mode === 'demo' ? '예시 답변' : '타이핑 답변');
+    var sc = $('#rf-score'); if (sc) sc.textContent = String(rep.score);
+    var vd = $('#rf-verdict'); if (vd) vd.textContent = rep.verdict;
+    var dl = $('#rf-delta');
+    if (dl) {
+      if (rep.prevScore === null || rep.prevScore === undefined) {
+        dl.textContent = '첫 시도 · 같은 맞대결 60초 다시 도전하면 변화를 보여 드려요';
+        dl.className = 'vscore__delta';
+      } else {
+        var d = rep.score - rep.prevScore;
+        dl.textContent = '이전 시도 대비 ' + (d > 0 ? '+' : '') + d + '점 (' + rep.prevScore + ' → ' + rep.score + ')';
+        dl.className = 'vscore__delta' + (d > 0 ? ' is-up' : d < 0 ? ' is-down' : '');
+      }
+    }
+    var ul = $('#rf-kw-list');
+    if (ul) {
+      clear(ul);
+      rep.kws.forEach(function (k) {
+        var li = ce('li', 'kw ' + (k.hit ? 'is-hit' : 'is-miss'));
+        li.setAttribute('data-kw', k.key);
+        li.appendChild(ce('span', 'kw__mark', k.hit ? '말함 ✓' : '빠짐 ✗'));
+        var body = ce('span', 'kw__body');
+        body.appendChild(ce('b', 'kw__label', k.label + ' · ' + k.weight + '점'));
+        body.appendChild(ce('span', 'kw__shown', k.shown));
+        body.appendChild(ce('span', 'kw__ev', k.evidence));
+        li.appendChild(body);
+        var a = ce('a', 'kw__link', 'GenRank 원본 ↗');
+        a.href = k.link || brand.gr_url; a.target = '_blank'; a.rel = 'noopener';
+        a.setAttribute('aria-label', brand.name + ' ' + k.label + ' GenRank 원본 바로가기');
+        li.appendChild(a);
+        ul.appendChild(li);
+      });
+    }
+    var gb = $('#rf-generic-body');
+    if (gb) {
+      clear(gb);
+      var g = rep.generic || [];
+      if (!g.length && !rep.rivalOnly) {
+        gb.appendChild(ce('p', 'rgen__ok', '뻔한 답변 0개 — 경쟁사에도 통하는 상투 표현 없이 우리 회사 실측만 말했어요.'));
+      } else {
+        var gl = ce('ul', 'rgen__list');
+        g.forEach(function (label) {
+          var li = ce('li', 'rgen__item');
+          li.appendChild(ce('b', 'rgen__phrase', '‘' + label + '’'));
+          li.appendChild(ce('span', 'rgen__why', '경쟁사에도 그대로 통하는 표현 · −5점'));
+          gl.appendChild(li);
+        });
+        if (rep.rivalOnly) {
+          var li2 = ce('li', 'rgen__item');
+          li2.appendChild(ce('b', 'rgen__phrase', '경쟁사 실측만 인용'));
+          li2.appendChild(ce('span', 'rgen__why', '내 회사 고유 키워드 0개 · −5점'));
+          gl.appendChild(li2);
+        }
+        gb.appendChild(gl);
+        gb.appendChild(ce('p', 'rgen__sum', '뻔한 답변 감점 −' + (rep.genericPenalty + rep.rivalOnlyPenalty) + '점 (상투 표현 ' + g.length + '개 × 5, 최대 15 · 경쟁사만 인용 −5)'));
+      }
+    }
+    var fq = buildRivalFollowup(cat, brand, profile, rep);
+    var fqEl = $('#rf-followup-q'); if (fqEl) fqEl.textContent = fq.question;
+    var fqEv = $('#rf-followup-ev');
+    if (fqEv) {
+      clear(fqEv);
+      fqEv.appendChild(document.createTextNode('근거: ' + fq.evidence + ' '));
+      var fa = ce('a', 'gr-link', 'GenRank 원본 ↗');
+      fa.href = fq.grUrl || brand.gr_url; fa.target = '_blank'; fa.rel = 'noopener';
+      fqEv.appendChild(fa);
+    }
+    var draft = buildRivalDraft(cat, brand, profile);
+    var ol = $('#rf-draft-list');
+    if (ol) { clear(ol); draft.forEach(function (s) { ol.appendChild(ce('li', null, s)); }); }
+    rep.followup = fq; rep.draft = draft;
+    var src = $('#rf-src-gr'); if (src) src.setAttribute('href', brand.gr_url || '');
+    var msg = $('#rf-msg'); if (msg) { msg.textContent = ''; msg.className = 'rec-msg'; }
+  }
+
+  function initRivalSession() {
+    if (!rivalEl || !rivalReportEl) return;
+    var bBack = $('#rival-back');
+    if (bBack) bBack.addEventListener('click', function () { showOnly('home'); showTabview('home'); });
+    function briefOrFocus() {
+      if (lastRivalBrief) return lastRivalBrief;
+      var fc = focusCompany();
+      return fc ? { cat: fc.cat, brand: fc.brand } : null;
+    }
+    var bVoice = $('#rival-start-voice');
+    if (bVoice) bVoice.addEventListener('click', function () { var b = briefOrFocus(); if (b) startVoiceSession(b.cat, b.brand, { mode: 'voice', rival: true }); });
+    var bType = $('#rival-start-type');
+    if (bType) bType.addEventListener('click', function () { var b = briefOrFocus(); if (b) startVoiceSession(b.cat, b.brand, { mode: 'type', rival: true }); });
+    var bDemo = $('#rival-demo');
+    if (bDemo) bDemo.addEventListener('click', function () { var b = briefOrFocus(); if (b) startVoiceSession(b.cat, b.brand, { mode: 'demo', rival: true }); });
+    var bRetry = $('#rf-btn-retry');
+    if (bRetry) bRetry.addEventListener('click', function () {
+      var r = lastRivalReport; if (!r) return;
+      startVoiceSession(r.cat, r.brand, { mode: 'voice', rival: true });
+    });
+    var bVoice2 = $('#rf-btn-voice');
+    if (bVoice2) bVoice2.addEventListener('click', function () {
+      var r = lastRivalReport; if (!r) return;
+      startVoiceSession(r.cat, r.brand, { mode: 'voice' });
+    });
+    var bCopy = $('#rf-btn-copy');
+    if (bCopy) bCopy.addEventListener('click', function () {
+      var r = lastRivalReport; if (!r) return;
+      var txt = (r.draft || buildRivalDraft(r.cat, r.brand, r.profile)).join(' ');
+      copyText(txt, function () { var m = $('#rf-msg'); if (m) m.textContent = '차별화 초안 3문장을 복사했어요.'; toast('차별화 초안 복사됨'); },
+        function () { var m = $('#rf-msg'); if (m) m.textContent = '복사하지 못했어요. 초안을 길게 눌러 직접 복사해 주세요.'; });
+    });
+    var bWeak = $('#rf-btn-weak');
+    if (bWeak) bWeak.addEventListener('click', function () {
+      var r = lastRivalReport; if (!r) return;
+      var m = $('#rf-msg');
+      var wkey = r.cat.key + ':' + r.brand.id + ':' + (r.followupLevel || 0);
+      var found = false;
+      if (STORE_OK) { store.rival.weak.forEach(function (w) { if (w.wkey === wkey) found = true; }); }
+      if (found) { if (m) m.textContent = '이미 약점 질문에 저장돼 있어요. 홈 아래 맞대결 기록에서 다시 도전할 수 있어요.'; }
+      else {
+        if (STORE_OK) {
+          store.rival.weak.unshift({ wkey: wkey, catKey: r.cat.key, brandId: r.brand.id, brandName: r.brand.name, rivalName: r.rivalName,
+            level: r.followupLevel || 0, question: r.question, lastScore: r.score, bestScore: r.score, missing: (r.missing || []).slice(0, 4), at: Date.now() });
+          if (store.rival.weak.length > 20) store.rival.weak.length = 20;
+          persist(); renderRivalLog();
+        }
+        if (m) m.textContent = '약점 질문에 저장했어요. 홈 아래 ‘맞대결 연습 기록 · 약점 질문’에서 바로 다시 도전할 수 있어요.';
+      }
+    });
+    var bHome = $('#rf-btn-home');
+    if (bHome) bHome.addEventListener('click', function () { showOnly('home'); showTabview('home'); });
+  }
+
   if (window.__abd) {
     window.__abd.voice = {
       start: startVoiceSession, finish: finishVoiceSession, analyze: analyzeSpeech,
       keywords: buildVoiceKeywordModel, question: buildVoiceQuestion, followup: buildFollowupQuestion,
       draft: buildImprovedDraft, sample: buildSampleAnswer, skip: voiceSkipTo,
       toType: switchVoiceToType, fillers: countFillers, cliches: detectCliches, state: voiceState
+    };
+    window.__abd.rival = {
+      forBrand: rivalFor, rows: rivalCompareRows, question: buildRivalQuestion, facts: buildRivalFactsLine,
+      keywords: rivalKeywordModel, generic: detectRivalGeneric, analyze: analyzeRivalSpeech,
+      followup: buildRivalFollowup, draft: buildRivalDraft, sample: buildRivalSampleAnswer,
+      open: openRivalBrief, report: renderRivalReport, attempts: rivalAttempts, weak: rivalWeakList,
+      state: voiceState
     };
   }
 
@@ -4752,7 +5426,7 @@
     qlist.appendChild(ul);
     det.appendChild(qlist);
     det.appendChild(ce('p', 'disclaimer',
-      '점수는 GenRank.com 주간 점수(score)를 그대로 옮긴 값입니다. AI 추천 빈도 지수이며 품질·판매 순위가 아닙니다. 측정 주 ' +
+      '점수는 GenRank.com 주간 점수(score)를 그대로 옮긴 값입니다. AI 답변 언급 빈도 지수이며 품질·판매 순위가 아닙니다. 측정 주 ' +
       cat.week_start + ' · 방법론 v' + cat.methodology_version + '.'));
     resultEl.appendChild(det);
     resultEl.appendChild(buildPrintSheet(m8));
@@ -6563,6 +7237,7 @@
     initPickers();
     initEinkTabs();
     initVoiceSession();
+    initRivalSession();
     touchVisit();
     renderPrepHub();
     if (!STORE_OK) showStorageDisabledPanel();
