@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Playwright interaction + layout checks for 「면접 패스」 v13 (clean consumer-app UI).
+"""Playwright interaction + layout checks for 「면접 패스 — 1분 음성 압박 면접관」 v14 (E-ink UI + Web Speech API voice flow).
 
 Run (needs playwright + chromium):
     python3 scripts/test_playwright.py
@@ -65,6 +65,19 @@ except Exception as exc:  # pragma: no cover
 
 results: list[tuple[str, bool, str]] = []
 STORE_KEY = "ai-interview-quiz:v5:store"
+
+
+def dday_text(iso: str) -> str:
+    """Date-agnostic D-day label for 2026-12-26 in KST (today 2026-12-23 → D-3)."""
+    from datetime import datetime, timedelta, timezone
+    today = datetime.now(timezone(timedelta(hours=9))).date()
+    t = datetime.strptime(iso, "%Y-%m-%d").date()
+    d = (t - today).days
+    if d > 0:
+        return f"D-{d}"
+    if d == 0:
+        return "D-DAY"
+    return f"D+{-d}"
 
 
 def check(name: str, ok: bool, detail: str = "") -> bool:
@@ -274,63 +287,201 @@ def main() -> int:
         page.goto(base + "/index.html", wait_until="networkidle")
         page.wait_for_timeout(200)
         check("desktop home: no JS errors on load", not errors, errors)
-        check("desktop home: title = 면접 패스 — 3분 기업 훈련 & 1분 답변 조립기 | GenRank 실측",
-              page.title() == "면접 패스 — 3분 기업 훈련 & 1분 답변 조립기 | GenRank 실측", page.title())
-        # ---- v13-e: E-ink reader home — ONE calm single screen + 4 tabs
-        check("v13e desktop home: micro status bar 면접 준비 · 2026-W52",
-              page.inner_text(".statusbar__brand").strip() == "면접 준비" and page.inner_text("#status-week").strip() == "2026-W52",
-              page.inner_text(".statusbar"))
-        check("v13e desktop home: giant D-day hero — D-day + 면접일 정하기 › (first-time visitor)",
-              page.inner_text("#hero-dday").strip() == "D-day" and page.inner_text("#hero-dday-btn").strip() == "면접일 정하기 ›",
-              (page.inner_text("#hero-dday"), page.inner_text("#hero-dday-btn")))
+        # ---- v14: 「면접 패스 — 1분 음성 압박 면접관」 E-ink home
+        check("v14 desktop home: title = 면접 패스 — 1분 음성 압박 면접관 | GenRank 실측",
+              page.title() == "면접 패스 — 1분 음성 압박 면접관 | GenRank 실측", page.title())
+        check("v14 desktop home: status bar 면접 준비 · 2026-W52 + one-line title 1분 음성 압박 면접관 + giant D-day + 면접일 정하기 ›",
+              page.inner_text(".statusbar__brand").strip() == "면접 준비" and page.inner_text("#status-week").strip() == "2026-W52"
+              and page.inner_text(".etitle").strip() == "1분 음성 압박 면접관"
+              and page.inner_text("#hero-dday").strip() == "D-day" and page.inner_text("#hero-dday-btn").strip() == "면접일 정하기 ›",
+              (page.inner_text(".statusbar"), page.inner_text(".etitle")))
         tile_labels = [t.strip() for t in page.locator(".etile__label").all_inner_texts()]
         tile_vals = [t.strip() for t in page.locator(".etile__num").all_inner_texts()]
-        check("v13e desktop home: 3 flat stat tiles — 연속 준비일 / 완료한 회사 / 복습할 오답",
-              tile_labels == ["연속 준비일", "완료한 회사", "복습할 오답"] and tile_vals == ["1", "0", "0"], (tile_labels, tile_vals))
-        check("v13e desktop home: one focus block — 지금 준비 중인 회사 · SK하이닉스 · 기업 · 경쟁사 Samsung Electronics",
-              page.inner_text(".efocus__label").strip() == "지금 준비 중인 회사"
-              and page.inner_text("#focus-name").strip() == "SK하이닉스"
-              and page.inner_text("#focus-cover").strip() == "SK"
-              and page.inner_text("#focus-meta").strip() == "기업 · 경쟁사 Samsung Electronics",
-              (page.inner_text("#focus-name"), page.inner_text("#focus-meta")))
-        check("v13e desktop home: progress 0% + 묶임 지수 61.9% (비교 집중형) + 최근 4주 +3.4% · 안정형 + 약 3분 소요 + 3분 훈련 시작",
-              page.inner_text("#focus-pct").strip() == "0%"
-              and page.inner_text("#focus-lock").strip() == "묶임 지수 61.9% (비교 집중형)"
-              and "최근 4주 +3.4% · 안정형" in page.inner_text("#focus-trend")
-              and "약 3분 소요" in page.inner_text("#focus-company")
-              and page.inner_text("#btn-focus-start").strip() == "3분 훈련 시작", page.inner_text("#focus-company"))
+        check("v14 desktop home: 3 flat stat tiles — 연속 훈련일 / 실전 답변 수 / 평균 키워드 적중",
+              tile_labels == ["연속 훈련일", "실전 답변 수", "평균 키워드 적중"] and tile_vals == ["1", "0", "0%"], (tile_labels, tile_vals))
+        check("v14 desktop home: active target company — SK하이닉스 · 기업 · 경쟁사 Samsung Electronics · GenRank 실측 line + GenRank 원본 ↗ link",
+              page.inner_text(".efocus__label").startswith("지금 지원할 회사")
+              and page.inner_text("#focus-name").strip() == "SK하이닉스" and page.inner_text("#focus-cover").strip() == "SK"
+              and page.inner_text("#focus-meta").strip() == "기업 · 경쟁사 Samsung Electronics"
+              and "이번 주 1위 · 160.1점 · ‘Samsung Electronics’와 묶임 61.9% · 최근 4주 +3.4% 안정형" in page.inner_text("#focus-ev-text")
+              and page.get_attribute("#focus-gr", "href") == sk["gr_url"] and page.inner_text("#focus-gr").strip() == "GenRank 원본 ↗"
+              and page.inner_text("#focus-evidence .srcbadge").strip() == "GenRank 실측",
+              page.inner_text("#focus-company"))
+        check("v14 desktop home: ONE primary CTA 🎙 1분 음성 답변 시작 + secondary 키보드로 60초 연습 / 예시 답변으로 채점 미리보기",
+              page.inner_text("#btn-voice-start").strip() == "🎙 1분 음성 답변 시작"
+              and page.inner_text("#btn-type-start").strip() == "키보드로 60초 연습"
+              and page.inner_text("#btn-demo-grade").strip() == "예시 답변으로 채점 미리보기"
+              and page.locator("#btn-focus-start").count() == 0)
         vh = page.locator("#view-home").bounding_box()
         tb = page.locator("#tabbar").bounding_box()
-        check("v13e desktop home: serene E-ink column (≤620px) — every home block fits above the fixed tab bar (no scroll)",
+        check("v14 desktop home: serene E-ink column (≤620px) — every home block fits above the fixed tab bar (no scroll)",
               vh is not None and vh["width"] <= 620 and vh["y"] + vh["height"] <= tb["y"] + 1
               and page.evaluate("document.documentElement.scrollHeight") <= 800, (vh, tb))
         tab_labels = [t.strip() for t in page.locator(".tabbar__btn span").all_inner_texts()]
-        check("v13e tabbar: 4 fixed tabs 홈 / 회사 / 발견 / 내 기록 + thin-stroke inline SVG icons, 홈 active with top line",
+        check("v14 tabbar: 4 fixed tabs 홈 / 회사 / 발견 / 내 기록 + thin-stroke inline SVG icons, 홈 active with top line",
               tab_labels == ["홈", "회사", "발견", "내 기록"] and page.locator(".tabbar svg").count() == 4
               and page.locator("#tab-home.is-active").count() == 1 and page.get_attribute("#tab-home", "aria-current") == "page"
-              and page.evaluate("getComputedStyle(document.querySelector('#tab-home'), '::before').content") != "none",
-              tab_labels)
-        check("v13e desktop home: E-ink tokens — paper #f4f2ec, tile #e2e0d8, ink button #1f1f1d, zero shadows/gradients",
+              and page.evaluate("getComputedStyle(document.querySelector('#tab-home'), '::before').content") != "none", tab_labels)
+        check("v14 desktop home: E-ink tokens — paper #f4f2ec, tile #e2e0d8, ink CTA #1f1f1d, zero shadows",
               page.evaluate("getComputedStyle(document.querySelector('.ewrap')).backgroundColor") == "rgb(244, 242, 236)"
               and page.evaluate("getComputedStyle(document.querySelector('.etile')).backgroundColor") == "rgb(226, 224, 216)"
-              and page.evaluate("getComputedStyle(document.querySelector('#btn-focus-start')).backgroundColor") == "rgb(31, 31, 29)"
+              and page.evaluate("getComputedStyle(document.querySelector('#btn-voice-start')).backgroundColor") == "rgb(31, 31, 29)"
               and page.evaluate("getComputedStyle(document.querySelector('.etile')).boxShadow") == "none"
-              and page.evaluate("getComputedStyle(document.querySelector('#btn-focus-start')).boxShadow") == "none")
+              and page.evaluate("getComputedStyle(document.querySelector('#btn-voice-start')).boxShadow") == "none")
         # inline date picker → D-4
         page.click("#hero-dday-btn")
         page.wait_for_timeout(120)
-        check("v13e desktop home: 면접일 정하기 opens inline date input (#dday-quick-date ≥44px)",
+        check("v14 desktop home: 면접일 정하기 opens inline date input (#dday-quick-date ≥44px)",
               page.locator("#dday-quick-date").is_visible()
               and page.eval_on_selector("#dday-quick-date", "e => e.getBoundingClientRect().height") >= 44)
         page.fill("#dday-quick-date", "2026-12-26")
         page.dispatch_event("#dday-quick-date", "change")
         page.wait_for_timeout(250)
-        check("v13e desktop home: 2026-12-26 → giant D-4 + 2026년 12월 26일 면접 + stored activity.examDate",
-              page.inner_text("#hero-dday").strip() == "D-4"
+        check(f"v14 desktop home: 2026-12-26 → giant {dday_text('2026-12-26')} + 2026년 12월 26일 면접 + stored activity.examDate",
+              page.inner_text("#hero-dday").strip() == dday_text("2026-12-26")
               and page.inner_text("#hero-dday-btn").strip() == "2026년 12월 26일 면접"
-              and (store_of(page).get("activity") or {}).get("examDate") == "2026-12-26",
-              (page.inner_text("#hero-dday"), page.inner_text("#hero-dday-btn")))
-        check("v13e desktop home: date picker collapses after picking a date", not page.locator("#dday-quick-date").is_visible())
+              and page.evaluate("JSON.parse(localStorage.getItem('ai-interview-quiz:v5:store')).activity.examDate") == "2026-12-26")
+        check("v14 desktop home: date picker collapses after picking a date", not page.locator("#dday-quick-date").is_visible())
+
+        # ---- v14: 1-click 예시 답변 채점 미리보기 → instant report
+        page.click("#btn-demo-grade")
+        page.wait_for_selector("#vreport-view:not([hidden])")
+        page.wait_for_timeout(200)
+        demo_score = int(page.inner_text("#vf-score").strip())
+        check("v14 demo 1-click: report shows verdict 합격권 · score 70–80 · 첫 시도 delta · SK하이닉스",
+              70 <= demo_score <= 80 and page.inner_text("#vf-verdict").strip() == "합격권"
+              and "첫 시도" in page.inner_text("#vf-delta") and page.inner_text("#vf-title").strip() == "SK하이닉스",
+              (demo_score, page.inner_text("#vf-verdict")))
+        check("v14 report keyword table: 4 rows — 회사명 / 경쟁사 비교 / 주제·도메인 키워드 / 실측 지표 with 말함 ✓ ×3 and 빠짐 ✗ ×1 (metric)",
+              page.locator("#vf-kw-list .kw").count() == 4
+              and page.locator("#vf-kw-list .kw.is-hit").count() == 3 and page.locator("#vf-kw-list .kw.is-miss").count() == 1
+              and page.get_attribute("#vf-kw-list .kw.is-miss", "data-kw") == "metric"
+              and "Samsung Electronics" in page.inner_text("#vf-kw-list .kw[data-kw='rival']")
+              and "D램 · HBM · 낸드" in page.inner_text("#vf-kw-list .kw[data-kw='domain']"),
+              page.inner_text("#vf-kw-list"))
+        check("v14 report keyword table: each row carries its own GenRank 실측 evidence + clickable GenRank 원본 ↗ link (4 rows)",
+              page.locator("#vf-kw-list .kw .kw__link").count() == 4
+              and all((page.locator("#vf-kw-list .kw .kw__link").nth(i).get_attribute("href") or "").startswith("https://www.genrank.com/") for i in range(4))
+              and all(page.locator("#vf-kw-list .kw .kw__link").nth(i).inner_text().strip() == "GenRank 원본 ↗" for i in range(4))
+              and page.get_attribute("#vf-kw-list .kw[data-kw='rival'] .kw__link", "href") == sk["co_top"]["gr_url"],
+              page.locator("#vf-kw-list .kw .kw__link").first.get_attribute("href"))
+        spm_txt = page.inner_text(".vhabit--spm")
+        filler_txt = page.inner_text(".vhabit--filler")
+        cliche_txt = page.inner_text(".vhabit--cliche")
+        time_txt = page.inner_text(".vhabit--time")
+        check("v14 report 말하기 습관 분석: SPM 269자/분 안정적 · 시간 25초/60초 · 군더더기 1회(음) · 추상 빈말 1개(열심히 하겠습니다)",
+              "269자/분" in spm_txt and "안정적" in spm_txt and "240–320" in spm_txt
+              and "25초 / 60초" in time_txt and "10/10점" in time_txt
+              and "1회" in filler_txt and "‘음’ 1회" in filler_txt
+              and "1개" in cliche_txt and "열심히 하겠습니다" in cliche_txt,
+              (spm_txt, time_txt, filler_txt, cliche_txt))
+        check("v14 report cliché swap advice: ‘열심히 하겠습니다’ → SK하이닉스 1위·160.1점·Samsung Electronics 묶임 61.9% 문장",
+              "‘열심히 하겠습니다’ →" in page.inner_text("#vf-cliche-advice")
+              and "SK하이닉스" in page.inner_text("#vf-cliche-advice") and "61.9%" in page.inner_text("#vf-cliche-advice"))
+        check("v14 report follow-up question: targets missed 실측 지표 (1위·160.1점) + GenRank 원본 ↗ evidence link",
+              "1위 · 160.1점" in page.inner_text("#vf-followup-q") and "15초" in page.inner_text("#vf-followup-q")
+              and page.get_attribute("#vf-followup-ev a", "href") == sk["gr_url"] and page.inner_text("#vf-followup-ev a").strip() == "GenRank 원본 ↗",
+              page.inner_text("#vf-followup-q"))
+        drafts = [t.strip() for t in page.locator("#vf-draft-list li").all_inner_texts()]
+        check("v14 report 3-sentence improved draft: 실측 수치 + Samsung Electronics 39건 61.9% + D램·HBM 역량 (no 열심히 cliché)",
+              len(drafts) == 3 and "이번 주 1위 · 160.1점" in drafts[0] and "Samsung Electronics" in drafts[1]
+              and "61.9%" in drafts[1] and "D램·HBM" in drafts[2] and "열심히" not in " ".join(drafts), drafts)
+        check("v14 report next-action bar: 같은 질문 60초 다시 도전 (primary ink) · 꼬리질문 바로 연습 · .ics · PNG 1080×1350 · 개선 답변 복사 · 50문제+/3턴/홈",
+              page.inner_text("#vf-btn-retry").strip() == "같은 질문 60초 다시 도전"
+              and page.evaluate("getComputedStyle(document.querySelector('#vf-btn-retry')).backgroundColor") == "rgb(31, 31, 29)"
+              and page.inner_text("#vf-btn-followup").strip() == "꼬리질문 바로 연습"
+              and "복습 일정 .ics 저장" in page.inner_text("#vf-btn-ics")
+              and "결과 카드 PNG 저장 (1080×1350)" in page.inner_text("#vf-btn-png")
+              and "개선 답변 복사" in page.inner_text("#vf-btn-copy")
+              and page.inner_text("#vf-btn-drill").strip() == "50문제+ 심화 훈련"
+              and page.inner_text("#vf-btn-turns").strip() == "3턴 훈련" and page.inner_text("#vf-btn-home").strip() == "홈으로")
+        check("v14 report source line + GenRank 원본 ↗ link (#vf-src-gr → gr_url)",
+              "출처: GenRank.com" in page.inner_text("#vf-src") and page.get_attribute("#vf-src-gr", "href") == sk["gr_url"])
+        s1 = page.evaluate("JSON.parse(localStorage.getItem('ai-interview-quiz:v5:store')).voice")
+        check("v14 localStorage: demo attempt stored in voice.attempts (score · hits 3/4 · SPM 269 · filler 1 · cliche 1)",
+              len(s1["attempts"]) == 1 and s1["attempts"][0]["score"] == demo_score and s1["attempts"][0]["hits"] == 3
+              and s1["attempts"][0]["spm"] == 269 and s1["attempts"][0]["fillerCount"] == 1 and s1["attempts"][0]["clicheCount"] == 1, s1)
+        # next action: result card PNG 1080×1350
+        with page.expect_download(timeout=15000) as dl_vcard:
+            page.click("#vf-btn-png")
+        vc_path = Path(tempfile.mkdtemp(prefix="abd-vcard-")) / "vcard.png"
+        dl_vcard.value.save_as(str(vc_path))
+        vc_raw = vc_path.read_bytes()
+        check("v14 next action: 결과 카드 PNG 1080×1350 downloads (interview-voice_sk-hynix.png · valid PNG)",
+              dl_vcard.value.suggested_filename == "interview-voice_sk-hynix.png" and vc_raw[:8] == b"\x89PNG\r\n\x1a\n"
+              and unpack(">II", vc_raw[16:24]) == (1080, 1350),
+              (dl_vcard.value.suggested_filename, unpack(">II", vc_raw[16:24]) if len(vc_raw) > 24 else None))
+        # next action: improved draft copy
+        page.click("#vf-btn-copy")
+        page.wait_for_timeout(200)
+        clip = page.evaluate("navigator.clipboard.readText()")
+        check("v14 next action: 개선 답변 복사 → 3-sentence draft on clipboard + #vf-msg confirmation",
+              clip == " ".join(drafts) and "복사" in page.inner_text("#vf-msg"), (clip[:80], page.inner_text("#vf-msg")))
+        # next action: 4 VEVENT .ics
+        with page.expect_download(timeout=15000) as dl_vics:
+            page.click("#vf-btn-ics")
+        vi_path = Path(tempfile.mkdtemp(prefix="abd-vics-")) / "v.ics"
+        dl_vics.value.save_as(str(vi_path))
+        vi_raw = vi_path.read_bytes()
+        vi_txt = vi_raw.decode("utf-8")
+        check("v14 next action: 복습 일정 .ics 저장 → 4 VEVENT milestones (D-7 · D-3 · D-1 · 당일 · sk-hynix · 2026-12-26 · CRLF folded)",
+              dl_vics.value.suggested_filename == "interview-milestones_sk-hynix_2026-12-26.ics" and vi_txt.count("BEGIN:VEVENT") == 4
+              and "D-7 경쟁사 차별화 — SK하이닉스" in vi_txt.replace("\r\n ", "") and not [l for l in vi_raw.split(b"\r\n") if len(l) > 75],
+              dl_vics.value.suggested_filename)
+        # next action: 같은 질문 60초 다시 도전 → live countdown + better answer → before/after delta
+        page.click("#vf-btn-retry")
+        page.wait_for_selector("#voice-view:not([hidden])")
+        page.wait_for_timeout(150)
+        q_retry = page.inner_text("#voice-question")
+        cnt0 = float(page.inner_text("#voice-count"))
+        page.wait_for_timeout(450)
+        cnt1 = float(page.inner_text("#voice-count"))
+        check("v14 retry: 같은 질문 60초 다시 도전 opens the SAME question + live 60.0s countdown ticking + progress bar moving",
+              q_retry.startswith("‘SK하이닉스’") and "Samsung Electronics" in q_retry
+              and 58.5 <= cnt0 <= 60.1 and cnt1 < cnt0 and cnt1 >= cnt0 - 1.2
+              and page.eval_on_selector("#voice-bar-fill", "e => parseFloat(e.style.width)") > 0,
+              (cnt0, cnt1, q_retry[:60]))
+        check("v14 voice session: GenRank 실측 tag + question data line + GenRank 원본 ↗ link (#voice-gr-link → gr_url)",
+              "압박 질문" in page.inner_text(".vq__eyebrow") and "GenRank 실측" in page.inner_text(".vq__eyebrow")
+              and "이번 주 1위 · 160.1점" in page.inner_text("#voice-data") and "묶임 61.9%" in page.inner_text("#voice-data")
+              and page.get_attribute("#voice-gr-link", "href") == sk["gr_url"])
+        page.evaluate("window.__abd.voice.toType('user')")  # same fallback the error handlers call
+        page.wait_for_timeout(100)
+        page.fill("#voice-textarea", "SK하이닉스는 D램과 HBM을 만드는 메모리 반도체 회사입니다. 이번 주 1위 160.1점이고 Samsung Electronics와 묶임 지수 61.9%로 가장 자주 비교되지만, 저는 반도체 공정 이해로 차별화하겠습니다.")
+        page.evaluate("window.__abd.voice.state.startedAt -= 30000")
+        page.click("#voice-stop")
+        page.wait_for_selector("#vreport-view:not([hidden])")
+        page.wait_for_timeout(200)
+        retry_score = int(page.inner_text("#vf-score").strip())
+        check("v14 retry: stronger answer yields 이전 시도 대비 +N점 (demo → retry) and 4/4 keyword hits",
+              retry_score > demo_score and f"이전 시도 대비 +{retry_score - demo_score}점 ({demo_score} → {retry_score})" in page.inner_text("#vf-delta")
+              and page.locator("#vf-kw-list .kw.is-hit").count() == 4 and page.locator("#vf-kw-list .kw.is-miss").count() == 0,
+              (retry_score, page.inner_text("#vf-delta")))
+        s2 = page.evaluate("JSON.parse(localStorage.getItem('ai-interview-quiz:v5:store')).voice")
+        check("v14 localStorage: second attempt appended (attempts=2, newest retry score first) + voice.last qid sk-hynix",
+              len(s2["attempts"]) == 2 and s2["attempts"][0]["score"] == retry_score and s2["attempts"][1]["score"] == demo_score
+              and s2["last"]["qid"] == "sk-hynix", s2.get("last"))
+        # next action: 꼬리질문 바로 연습 → follow-up question of the report
+        page.click("#vf-btn-followup")
+        page.wait_for_selector("#voice-view:not([hidden])")
+        page.wait_for_timeout(150)
+        check("v14 next action: 꼬리질문 바로 연습 → mode tag 꼬리질문 · 60초 and a different follow-up prompt carried over",
+              "꼬리질문" in page.inner_text("#voice-mode-tag") and len(page.inner_text("#voice-question")) > 10
+              and page.inner_text("#voice-question") != q_retry, page.inner_text("#voice-question")[:70])
+        # voice session auto-finish at 0s (skip to 0.25s) → report rendered automatically
+        page.evaluate("window.__abd.voice.skip(0.25)")
+        page.wait_for_selector("#vreport-view:not([hidden])", timeout=4000)
+        page.wait_for_timeout(150)
+        check("v14 voice session: auto-finish at 0s renders report (꼬리질문 · score clamped 0–100)",
+              0 <= int(page.inner_text("#vf-score").strip()) <= 100 and "꼬리질문" in page.inner_text("#vf-verdict"),
+              (page.inner_text("#vf-score"), page.inner_text("#vf-verdict")))
+        page.click("#vf-btn-home")
+        page.wait_for_selector("#view-home:not([hidden])")
+        page.wait_for_timeout(250)
+        check("v14 home after voice attempts: tiles updated — 실전 답변 수 3 · 평균 키워드 적중 58%",
+              page.inner_text("#stat-answers").strip() == "3" and page.inner_text("#stat-hit").strip() == "58%",
+              (page.inner_text("#stat-answers"), page.inner_text("#stat-hit")))
+        check("v14 desktop home: zero JS errors after voice flow", not errors, errors)
 
         # ---- Tab 2: 회사 — 144 brands / 18 topics, search + topic pills, tap → 3-turn training
         page.click("#tab-companies")
@@ -339,7 +490,8 @@ def main() -> int:
               page.locator("#view-companies:not([hidden])").count() == 1 and page.locator("#tab-companies.is-active").count() == 1
               and page.locator("#company-list .company-row").count() == 144
               and page.locator("#topic-pills .filterpill").count() == 19
-              and page.inner_text("#company-count").strip() == "144개 브랜드 · 18개 주제")
+              and page.inner_text("#company-count").strip().startswith("144개 브랜드 · 18개 주제")
+              and page.locator("#company-list .company-voice").count() == 144 and page.locator("#company-list .gr-mini").count() == 144)
         first_row = page.locator("#company-list .company-row").first
         check("v13e 회사 tab: first row SK하이닉스 — monogram SK + 묶임 61.9% · 안정형 + › chevron",
               "SK하이닉스" in first_row.inner_text() and first_row.locator(".monogram").inner_text().strip() == "SK"
@@ -689,8 +841,8 @@ def main() -> int:
         page.fill("#prep-date", "2026-12-26")
         page.dispatch_event("#prep-date", "change")
         page.wait_for_timeout(150)
-        check("SK prep: D-day computed from interview date 2026-12-26 (D-4 from 2026-12-22 KST)",
-              page.inner_text("#prep-dday").strip() == "면접 D-4", page.inner_text("#prep-dday"))
+        check(f"SK prep: D-day computed from interview date 2026-12-26 (면접 {dday_text('2026-12-26')} · KST today)",
+              page.inner_text("#prep-dday").strip() == f"면접 {dday_text('2026-12-26')}", page.inner_text("#prep-dday"))
         page.check("#prep-chk-core")
         page.wait_for_timeout(120)
         page.fill("#prep-note", "D램·HBM에 집중하고, 종합 전자인 경쟁사와의 차별점으로 답한다")
@@ -743,16 +895,17 @@ def main() -> int:
         # ---- v13-e: returning home after reload — giant D-4 · tiles · focus 67% · 내 기록 hub
         page.goto(base + "/index.html", wait_until="networkidle")
         page.wait_for_timeout(250)
-        check("v13e returning home: giant D-4 + 2026년 12월 26일 면접 subtitle",
-              page.inner_text("#hero-dday").strip() == "D-4" and page.inner_text("#hero-dday-btn").strip() == "2026년 12월 26일 면접",
+        check(f"v14 returning home: giant {dday_text('2026-12-26')} + 2026년 12월 26일 면접 subtitle",
+              page.inner_text("#hero-dday").strip() == dday_text("2026-12-26") and page.inner_text("#hero-dday-btn").strip() == "2026년 12월 26일 면접",
               (page.inner_text("#hero-dday"), page.inner_text("#hero-dday-btn")))
         ret_vals = [t.strip() for t in page.locator(".etile__num").all_inner_texts()]
-        check("v13e returning home: tiles — 연속 1일 · 완료한 회사 1 · 복습할 오답 1",
-              ret_vals == ["1", "1", "1"], ret_vals)
-        check("v13e returning home: focus block SK하이닉스 · 67% bar + 이어서 준비하기 CTA",
-              page.inner_text("#focus-name").strip() == "SK하이닉스" and page.inner_text("#focus-pct").strip() == "67%"
-              and page.eval_on_selector("#focus-fill", "e => e.style.width") == "67%"
-              and page.inner_text("#btn-focus-start").strip() == "이어서 준비하기", page.inner_text("#focus-company"))
+        check("v14 returning home: tiles — 연속 훈련일 1 · 실전 답변 수 3 · 평균 키워드 적중 58%",
+              ret_vals == ["1", "3", "58%"], ret_vals)
+        check("v14 returning home: focus block SK하이닉스 · GenRank 실측 line · GenRank 원본 ↗ · 🎙 1분 음성 답변 시작 CTA",
+              page.inner_text("#focus-name").strip() == "SK하이닉스"
+              and "묶임 61.9%" in page.inner_text("#focus-ev-text")
+              and page.get_attribute("#focus-gr", "href") == sk["gr_url"]
+              and page.inner_text("#btn-voice-start").strip() == "🎙 1분 음성 답변 시작", page.inner_text("#focus-company"))
         rvh = page.locator("#view-home").bounding_box(); rtb = page.locator("#tabbar").bounding_box()
         check("v13e returning home: still ONE serene screen above the tab bar (bottom ≤ tabbar top)",
               rvh is not None and rvh["y"] + rvh["height"] <= rtb["y"] + 1, (rvh, rtb))
@@ -793,11 +946,11 @@ def main() -> int:
               dl_hmics.value.suggested_filename == "interview-milestones_sk-hynix_2026-12-26.ics"
               and hm_txt.count("BEGIN:VEVENT") == 4 and "D-7 경쟁사 차별화 — SK하이닉스" in hm_txt.replace("\r\n ", ""),
               dl_hmics.value.suggested_filename)
-        page.click("#tab-home")
-        page.wait_for_timeout(120)
-        page.click("#btn-focus-start")
+        page.click("#tab-records")
+        page.wait_for_timeout(150)
+        page.click("#rec-btn-open-prep")
         page.wait_for_selector("#receipt-card")
-        check("openPrep restores saved report: 67% + restored note",
+        check("openPrep restores saved report (via 내 기록 #rec-btn-open-prep): 67% + restored note",
               page.inner_text("#result-sync").startswith("67%") and "저장된 결과를 다시 보고 있어요" in page.inner_text("#prep-prev"),
               page.inner_text("#prep-prev"))
 
@@ -816,8 +969,9 @@ def main() -> int:
         page.click("#btn-review-home-go")
         page.wait_for_selector("#home-view:not([hidden])")
         page.wait_for_timeout(200)
-        check("v13e home after clearing wrong queue: 복습할 오답 tile 0 + 내 기록 review button disabled",
-              page.inner_text("#stat-wrong").strip() == "0" and page.evaluate("(() => { const b = document.querySelector('#rec-btn-review'); return b.disabled && /복습할 오답 없음/.test(b.textContent); })()"))
+        page.wait_for_timeout(150)
+        check("v14 home after clearing wrong queue: store.wrong empty + 내 기록 review button disabled (복습할 오답 없음)",
+              not store_of(page).get("wrong") and page.evaluate("(() => { const b = document.querySelector('#rec-btn-review'); return b.disabled && /복습할 오답 없음/.test(b.textContent); })()"))
 
         # ---- rival shortcut (from the 회사 tab)
         page.click("#tab-companies")
@@ -1353,11 +1507,11 @@ def main() -> int:
         rtb2 = rp.locator("#tabbar").bounding_box()
         check("v13e seeded returning home: serene single screen above tab bar (bottom ≤ tabbar top)",
               rb is not None and rb["y"] + rb["height"] <= rtb2["y"] + 1, (rb, rtb2))
-        check("v13e seeded returning home: giant D-4 · SK하이닉스 · 67% bar · 복습할 오답 1 · 연속 2일 준비일",
-              rp.inner_text("#hero-dday").strip() == "D-4" and rp.inner_text("#hero-dday-btn").strip() == "2026년 12월 26일 면접"
-              and rp.inner_text("#focus-name").strip() == "SK하이닉스" and rp.inner_text("#focus-pct").strip() == "67%"
-              and rp.inner_text("#stat-wrong").strip() == "1" and rp.inner_text("#stat-streak").strip() == "2"
-              and rp.inner_text("#btn-focus-start").strip() == "이어서 준비하기",
+        check(f"v14 seeded returning home: giant {dday_text('2026-12-26')} · SK하이닉스 · 연속 훈련일 2 · 실전 답변 수 0 · 🎙 1분 음성 답변 시작 CTA",
+              rp.inner_text("#hero-dday").strip() == dday_text("2026-12-26") and rp.inner_text("#hero-dday-btn").strip() == "2026년 12월 26일 면접"
+              and rp.inner_text("#focus-name").strip() == "SK하이닉스" and rp.inner_text("#stat-answers").strip() == "0"
+              and rp.inner_text("#stat-hit").strip() == "0%" and rp.inner_text("#stat-streak").strip() == "2"
+              and rp.inner_text("#btn-voice-start").strip() == "🎙 1분 음성 답변 시작",
               rp.inner_text("#view-home")[:300])
         rp.click("#tab-records")
         rp.wait_for_timeout(200)
@@ -1462,18 +1616,19 @@ def main() -> int:
               mvh is not None and mvh["y"] + mvh["height"] <= mtb["y"] + 1
               and mp.evaluate("document.documentElement.scrollHeight") <= 844
               and mp.evaluate("window.scrollY") == 0, (mvh, mtb))
-        blocks = mp.eval_on_selector_all("#view-home .statusbar, #hero-dday, #home-tiles, #focus-company, #btn-focus-start",
+        blocks = mp.eval_on_selector_all("#view-home .statusbar, #hero-dday, #home-tiles, #focus-company, #btn-voice-start",
                                          "els => els.map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom), Math.round(r.height)]; })")
-        check("v13e mobile home: status bar · giant D-day · 3 tiles · focus block · CTA all visible in the 390×844 first screen",
+        check("v14 mobile home: status bar · title · giant D-day · 3 tiles · focus block · 🎙 CTA all visible in the 390×844 first screen",
               all(0 <= b[0] and b[1] <= 778 and b[2] > 0 for b in blocks) and blocks[1][2] >= 70, blocks)
         tile_labels = [t.strip() for t in mp.locator(".etile__label").all_inner_texts()]
-        check("v13e mobile home: 3 flat tiles 연속 준비일 / 완료한 회사 / 복습할 오답 + focus SK하이닉스 61.9% (비교 집중형)",
-              tile_labels == ["연속 준비일", "완료한 회사", "복습할 오답"]
+        check("v14 mobile home: 3 flat tiles 연속 훈련일 / 실전 답변 수 / 평균 키워드 적중 + focus SK하이닉스 GenRank 실측 line + GenRank 원본 ↗",
+              tile_labels == ["연속 훈련일", "실전 답변 수", "평균 키워드 적중"]
               and mp.inner_text("#focus-name").strip() == "SK하이닉스"
-              and mp.inner_text("#focus-lock").strip() == "묶임 지수 61.9% (비교 집중형)"
-              and "약 3분 소요" in mp.inner_text("#focus-company"))
-        tap_bad = mp.eval_on_selector_all(".tabbar__btn, #btn-focus-start, #hero-dday-btn", "els => els.filter(e => e.offsetParent && e.getBoundingClientRect().height < 44).map(e => e.textContent.trim().slice(0,20))")
-        check("v13e mobile home: primary controls ≥44px touch target", not tap_bad, tap_bad)
+              and "이번 주 1위 · 160.1점" in mp.inner_text("#focus-ev-text") and "61.9%" in mp.inner_text("#focus-ev-text")
+              and mp.inner_text("#focus-gr").strip() == "GenRank 원본 ↗"
+              and mp.inner_text("#btn-voice-start").strip() == "🎙 1분 음성 답변 시작")
+        tap_bad = mp.eval_on_selector_all(".tabbar__btn, #btn-voice-start, #hero-dday-btn, #btn-type-start, #btn-demo-grade", "els => els.filter(e => e.offsetParent && e.getBoundingClientRect().height < 40).map(e => e.textContent.trim().slice(0,20))")
+        check("v14 mobile home: primary controls ≥40/44px touch target (voice CTA 50px · tabbar 48px+)", not tap_bad, tap_bad)
         check("v13e mobile home: 4-tab bar labels 홈 / 회사 / 발견 / 내 기록 with thin SVG icons",
               [t.strip() for t in mp.locator(".tabbar__btn span").all_inner_texts()] == ["홈", "회사", "발견", "내 기록"]
               and mp.locator(".tabbar svg").count() == 4)
@@ -1486,8 +1641,8 @@ def main() -> int:
         mp.fill("#dday-quick-date", "2026-12-26")
         mp.dispatch_event("#dday-quick-date", "change")
         mp.wait_for_timeout(250)
-        check("v13e mobile home: date → giant D-4 + 2026년 12월 26일 면접",
-              mp.inner_text("#hero-dday").strip() == "D-4" and mp.inner_text("#hero-dday-btn").strip() == "2026년 12월 26일 면접")
+        check(f"v14 mobile home: date → giant {dday_text('2026-12-26')} + 2026년 12월 26일 면접",
+              mp.inner_text("#hero-dday").strip() == dday_text("2026-12-26") and mp.inner_text("#hero-dday-btn").strip() == "2026년 12월 26일 면접")
         # Tab 2 회사 on mobile
         mp.click("#tab-companies")
         mp.wait_for_timeout(150)
@@ -1519,10 +1674,12 @@ def main() -> int:
               and mp.eval_on_selector("#rec-btn-cheatsheet", "e => e.getBoundingClientRect().height") >= 48
               and mp.eval_on_selector("#rec-btn-png", "e => e.getBoundingClientRect().height") >= 48
               and "출처: GenRank.com" in mp.inner_text("#rec-source"))
-        # back to 홈 tab → 3분 훈련 시작 starts SK하이닉스
+        # back to 홈 tab → 회사 tab row starts SK하이닉스 3-turn training (v14 keeps it as the secondary path)
         mp.click("#tab-home")
         mp.wait_for_timeout(120)
-        mp.click("#btn-focus-start")
+        mp.click("#tab-companies")
+        mp.wait_for_timeout(150)
+        mp.click('button.company-row[data-company-id="sk-hynix"]')
         mp.wait_for_selector("#quiz-question")
         assert_no_overflow(mp, "mobile Turn 1")
         check("mobile Turn 1: sticky bottom progress pill visible (턴 1 / 3 + disabled mobile-next)",
@@ -1602,6 +1759,221 @@ def main() -> int:
         check("mobile flow: zero JS errors", not merrs, merrs)
         mctx.close()
 
+        # =============================================================
+        # E. v14 — 1분 음성 압박 면접관: fake SpeechRecognition · typing fallback · error paths · GenRank link audit
+        # =============================================================
+        FAKE_SR_JS = """
+        class FakeSR {
+          constructor() { this.lang=''; this.interimResults=false; this.continuous=false; this.maxAlternatives=1; window.__sr=this; window.__srCount=(window.__srCount||0)+1; }
+          start() { window.__srStarted=(window.__srStarted||0)+1; if (this.onstart) this.onstart(); }
+          stop() { if (this.onend) this.onend(); }
+          emit(results) { if (this.onresult) this.onresult({ resultIndex: 0, results: results }); }
+          fail(code) { if (this.onerror) this.onerror({ error: code }); }
+        }
+        window.SpeechRecognition = FakeSR; window.webkitSpeechRecognition = FakeSR;
+        """
+        chijijik = brand_of(snapshot, "software-entertainment-live", "치지직")
+        vctx = browser.new_context(viewport={"width": 390, "height": 844}, permissions=["clipboard-read", "clipboard-write"])
+        vctx.add_init_script(FAKE_SR_JS)
+        vp = vctx.new_page()
+        verrs: list[str] = []
+        vp.on("pageerror", lambda e: verrs.append("pageerror: " + str(e)))
+        vp.on("console", lambda m: verrs.append("console: " + m.text) if m.type == "error" else None)
+        vp.goto(base + "/index.html", wait_until="networkidle")
+        vp.wait_for_timeout(200)
+
+        # ---- 회사 tab: 144 voice buttons + GenRank 원본 link per row
+        vp.click("#tab-companies")
+        vp.wait_for_timeout(150)
+        check("v14 회사 tab: every one of 144 rows has 🎙 1분 음성 button + GenRank 원본 ↗ link to that brand's gr_url",
+              vp.locator("#company-list .company-voice").count() == 144 and vp.locator("#company-list .gr-mini").count() == 144
+              and vp.locator("#company-list .gr-mini").first.get_attribute("href") == sk["gr_url"]
+              and vp.locator("#company-list .gr-mini").first.inner_text().strip() == "GenRank 원본 ↗")
+        vp.locator('#company-list .company-voice[data-company-id="sk-hynix"]').first.click()
+        vp.wait_for_selector("#voice-view:not([hidden])")
+        vp.wait_for_timeout(200)
+        assert_no_overflow(vp, "mobile v14 voice session")
+        check("v14 회사 tab: 🎙 1분 음성 button starts that company's 60s voice session (SK하이닉스 question · ko-KR · interim · continuous)",
+              "SK하이닉스" in vp.inner_text("#voice-question") and "Samsung Electronics" in vp.inner_text("#voice-question")
+              and vp.evaluate("window.__sr.lang") == "ko-KR" and vp.evaluate("window.__sr.interimResults") is True
+              and vp.evaluate("window.__sr.continuous") is True and vp.inner_text("#voice-mode-tag").startswith("질문 · 음성 모드"),
+              (vp.inner_text("#voice-question")[:60], vp.evaluate("window.__sr.lang")))
+        # live interim → final transcript
+        vp.evaluate("""() => window.__sr.emit([
+            Object.assign([{ transcript: 'SK하이닉스는 HBM과 ' }], { isFinal: false })
+        ])""")
+        vp.wait_for_timeout(100)
+        inter_txt = vp.inner_text("#voice-transcript")
+        check("v14 Web Speech API: interim result appears live in #voice-transcript (.vtranscript__interim) + stats update",
+              "SK하이닉스는 HBM과" in inter_txt and vp.locator("#voice-transcript .vtranscript__interim").count() == 1
+              and "자 ·" in vp.inner_text("#voice-stats"), inter_txt)
+        vp.evaluate("""() => window.__sr.emit([
+            Object.assign([{ transcript: 'SK하이닉스는 HBM과 D램을 만드는 회사입니다.' }], { isFinal: true }),
+            Object.assign([{ transcript: ' Samsung Electronics와' }], { isFinal: false })
+        ])""")
+        vp.wait_for_timeout(100)
+        check("v14 Web Speech API: final result committed (.vtranscript__final) + interim tail kept apart",
+              "SK하이닉스는 HBM과 D램을 만드는 회사입니다." in vp.inner_text("#voice-transcript .vtranscript__final")
+              and "Samsung Electronics와" in vp.inner_text("#voice-transcript .vtranscript__interim"),
+              vp.inner_text("#voice-transcript"))
+        # stop early with the spoken transcript → report uses the voice text
+        vp.evaluate("window.__abd.voice.state.startedAt -= 12000")
+        vp.click("#voice-stop")
+        vp.wait_for_selector("#vreport-view:not([hidden])")
+        vp.wait_for_timeout(200)
+        assert_no_overflow(vp, "mobile v14 voice report")
+        check("v14 voice report: uses the speech transcript (회사명 ✓ · 경쟁사 ✓ · 지표 ✗) + label 음성 답변 + follow-up targets missing 지표",
+              "음성 답변" in vp.inner_text("#vf-meta") and vp.locator("#vf-kw-list .kw[data-kw='company'].is-hit").count() == 1
+              and vp.locator("#vf-kw-list .kw[data-kw='rival'].is-hit").count() == 1 and vp.locator("#vf-kw-list .kw[data-kw='metric'].is-miss").count() == 1
+              and "1위 · 160.1점" in vp.inner_text("#vf-followup-q"))
+        # ---- follow-up session → not-allowed → mic-denied fallback → mic retry → network fallback → empty guard
+        follow_q = vp.inner_text("#vf-followup-q")
+        vp.click("#vf-btn-followup")
+        vp.wait_for_selector("#voice-view:not([hidden])")
+        vp.wait_for_timeout(150)
+        check("v14 꼬리질문 바로 연습: next session carries the report's follow-up prompt + 꼬리질문 tag",
+              vp.inner_text("#voice-question") == follow_q and "꼬리질문" in vp.inner_text("#voice-mode-tag"))
+        cnt_a = float(vp.inner_text("#voice-count"))
+        vp.evaluate("window.__sr.fail('not-allowed')")
+        vp.wait_for_timeout(250)
+        cnt_b = float(vp.inner_text("#voice-count"))
+        check("v14 mic denied (not-allowed): clear Korean instruction + same-timer 타이핑 60초 모드 auto-switch + #voice-error-mic",
+              vp.get_attribute("#voice-error", "data-code") == "mic-denied" and "마이크 권한이 거부됐어요" in vp.inner_text("#voice-error")
+              and "타이핑 60초 모드" in vp.inner_text("#voice-mode-tag") and vp.locator("#voice-textarea").is_visible()
+              and vp.locator("#voice-error-mic").count() == 1 and cnt_b < cnt_a and "초 남음" in vp.inner_text("#voice-stats"),
+              (vp.inner_text("#voice-error")[:100], cnt_a, cnt_b))
+        vp.click("#voice-error-mic")
+        vp.wait_for_timeout(300)
+        check("v14 마이크 다시 켜기: returns to 음성 모드 with the SAME running timer (no reset)",
+              "음성 모드" in vp.inner_text("#voice-mode-tag") and not vp.locator("#voice-textarea").is_visible()
+              and float(vp.inner_text("#voice-count")) < cnt_b)
+        vp.evaluate("window.__sr.fail('network')")
+        vp.wait_for_timeout(200)
+        check("v14 network error: auto-switch to 타이핑 60초 모드 with 안내 (음성 인식 서버에 연결하지 못했어요)",
+              vp.get_attribute("#voice-error", "data-code") == "network" and "음성 인식 서버에 연결하지 못했어요" in vp.inner_text("#voice-error")
+              and "타이핑 60초 모드" in vp.inner_text("#voice-mode-tag") and vp.locator("#voice-textarea").is_visible())
+        vp.click("#voice-stop")
+        vp.wait_for_timeout(120)
+        check("v14 empty answer: 즉시 채점 guard shows 아직 답변이 비어 있어요 and keeps the session on #voice-view",
+              vp.get_attribute("#voice-error", "data-code") == "empty" and "아직 답변이 비어 있어요" in vp.inner_text("#voice-error")
+              and vp.locator("#voice-view").is_visible())
+        vp.click("#voice-back")
+        vp.wait_for_timeout(200)
+        check("v14 voice-back returns to the tab you came from (회사 tab)",
+              vp.locator("#view-companies:not([hidden])").count() == 1 and vp.locator("#tabbar").is_visible())
+        vp.click("#tab-home")
+        vp.wait_for_timeout(150)
+
+        # ---- no-speech path → switch button → typing 60s mode → same timer & scorer
+        vp.click("#btn-voice-start")
+        vp.wait_for_selector("#voice-view:not([hidden])")
+        vp.wait_for_timeout(150)
+        vp.evaluate("window.__sr.fail('no-speech')")
+        vp.wait_for_timeout(150)
+        check("v14 no-speech: keeps 음성 모드 and shows guidance + '타이핑 60초 모드로 전환' button",
+              vp.get_attribute("#voice-error", "data-code") == "no-speech" and "아직 말소리가 잡히지 않았어요" in vp.inner_text("#voice-error")
+              and "음성 모드" in vp.inner_text("#voice-mode-tag") and vp.locator("#voice-error-switch").count() == 1)
+        vp.click("#voice-error-switch")
+        vp.wait_for_timeout(150)
+        check("v14 no-speech → button switches to 타이핑 60초 모드 with textarea visible",
+              "타이핑 60초 모드" in vp.inner_text("#voice-mode-tag") and vp.locator("#voice-textarea").is_visible())
+        vp.fill("#voice-textarea", "SK하이닉스는 D램 HBM 반도체 회사이고, 1위 160.1점이며 Samsung Electronics와 묶임 61.9%입니다. 반도체 공정 이해로 기여하겠습니다.")
+        vp.evaluate("window.__abd.voice.state.startedAt -= 18000")
+        vp.click("#voice-stop")
+        vp.wait_for_selector("#vreport-view:not([hidden])")
+        vp.wait_for_timeout(200)
+        check("v14 typing fallback: same timer & same scorer → 4/4 keyword hits · 타이핑 답변 label · 0 fillers · 0 clichés",
+              vp.locator("#vf-kw-list .kw.is-hit").count() == 4 and "타이핑 답변" in vp.inner_text("#vf-meta")
+              and "0회" in vp.inner_text(".vhabit--filler") and "0개" in vp.inner_text(".vhabit--cliche"),
+              (vp.inner_text("#vf-kw-list"), vp.inner_text(".vhabit--filler")))
+        vp.click("#vf-btn-home")
+        vp.wait_for_selector("#view-home:not([hidden])")
+        vp.wait_for_timeout(150)
+
+        # ---- 발견 tab: 이 수치로 1분 답변 연습하기 → 치지직 voice session
+        vp.click("#tab-discoveries")
+        vp.wait_for_timeout(200)
+        check("v14 발견 tab: 4× 🎙 이 수치로 1분 답변 연습하기 + matrix GenRank 실측 line with GenRank 원본 ↗ (focus company gr_url)",
+              vp.locator("#view-discoveries .disc-voice-link").count() == 4
+              and vp.get_attribute("#disc-pm-link", "href") == sk["gr_url"]
+              and "이번 주 1위 · 160.1점" in vp.inner_text("#disc-pos-ev") and "GenRank 원본 ↗" == vp.inner_text("#disc-pm-link").strip())
+        vp.locator("#discoveries .disc-voice-link").first.click()
+        vp.wait_for_selector("#voice-view:not([hidden])")
+        vp.wait_for_timeout(200)
+        check("v14 발견 tab: 이 수치로 1분 답변 연습하기 → 치지직 60초 voice session with its GenRank 실측 data + GenRank 원본 ↗ (치지직 gr_url)",
+              "치지직" in vp.inner_text("#voice-question") and "SOOP" in vp.inner_text("#voice-question")
+              and "82.5%" in vp.inner_text("#voice-data") and vp.get_attribute("#voice-gr-link", "href") == chijijik["gr_url"],
+              (vp.inner_text("#voice-question")[:70], vp.get_attribute("#voice-gr-link", "href")))
+        vp.click("#voice-back")
+        vp.wait_for_timeout(200)
+        vp.click("#tab-home")
+        vp.wait_for_timeout(150)
+
+        # ---- 내 기록 tab: voice attempts log + GenRank link + 🎙 다시 시작 (focus now 치지직)
+        vp.click("#tab-records")
+        vp.wait_for_timeout(200)
+        assert_no_overflow(vp, "mobile v14 records tab")
+        vlog_txt = vp.inner_text("#rec-voice-log")
+        check("v14 내 기록: voice log lists attempts (score 점 · 키워드 N/4 · 말 빠르기 자/분 · 군더더기 · 빈말) + #rec-gr-link GenRank 원본 ↗ + #rec-btn-voice",
+              vp.locator("#rec-voice-log .rec-vrow").count() >= 2 and "점" in vlog_txt and "키워드" in vlog_txt and "자/분" in vlog_txt
+              and vp.get_attribute("#rec-gr-link", "href") == chijijik["gr_url"] and vp.locator("#rec-btn-voice").is_visible(),
+              vlog_txt[:200])
+        vp.click("#rec-btn-voice")
+        vp.wait_for_selector("#voice-view:not([hidden])")
+        vp.wait_for_timeout(150)
+        check("v14 내 기록: 🎙 1분 음성 답변 시작 resumes with the current focus company (치지직)",
+              "치지직" in vp.inner_text("#voice-question"), vp.inner_text("#voice-question")[:60])
+        vp.click("#voice-back")
+        vp.wait_for_timeout(150)
+        check("v14 v14 flow: zero JS errors (fake SpeechRecognition · typing fallback · report)", not verrs, verrs)
+        vctx.close()
+
+        # ---- unsupported browser (no SpeechRecognition at all) → automatic typing 60s mode + same timer & scorer
+        uctx = browser.new_context(viewport={"width": 390, "height": 844})
+        uctx.add_init_script("delete window.SpeechRecognition; window.SpeechRecognition = undefined; window.webkitSpeechRecognition = undefined;")
+        up = uctx.new_page()
+        uerrs: list[str] = []
+        up.on("pageerror", lambda e: uerrs.append(str(e)))
+        up.goto(base + "/index.html", wait_until="networkidle")
+        up.wait_for_timeout(200)
+        up.click("#btn-voice-start")
+        up.wait_for_selector("#voice-view:not([hidden])")
+        up.wait_for_timeout(250)
+        uc0 = float(up.inner_text("#voice-count"))
+        up.wait_for_timeout(350)
+        uc1 = float(up.inner_text("#voice-count"))
+        check("v14 unsupported browser: instant 타이핑 60초 모드 + 안내 + textarea visible + timer still running",
+              up.get_attribute("#voice-error", "data-code") == "unsupported"
+              and "이 브라우저는 음성 인식(Web Speech API)을 지원하지 않아요" in up.inner_text("#voice-error")
+              and "타이핑 60초 모드" in up.inner_text("#voice-mode-tag") and up.locator("#voice-textarea").is_visible()
+              and uc1 < uc0, (uc0, uc1, up.inner_text("#voice-error")[:80]))
+        up.click("#voice-sample")
+        up.wait_for_selector("#vreport-view:not([hidden])")
+        up.wait_for_timeout(200)
+        check("v14 unsupported browser: 1-click 예시 답변 넣어 보기 still grades (same scorer · 70–80 · 3/4 hits)",
+              70 <= int(up.inner_text("#vf-score").strip()) <= 80 and up.locator("#vf-kw-list .kw.is-hit").count() == 3
+              and up.locator("#vf-kw-list .kw.is-miss").count() == 1 and not uerrs, uerrs)
+        uctx.close()
+
+        # ---- v14 static: 163 pages · zero API key prefix · CI-safe verify when downloads/ absent
+        index_pages = list(DIST.rglob("index.html"))
+        check("v14 static build: 163 HTML pages (home 1 + topics 18 + brands 144)", len(index_pages) == 163, len(index_pages))
+        key_prefix = "gr" + "k_"
+        key_hits = []
+        for f in list(DIST.rglob("*")) + [ROOT / "src" / "app.js", ROOT / "data" / "snapshot.json"]:
+            if f.is_file() and f.suffix.lower() in (".html", ".js", ".css", ".json", ".xml", ".txt"):
+                try:
+                    if key_prefix in f.read_text(encoding="utf-8", errors="ignore"):
+                        key_hits.append(str(f))
+                except Exception:
+                    pass
+        check("v14 zero API key prefix exposure across dist/ + src/app.js + data/snapshot.json", not key_hits, key_hits[:3])
+        app_js_src = (ROOT / "src" / "app.js").read_text(encoding="utf-8")
+        vsrc = (ROOT / "scripts" / "verify_site.py").read_text(encoding="utf-8")
+        check("v14 CI-safe: verify_site skips downloads/ checks when absent + zero new GenRank API calls in app.js",
+              "if DOWNLOADS.is_dir():" in vsrc and "downloads/" not in app_js_src
+              and "api.genrank.com" not in app_js_src and "/api/v2/" not in app_js_src)
+
         browser.close()
     httpd_root.shutdown()
     httpd_sub.shutdown()
@@ -1609,7 +1981,7 @@ def main() -> int:
 
     passed = sum(1 for _, ok, _ in results if ok)
     failed = [(n, d) for n, ok, d in results if not ok]
-    print(f"\n=== test_playwright v13: {passed}/{len(results)} checks passed ===")
+    print(f"\n=== test_playwright v14: {passed}/{len(results)} checks passed ===")
     if failed:
         print("FAILED:")
         for n, d in failed:

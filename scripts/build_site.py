@@ -720,6 +720,8 @@ def discovery_cards_html(snapshot: dict, slug_map: dict) -> str:
             f'<p class="disc-card__formula">{esc(formula)}</p>'
             f'<p class="disc-card__why">{esc(why)}</p>'
             f'{compare_html}'
+            f'<button type="button" class="linkbtn disc-voice-link" data-category="{esc(cat["key"])}" '
+            f'data-entity-id="{esc(brand["id"])}" data-company-id="{esc(d["brand_slug"] or d["brand_id"])}">🎙 이 수치로 1분 답변 연습하기 →</button>'
             f'<div class="disc-card__foot">'
             f'<button type="button" class="btn btn--sm btn--primary disc-go" data-category="{esc(cat["key"])}" '
             f'data-entity-id="{esc(brand["id"])}" data-company-id="{esc(d["brand_slug"] or d["brand_id"])}">3분 훈련 시작 →</button>'
@@ -1081,6 +1083,7 @@ def hero_html_category(cat: dict, snapshot: dict) -> str:
     <h1 id="hero-title">{esc(cat['name'])}</h1>
     <p class="hero__sub" id="hero-sub">{esc(cat['tagline'])} · 아래 8곳 중 하나를 골라 <b>면접 패스</b>를 발급받으세요.</p>
     <p><a class="qpill" id="question-pill" href="{esc(q_href)}" target="_blank" rel="noopener"><span class="qpill__cat" id="pill-cat">{esc(cat['name'])}</span><span class="qpill__sep" aria-hidden="true">·</span><span class="qpill__text" id="pill-text">“{esc(q_text)}”</span><span class="qpill__arrow" aria-hidden="true">↗</span></a></p>
+    <p class="hero__src"><span class="srcbadge srcbadge--genrank">GenRank 실측</span> {gr_link_html(cat['gr_url'], aria=f"{cat['name']} GenRank 원본 보기 (새 탭)")} <span class="hero__src-note">측정 주 {esc(snapshot['week_start'])} · 방법론 v{esc(snapshot['methodology_version'])}</span></p>
   </section>'''
 
 
@@ -1313,52 +1316,165 @@ def _default_focus_brand(snapshot: dict) -> tuple[dict, dict]:
     return cat, brand
 
 
-def eink_home_view_html(snapshot: dict) -> str:
-    cat, brand = _default_focus_brand(snapshot)
+def gr_link_html(url: str, *, cls: str = "gr-link", label: str = "GenRank 원본 ↗", aria: str = "", link_id: str = "") -> str:
+    """v14: one shared anchor shape so EVERY GenRank data block carries a clickable 원본 link."""
+    iid = f' id="{esc(link_id)}"' if link_id else ""
+    al = f' aria-label="{esc(aria)}"' if aria else ""
+    return (f'<a{iid} class="{esc(cls)}" href="{esc(url)}" target="_blank" rel="noopener"{al}>'
+            f'{esc(label)}</a>')
+
+
+def home_evidence_line(cat: dict, brand: dict) -> str:
+    """v14: one concise GenRank 실측 line for the active company card."""
     lk = rival_lock_of(cat, brand)
     mom = brand.get("momentum") or {}
     chg = mom.get("change_pct")
-    trend = (("+" if (chg is not None and chg >= 0) else "") + f"{chg:.1f}%" if chg is not None else "—") + " · " + (mom.get("label") or "—")
-    lock_txt = (f"묶임 지수 {lk['pct_txt']}% ({lk['type_label']})" if lk["has"] else "묶임 지수 기록 없음")
+    chg_txt = (("+" if chg >= 0 else "") + f"{chg:.1f}%") if isinstance(chg, (int, float)) else "—"
+    lock_bit = (f"‘{lk['rival_name']}’와 묶임 {lk['pct_txt']}%" if lk["has"] else "경쟁사 동반 언급 기록 없음")
+    return (f"이번 주 {brand['rank']}위 · {fmt1(brand['score'])}점 · {lock_bit} · "
+            f"최근 4주 {chg_txt} {mom.get('label') or ''}").strip()
+
+
+def eink_home_view_html(snapshot: dict) -> str:
+    cat, brand = _default_focus_brand(snapshot)
+    lk = rival_lock_of(cat, brand)
     edition = str(snapshot.get("edition", ""))
     week = edition[:4] + "-W" + edition[5:] if len(edition) == 7 and edition[4] == "-" else edition
     mono = monogram_of(brand["name"])
+    evidence = home_evidence_line(cat, brand)
     return f'''<div class="tabview tabview--home" id="view-home" data-view="home" role="tabpanel" aria-labelledby="tab-home">
       <header class="statusbar">
         <span class="statusbar__brand">면접 준비</span>
         <span class="statusbar__week num" id="status-week">{esc(week)}</span>
       </header>
+      <h1 class="etitle">1분 음성 압박 면접관</h1>
       <section class="ehero" id="ehero" aria-label="면접 D-day">
         <p class="ehero__dday" id="hero-dday">D-day</p>
         <button type="button" class="ehero__sub" id="hero-dday-btn" aria-expanded="false">면접일 정하기 ›</button>
         <input type="date" class="ehero__date" id="dday-quick-date" aria-label="면접일 선택" hidden>
       </section>
-      <div class="etiles" id="home-tiles" role="group" aria-label="준비 현황">
-        <div class="etile"><b class="etile__num" id="stat-streak">0</b><span class="etile__label">연속 준비일</span></div>
-        <div class="etile"><b class="etile__num" id="stat-done">0</b><span class="etile__label">완료한 회사</span></div>
-        <div class="etile"><b class="etile__num" id="stat-wrong">0</b><span class="etile__label">복습할 오답</span></div>
+      <div class="etiles" id="home-tiles" role="group" aria-label="훈련 현황">
+        <div class="etile"><b class="etile__num" id="stat-streak">0</b><span class="etile__label">연속 훈련일</span></div>
+        <div class="etile"><b class="etile__num" id="stat-answers">0</b><span class="etile__label">실전 답변 수</span></div>
+        <div class="etile"><b class="etile__num" id="stat-hit">0%</b><span class="etile__label">평균 키워드 적중</span></div>
       </div>
-      <section class="efocus" id="focus-company" aria-label="지금 준비 중인 회사">
-        <h2 class="efocus__label">지금 준비 중인 회사</h2>
+      <section class="efocus" id="focus-company" aria-label="지금 지원할 회사">
+        <h2 class="efocus__label">지금 지원할 회사<button type="button" class="efocus__change" id="btn-change-company">회사 바꾸기 ›</button></h2>
         <div class="efocus__body">
           <div class="efocus__cover" id="focus-cover" aria-hidden="true">{esc(mono)}</div>
           <div class="efocus__info">
             <p class="efocus__name" id="focus-name">{esc(brand["name"])}</p>
-            <p class="efocus__meta" id="focus-meta">{esc("기업" if cat["key"] == "orgs-companies" else dir_label(cat))} · 경쟁사 {esc(lk["rival_name"] or "—")}</p>
-            <div class="pbar" id="focus-bar" role="img" aria-label="면접 준비도 0%">
-              <span class="pbar__track"><span class="pbar__fill" id="focus-fill"></span></span>
-              <span class="pbar__pct num" id="focus-pct">0%</span>
-            </div>
-            <ul class="efocus__lines">
-              <li id="focus-lock">{esc(lock_txt)}</li>
-              <li id="focus-trend">최근 4주 {esc(trend)}</li>
-              <li>약 3분 소요</li>
-            </ul>
+            <p class="efocus__meta" id="focus-meta">{esc(dir_label(cat))} · 경쟁사 {esc(lk["rival_name"] or "—")}</p>
+            <p class="efocus__ev" id="focus-evidence"><span class="srcbadge srcbadge--genrank">GenRank 실측</span> <span id="focus-ev-text">{esc(evidence)}</span></p>
+            {gr_link_html(brand["gr_url"], cls="gr-link", aria=f"{brand['name']} GenRank 원본 보기 (새 탭)", link_id="focus-gr")}
           </div>
         </div>
-        <button type="button" class="btn btn--primary efocus__cta" id="btn-focus-start">3분 훈련 시작</button>
+        <button type="button" class="btn btn--primary efocus__cta" id="btn-voice-start">🎙 1분 음성 답변 시작</button>
+        <div class="efocus__alt">
+          <button type="button" class="linkbtn" id="btn-type-start">키보드로 60초 연습</button>
+          <span class="efocus__dot" aria-hidden="true">·</span>
+          <button type="button" class="linkbtn" id="btn-demo-grade">예시 답변으로 채점 미리보기</button>
+        </div>
       </section>
     </div>'''
+
+
+def voice_view_html(snapshot: dict) -> str:
+    """v14: 60-second voice pressure session shell (question, timer, mic meter, live transcript, typing fallback)."""
+    cat, brand = _default_focus_brand(snapshot)
+    lk = rival_lock_of(cat, brand)
+    rival = lk["rival_name"] or "같은 주제 경쟁사"
+    pct = f"{lk['pct_txt']}%" if lk["has"] else "기록 없음"
+    data = (f"이번 주 {brand['rank']}위 · {fmt1(brand['score'])}점 · ‘{rival}’와 함께 언급 "
+            f"{lk['shared'] if lk['has'] else 0}답변 · 묶임 지수 {pct}")
+    q = (f"‘{brand['name']}’가 이번 주 {dir_label(cat)} {brand['rank']}위입니다. 가장 자주 함께 언급되는 "
+         f"경쟁사는 ‘{rival}’예요. ‘{rival}’와 비교해 ‘{brand['name']}’만의 차별점 하나와 그 근거를 60초 안에 말해 보세요.")
+    return f'''<section class="voice" id="voice-view" hidden aria-label="1분 음성 압박 면접">
+      <header class="vhead">
+        <button type="button" class="linkbtn" id="voice-back">← 돌아가기</button>
+        <span class="vhead__tag" id="voice-mode-tag">음성 모드 · 60초</span>
+      </header>
+      <div class="vq">
+        <p class="vq__eyebrow">압박 질문 <span class="srcbadge srcbadge--genrank">GenRank 실측</span></p>
+        <h2 class="vq__text" id="voice-question">{esc(q)}</h2>
+        <p class="vq__data" id="voice-data">{esc(data)}</p>
+        <p class="vq__src">{gr_link_html(brand["gr_url"], link_id="voice-gr-link")}</p>
+      </div>
+      <div class="vclock">
+        <p class="vclock__num" id="voice-countdown" aria-label="남은 시간"><b id="voice-count">60.0</b><span>s</span></p>
+        <div class="vbar" id="voice-bar" role="progressbar" aria-label="60초 진행" aria-valuemin="0" aria-valuemax="60" aria-valuenow="0"><span class="vbar__fill" id="voice-bar-fill"></span></div>
+      </div>
+      <div class="vmic" id="voice-mic">
+        <span class="vmic__label" id="voice-mic-status">마이크 대기</span>
+        <span class="vmic__track" aria-hidden="true"><span class="vmic__level" id="voice-mic-level"></span></span>
+      </div>
+      <div class="vtranscript" id="voice-transcript" aria-live="polite"></div>
+      <textarea class="vtype" id="voice-textarea" placeholder="여기에 60초 동안 말할 답을 입력하세요. 타이머는 그대로 흐릅니다." aria-label="60초 타이핑 답변" hidden></textarea>
+      <p class="vstats" id="voice-stats">0자 · 0어절 · 60.0초 남음</p>
+      <div class="voice-error" id="voice-error" role="alert" hidden></div>
+      <div class="vactions">
+        <button type="button" class="btn btn--primary" id="voice-stop">답변 완료 &amp; 즉시 채점</button>
+        <button type="button" class="btn" id="voice-sample">예시 답변 넣어 보기</button>
+      </div>
+      <p class="vhint" id="voice-hint">60초가 지나면 자동으로 채점돼요. 말을 멈춰도 타이머는 계속 흐릅니다.</p>
+    </section>'''
+
+
+def vreport_view_html(snapshot: dict) -> str:
+    """v14: instant speech & GenRank fact-check report shell — filled by src/app.js from snapshot.json."""
+    cat, brand = _default_focus_brand(snapshot)
+    lk = rival_lock_of(cat, brand)
+    return f'''<section class="vreport" id="vreport-view" hidden aria-label="1분 답변 즉시 채점 리포트">
+      <header class="vrep-head">
+        <p class="vrep-kicker">1분 답변 즉시 채점 <span class="srcbadge srcbadge--genrank">GenRank 실측</span></p>
+        <h1 class="vrep-title" id="vf-title">{esc(brand["name"])}</h1>
+        <p class="vrep-meta" id="vf-meta">{esc(dir_label(cat))} · 이번 주 {brand["rank"]}위 · {fmt1(brand["score"])}점</p>
+        <div class="vscore">
+          <b class="vscore__num" id="vf-score">0</b><span class="vscore__den">/ 100</span>
+          <p class="vscore__verdict" id="vf-verdict">채점 대기</p>
+          <p class="vscore__delta" id="vf-delta">첫 시도</p>
+        </div>
+      </header>
+      <div id="vf-body">
+        <section class="vrep-block" id="vf-keywords">
+          <h2 class="vrep-h">GenRank 실측 키워드 적중표 <span class="srcbadge srcbadge--genrank">GenRank 실측</span></h2>
+          <ul class="kwlist" id="vf-kw-list"></ul>
+        </section>
+        <section class="vrep-block" id="vf-habits">
+          <h2 class="vrep-h">말하기 습관 분석</h2>
+          <div class="vhabs" id="vf-habits-body"></div>
+          <div class="vcliche" id="vf-cliche-advice"></div>
+        </section>
+        <section class="vrep-block" id="vf-followup">
+          <h2 class="vrep-h">맞춤 압박 꼬리질문 1개</h2>
+          <p class="vfq" id="vf-followup-q"></p>
+          <p class="vfq__ev" id="vf-followup-ev"></p>
+        </section>
+        <section class="vrep-block" id="vf-draft">
+          <h2 class="vrep-h">3문장 개선 답변 초안</h2>
+          <ol class="vdraft" id="vf-draft-list"></ol>
+        </section>
+      </div>
+      <section class="vrep-actions" id="vf-actions" aria-label="다음 할 일">
+        <p class="vrep-actions__label">바로 이어서 할 일</p>
+        <button type="button" class="btn btn--primary" id="vf-btn-retry">같은 질문 60초 다시 도전</button>
+        <button type="button" class="btn" id="vf-btn-followup">꼬리질문 바로 연습</button>
+        <div class="vrep-actions__grid">
+          <button type="button" class="btn" id="vf-btn-ics">복습 일정 .ics 저장</button>
+          <button type="button" class="btn" id="vf-btn-png">결과 카드 PNG 저장 (1080×1350)</button>
+          <button type="button" class="btn" id="vf-btn-copy">개선 답변 복사</button>
+        </div>
+        <div class="vrep-secondary">
+          <button type="button" class="linkbtn" id="vf-btn-drill">50문제+ 심화 훈련</button>
+          <span aria-hidden="true">·</span>
+          <button type="button" class="linkbtn" id="vf-btn-turns">3턴 훈련</button>
+          <span aria-hidden="true">·</span>
+          <button type="button" class="linkbtn" id="vf-btn-home">홈으로</button>
+        </div>
+        <p class="rec-msg" id="vf-msg" aria-live="polite"></p>
+      </section>
+      <p class="vrep-src" id="vf-src">출처: GenRank.com · 측정 주 {esc(snapshot['week_start'])} · 방법론 v{esc(snapshot['methodology_version'])} · 음성 인식은 브라우저 내장 Web Speech API, 채점은 기기 안에서만 계산(새 API 호출 0회) · {gr_link_html(brand["gr_url"], link_id="vf-src-gr")}</p>
+    </section>'''
 
 
 def companies_view_html(snapshot: dict, slug_map: dict) -> str:
@@ -1382,18 +1498,25 @@ def companies_view_html(snapshot: dict, slug_map: dict) -> str:
             search_key = esc((b["name"] + " " + c["name"] + " " + dir_label(c)).lower())
             aria = f"{b['name']} — {dir_label(c)} {b['rank']}위. {meta}. 3턴 훈련 시작"
             rows.append(
+                f'<div class="company-line" data-topic="{esc(c["key"])}">'
                 f'<button type="button" class="company-row" data-category="{esc(c["key"])}" data-entity-id="{esc(b["id"])}" '
                 f'data-company-id="{esc(company_id)}" data-topic="{esc(c["key"])}" data-name="{search_key}" aria-label="{esc(aria)}">'
                 f'<span class="{mono_cls}" aria-hidden="true">{esc(mono)}</span>'
                 f'<span class="company-row__text"><span class="company-row__name">{esc(b["name"])}</span>'
                 f'<span class="company-row__meta">{esc(meta)}</span></span>'
                 f'<span class="company-row__chev" aria-hidden="true">›</span></button>'
+                f'<div class="company-tools">'
+                f'<button type="button" class="mini-btn company-voice" data-category="{esc(c["key"])}" data-entity-id="{esc(b["id"])}" '
+                f'data-company-id="{esc(company_id)}" aria-label="{esc(b["name"])} 1분 음성 면접 시작">🎙 1분 음성</button>'
+                f'{gr_link_html(b["gr_url"], cls="mini-link gr-mini", aria=f"{b['name']} GenRank 원본 보기 (새 탭)")}'
+                f'</div></div>'
             )
     n_cats = len(snapshot["categories"])
     return f'''<div class="tabview" id="view-companies" data-view="companies" role="tabpanel" aria-labelledby="tab-companies" hidden>
-      <header class="pagehead"><h1>회사</h1><p id="company-count">{n_brands}개 브랜드 · {n_cats}개 주제</p></header>
+      <header class="pagehead"><h1>회사</h1><p id="company-count">{n_brands}개 브랜드 · {n_cats}개 주제 · 🎙 1분 음성 / 3턴 훈련</p></header>
       <div class="searchbox"><input type="search" class="searchbox__input" id="company-search" placeholder="회사·주제 검색" aria-label="회사 검색" autocomplete="off" enterkeyhint="search"></div>
       <div class="topicpills" id="topic-pills" role="group" aria-label="주제 필터">{"".join(pills)}</div>
+      <p class="company-hint">회사 이름을 누르면 <b>3턴 훈련</b>, <b>🎙 1분 음성</b>을 누르면 그 회사 <b>60초 음성 압박 면접</b>이 바로 시작돼요. 모든 수치 옆 <b>GenRank 원본 ↗</b>에서 원문을 확인할 수 있어요.</p>
       <div class="company-list" id="company-list" role="list">{"".join(rows)}</div>
       <p class="company-empty" id="company-empty" hidden>조건에 맞는 회사가 없어요. 검색어나 주제를 바꿔 보세요.</p>
       {topics_section_html(snapshot, "./", title="주제별 페이지로 보기")}
@@ -1413,6 +1536,8 @@ def discoveries_view_html(snapshot: dict, slug_map: dict) -> str:
         <p class="disc-pos__label" id="disc-pos-label">포지션 매트릭스 · {esc(brand["name"])}</p>
         <p class="disc-pos__note">가로 = 경쟁사 묶임(0~100%) · 세로 = 4주 변동폭 · ○ = 같은 주제 8곳 중앙값</p>
         <div class="pmwrap" id="disc-pm-host">{svg}</div>
+        <p class="disc-pos__src"><span class="srcbadge srcbadge--genrank">GenRank 실측</span> <span id="disc-pos-ev">이번 주 {brand["rank"]}위 · {fmt1(brand["score"])}점</span> {gr_link_html(brand["gr_url"], link_id="disc-pm-link")}</p>
+        <button type="button" class="linkbtn disc-voice-link" id="disc-pm-voice">🎙 이 수치로 1분 답변 연습하기 →</button>
       </section>
     </div>'''
 
@@ -1434,8 +1559,17 @@ def records_view_html(snapshot: dict, config: dict) -> str:
         <div class="rec-actions">
           <button type="button" class="btn" id="rec-btn-review">복습할 오답 다시 풀기</button>
           <button type="button" class="btn" id="rec-btn-drill">50문제+ 심화 훈련</button>
+          <button type="button" class="btn" id="rec-btn-open-prep">저장한 면접 패스 다시 보기</button>
         </div>
         <p class="rec-msg" id="rec-answer-msg" aria-live="polite"></p>
+      </section>
+      <section class="rec-block" id="rec-voice" aria-label="내 1분 음성 답변 기록">
+        <p class="rec-block__label">내 1분 음성 답변 기록</p>
+        <div class="rec-voice" id="rec-voice-log"></div>
+        <div class="rec-actions">
+          <button type="button" class="btn" id="rec-btn-voice">🎙 1분 음성 답변 시작</button>
+        </div>
+        <p class="rec-msg" id="rec-voice-msg" aria-live="polite"></p>
       </section>
       <section class="rec-block" id="rec-kit" aria-label="면접 전날 키트">
         <p class="rec-block__label">면접 전날 키트</p>
@@ -1447,7 +1581,7 @@ def records_view_html(snapshot: dict, config: dict) -> str:
         <div id="rec-cheatsheet-host"></div>
         <div id="rec-print-sheet"></div>
       </section>
-      <p class="rec-source" id="rec-source">출처: GenRank.com · 측정 주 {esc(snapshot['week_start'])} (제{esc(snapshot['edition'])}주) · 방법론 v{esc(snapshot['methodology_version'])} · 매주 월요일 갱신<br>면접 패스 · NO. 0249 · 2026-W52 · GenRank.com API v2 실측 · 핵심 사업·실전 질문은 공개 정보 기반 참고용</p>
+      <p class="rec-source" id="rec-source">출처: GenRank.com · 측정 주 {esc(snapshot['week_start'])} (제{esc(snapshot['edition'])}주) · 방법론 v{esc(snapshot['methodology_version'])} · 매주 월요일 갱신 {gr_link_html(_default_focus_brand(snapshot)[1]["gr_url"], link_id="rec-gr-link")}<br>면접 패스 · NO. 0249 · 2026-W52 · GenRank.com API v2 실측 · 핵심 사업·실전 질문은 공개 정보 기반 참고용</p>
       {footer_html("./", snapshot, config)}
     </div>'''
 
@@ -1481,16 +1615,15 @@ def build_index(snapshot: dict, config: dict, profiles_data: dict, slug_map: dic
     cats = [cats_by_key[k] for k in HOMEPAGE_CATEGORY_KEYS if k in cats_by_key]
     root = "./"
 
-    title = "면접 패스 — 3분 기업 훈련 & 1분 답변 조립기 | GenRank 실측"
+    title = "면접 패스 — 1분 음성 압박 면접관 | GenRank 실측"
     desc = (
-        f"면접 패스: 회사를 고르면 3턴 훈련이 바로 시작되고, GenRank 4주 동반 언급 그래프로 계산한 경쟁사 묶임 지수와 "
-        f"4주 흐름 성향까지 담은 수험표형 면접 패스가 발급돼요. 강점·차별화·직무 키워드 칩으로 1분 자기소개 3문장을 바로 조립하고 "
-        f"답변 복사·PNG 저장(1080×1350)·D-day 복습 일정(.ics)·A4 1장 치트시트·선택형 심화 50문제+까지. "
+        f"면접 패스: 회사를 고르면 60초 음성 압박 면접이 바로 시작돼요. 브라우저 내장 음성 인식(Web Speech API)으로 "
+        f"실시간 한국어 전사 → GenRank 실측 키워드 적중표·말 빠르기(자/분)·군더더기·추상 빈말 분석 → "
+        f"맞춤 압박 꼬리질문·3문장 개선 답변 초안까지 즉시 채점. 키보드 60초 타이핑과 예시 답변 1클릭 체험 지원. "
         f"GenRank.com 주간 실측 · 측정 주 {snapshot['week_start']} · 18개 주제 144개 브랜드."
     )
-    og_title = "면접 패스 — 3분 기업 훈련 & 1분 답변 조립기"
-    og_desc = f"회사를 고르면 3턴 훈련 → 경쟁사 묶임 지수 → 1분 답변 조립기까지 · GenRank.com 주간 실측 · 측정 주 {snapshot['week_start']}."
-
+    og_title = "면접 패스 — 1분 음성 압박 면접관"
+    og_desc = f"60초 음성 답변 → 즉시 채점: GenRank 실측 키워드 적중표 · 말 빠르기 · 군더더기 · 꼬리질문 · 개선 답변 3문장 · GenRank.com 측정 주 {snapshot['week_start']}."
     canonical = base
     jsonld = {
         "@context": "https://schema.org",
@@ -1527,6 +1660,8 @@ def build_index(snapshot: dict, config: dict, profiles_data: dict, slug_map: dic
   <section class="quiz" id="quiz-view" hidden aria-live="polite" aria-label="면접 패스 3턴 실전 훈련"></section>
   <section class="result" id="result-view" hidden aria-live="polite" aria-label="내 면접 패스"></section>
   <section class="drill" id="drill-view" hidden aria-live="polite" aria-label="심화 50문제+ 연습 및 최종 피드백"></section>
+  {voice_view_html(snapshot)}
+  {vreport_view_html(snapshot)}
   <noscript>
     <p class="disclaimer">면접 훈련·내 면접 패스·심화 연습은 JavaScript가 필요합니다. 아래 「주제별 페이지로 보기」의 GenRank.com 원문 링크는 그대로 보실 수 있습니다.</p>
   </noscript>
@@ -1710,10 +1845,12 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
         f'<p class="fact__big"><b>{brand["rank"]}위</b> <span>{fmt1(brand["score"])}점</span></p>'
         f'<p class="fact__sub">지난주 {esc(prev_txt)} → 이번 주 {brand["rank"]}위 ({esc(tr["word"])}) · 지난주 대비 점수 <b>{esc(sd_txt)}</b></p>'
         f'<p class="fact__sub">AI {brand.get("ai_surfaces", 0)}/{brand.get("ai_surfaces_total", 6)}곳 언급 · 답변 {brand.get("mentions_total", 0)}/{brand.get("trials_total", 0)}회 · 측정 주 {esc(week)}</p>'
+        f'{gr_link_html(brand["gr_url"], cls="fact__src", aria=f"{brand["name"]} GenRank 원본 보기 (새 탭)")}'
         f'</div>'
     )
     if lk["has"]:
         dsign = "+" if lk["delta"] >= 0 else ""
+        lock_src = (brand.get("co_top") or {}).get("gr_url") or brand["gr_url"]
         lock_card = (
             f'<div class="fact fact--lock" id="brand-lock" data-lock-type="{lk["type"]}">'
             f'<p class="fact__label">경쟁사 묶임 지수 · 독자 계산 <span class="src src--gr">GenRank 실측 4주 그래프</span></p>'
@@ -1721,6 +1858,7 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
             f'<p class="fact__sub">‘{esc(lk["rival_name"])}’와 함께 언급 <b>{lk["shared"]}답변</b> ÷ 합집합 <b>{lk["union"]}답변</b> ({lk["self"]} + {lk["rival"]} − {lk["shared"]}) · 4주 창 {esc(lk["window_from"])}~{esc(lk["window_to"])}</p>'
             f'<p class="fact__sub">카테고리 중앙값 {lk["median"]:.1f}% 대비 <b>{dsign}{lk["delta"]:.1f}%p</b> · 이 주제 {lk["n"]}곳 중 {"공동 " if lk.get("tied") else ""}{lk["rank"]}위</p>'
             f'<p class="fact__sub">{esc(lk["advice"])}</p>'
+            f'{gr_link_html(lock_src, cls="fact__src", aria=f"{lk["rival_name"]} GenRank 원본 보기 (새 탭)")}'
             f'</div>'
         )
     else:
@@ -1730,6 +1868,7 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
             '<p class="fact__main">기록 없음</p>'
             '<p class="fact__sub">이번 주 동반 언급 1위 기록이 없어 4주 동반 언급 그래프 지수를 계산할 수 없어요.</p>'
             f'<p class="fact__sub">{esc(lk["advice"])}</p>'
+            f'{gr_link_html(brand["gr_url"], cls="fact__src", aria=f"{brand["name"]} GenRank 원본 보기 (새 탭)")}'
             '</div>'
         )
     mom_card = ""
@@ -1741,6 +1880,7 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
             f'<p class="fact__big"><b>{esc(mom["label"])}</b></p>'
             f'<p class="fact__sub">최근 {mom["points"]}개 측정 주 점수 변화 <b>{msign}{mom["change_pct"]}%</b> · 변동폭 <b>{mom["range_pct"]}%</b> ({esc(mom["from_week"])} → {esc(mom["to_week"])})</p>'
             f'<p class="fact__sub">급상승형: 4주 변화 +20% 이상 · 변동형: 변동폭 15% 이상 · 그 외 안정형</p>'
+            f'{gr_link_html(brand["gr_url"], cls="fact__src", aria=f"{brand["name"]} GenRank 원본 보기 (새 탭)")}'
             f'</div>'
         )
     # v13: 2-axis 포지션 매트릭스 (x=경쟁사 묶임, y=4주 변동폭) — pure inline SVG, no chart lib
@@ -1758,6 +1898,7 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
         f'<p class="fact__label">포지션 매트릭스 · 독자 계산 <span class="src src--gr">GenRank 실측</span></p>'
         f'<div class="pmwrap">{position_matrix_svg(cat, brand)}</div>'
         f'<p class="fact__sub">{esc(pm_note)}</p>'
+        f'{gr_link_html(brand["gr_url"], cls="fact__src", aria=f"{brand["name"]} GenRank 원본 보기 (새 탭)")}'
         f'</div>'
     )
     ai_card = ""
@@ -1769,7 +1910,8 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
             f'<p class="fact__sub">{esc(sp["detail"])}</p>'
             + (f'<p class="fact__sub">최다 언급 AI ‘{esc(sp["max"]["label"])}’ {sp["max"]["mentions"]}회 · 최소 언급 AI ‘{esc(sp["min"]["label"])}’ {sp["min"]["mentions"]}회</p>' if sp["spread"] > 0 else "")
             + f'<p class="fact__sub">AI {sp["total"]}곳 평균 {fmt1(sp["avg"])}회 · AI {sp["total"]}곳 중 {sp["active"]}곳 적극 언급, {sp["low"]}곳은 상대적으로 낮음</p>'
-            f'</div>'
+            + gr_link_html(brand["gr_url"], cls="fact__src", aria=f"{brand['name']} GenRank 원본 보기 (새 탭)")
+            + f'</div>'
         )
     t4_card = ""
     if t4:
@@ -1782,18 +1924,21 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
             f'<div class="spark brandspark">{spark_svg_static(t4)}</div>'
             f'<p class="fact__weeks">{esc(t4_seq_html)}</p>'
             f'<p class="fact__sub">최근 4주 측정 주 history[] 마지막 {len(t4["points"])}개 · 첫 주 대비 {esc(t4["delta_text"])}</p>'
+            f'{gr_link_html(brand["gr_url"], cls="fact__src", aria=f"{brand["name"]} GenRank 원본 보기 (새 탭)")}'
             f'</div>'
         )
     rival_card = ""
     if ins["relation"] == "co" and ins["peer"]:
         rel_word = "앞서요" if ins["gap"] >= 0 else "뒤져요"
         rival_href = brand_page_rel(cat, ins["peer"], slug_map, root)
+        rival_gr = ins["peer"].get("gr_url") or brand["gr_url"]
         rival_card = (
             f'<div class="fact" id="brand-rival">'
             f'<p class="fact__label">함께 언급된 1위 경쟁사 <span class="src src--gr">GenRank 실측</span></p>'
             f'<p class="fact__main"><a href="{esc(rival_href)}">{esc(ins["peer"]["name"])}</a></p>'
             f'<p class="fact__sub">답변 {ins["answers"]}개에서 함께 언급 · 점수 격차 <b>{ins["gapAbs"]}점 ({ins["pctAbs"]}%)</b> {rel_word} · 이번 주 {ins["peer"]["rank"]}위 {fmt1(ins["peer"]["score"])}점</p>'
             f'<p class="fact__sub">AI {ins["both"]["total"]}곳 중 {ins["both"]["both"]}곳이 두 회사 모두 언급</p>'
+            f'{gr_link_html(rival_gr, cls="fact__src", aria=f"{ins["peer"]["name"]} GenRank 원본 보기 (새 탭)")}'
             f'</div>'
         )
     elif ins["peer"]:
@@ -1803,6 +1948,7 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
             f'<p class="fact__label">함께 언급된 1위 경쟁사 <span class="src src--gr">GenRank 실측</span></p>'
             f'<p class="fact__main">이번 주 뚜렷한 동반 언급 상대가 없어요</p>'
             f'<p class="fact__sub">순위 이웃 <a href="{esc(rival_href)}">{esc(ins["peer"]["name"])}</a>({ins["peer"]["rank"]}위)와 점수 격차 <b>{ins["gapAbs"]}점 ({ins["pctAbs"]}%)</b></p>'
+            f'{gr_link_html(ins["peer"].get("gr_url") or brand["gr_url"], cls="fact__src", aria=f"{brand['name']} GenRank 원본 보기 (새 탭)")}'
             f'</div>'
         )
     else:
@@ -1810,7 +1956,8 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
             '<div class="fact" id="brand-rival">'
             '<p class="fact__label">함께 언급된 1위 경쟁사 <span class="src src--gr">GenRank 실측</span></p>'
             '<p class="fact__sub">이번 주에는 뚜렷한 동반 언급 상대가 없어요.</p>'
-            '</div>'
+            + gr_link_html(brand["gr_url"], cls="fact__src", aria=f"{brand['name']} GenRank 원본 보기 (새 탭)")
+            + '</div>'
         )
 
     core_parts = []
@@ -1856,6 +2003,7 @@ def build_brand(snapshot: dict, config: dict, profiles_data: dict, cat: dict, br
       <p class="brandhero__kicker">{esc(serial_no(snapshot, config))} · {esc(cat_label)} · 측정 주 {esc(week)}</p>
       <h1 id="hero-title">{esc(brand["name"])}</h1>
       <p class="hero__sub" id="hero-sub">이번 주 {brand["rank"]}위 · {fmt1(brand["score"])}점 · {esc(tr["long"])} · AI {brand.get("ai_surfaces", 0)}/{brand.get("ai_surfaces_total", 6)}곳 언급</p>
+      <p class="hero__src"><span class="srcbadge srcbadge--genrank">GenRank 실측</span> {gr_link_html(brand["gr_url"], aria=f"{brand["name"]} GenRank 원본 보기 (새 탭)")} <span class="hero__src-note">측정 주 {esc(week)} · 방법론 v{esc(mv)}</span></p>
       <p class="brandhero__cta"><a class="btn btn--primary" id="brand-start" href="./?start=1">면접 패스 발급 — 3턴 훈련 시작 →</a>
         <button type="button" class="btn btn--sm" id="btn-open-drill-brand">심화 50문제+ 연습 (선택)</button>
         <span class="brandhero__hint">JavaScript가 켜지면 바로 1턴 훈련 질문으로 이어집니다.</span></p>
