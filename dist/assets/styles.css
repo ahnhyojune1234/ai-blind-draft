@@ -281,7 +281,7 @@ p { margin: 0 0 12px; }
   display: inline-block; font-family: var(--sans); font-size: 11.5px; font-weight: 700;
   letter-spacing: 0.04em; padding: 2px 7px; line-height: 1.5; white-space: nowrap;
 }
-.tag-hot { background: var(--stamp); color: var(--paper); }
+.tag-hot { background: var(--stamp); color: #FFFFFF; }
 .tag-mute { border: 1px solid var(--hair-strong); color: var(--muted); }
 .tag-teal { background: var(--teal); color: var(--paper); }
 
@@ -289,7 +289,7 @@ p { margin: 0 0 12px; }
 .area-card.is-top { border-top-width: 3px; margin-top: 18px; }
 .area-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .area-title { font-size: 25px; font-weight: 800; margin: 0; }
-.area-rank { color: var(--muted); }
+.area-rank.tag-mute { color: var(--muted); } /* .area-rank만 단독으로 붙으면 뒤에 와서 .tag-hot 글자색을 덮었음 → 마일드 배지에만 적용 */
 .area-diff { font-size: 15.5px; margin: 6px 0 12px; }
 .area-sub { font-size: 11.5px; font-weight: 700; letter-spacing: 0.14em; color: var(--muted); margin: 16px 0 6px; }
 .rule-options { display: flex; flex-direction: column; border-top: 1px solid var(--hair); }

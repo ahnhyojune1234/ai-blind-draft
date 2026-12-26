@@ -30,6 +30,7 @@ from __future__ import annotations
 import functools
 import http.server
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -95,6 +96,29 @@ def png_size(path: Path) -> tuple[int, int]:
     data = path.read_bytes()
     w, h = unpack(">II", data[16:24])
     return w, h
+
+
+def contrast_ratio(fg: str, bg: str) -> float:
+    """WCAG 2.x contrast ratio between two computed `rgb(...)`/`rgba(...)` color strings."""
+    def lum(s: str) -> float:
+        r, g, b = (int(x) / 255.0 for x in re.findall(r"\d+", s)[:3])
+        def ch(c: float) -> float:
+            return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+        return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
+    la, lb = lum(fg), lum(bg)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+BADGE_STYLE_JS = """(sel) => {
+  const el = document.querySelector(sel);
+  if (!el) return null;
+  const s = getComputedStyle(el);
+  const isClear = (c) => !c || c === 'transparent' || c === 'rgba(0, 0, 0, 0)';
+  let bg = s.backgroundColor, n = el;
+  while (isClear(bg) && n.parentElement) { n = n.parentElement; bg = getComputedStyle(n).backgroundColor; }
+  return { color: s.color, bg: bg };
+}"""
 
 
 class SlowSnapshotHandler(Handler):
@@ -275,6 +299,14 @@ def main() -> int:
               rpage.locator("#conflict-summary li.is-strong").count() == 3
               and rpage.locator("#conflict-summary .tag-hot").count() == 3
               and rpage.locator(".area-card.is-top .area-rank.tag-hot").count() == 3)
+        hot_style = rpage.evaluate(BADGE_STYLE_JS, ".area-card.is-top .area-rank.tag-hot")
+        check("result: red conflict badge text is #FFFFFF white with contrast ≥ 4.5:1 (v16.1 muted-on-red fix)",
+              hot_style is not None and hot_style["color"] == "rgb(255, 255, 255)"
+              and contrast_ratio(hot_style["color"], hot_style["bg"]) >= 4.5, hot_style)
+        sum_style = rpage.evaluate(BADGE_STYLE_JS, "#conflict-summary .tag-hot")
+        check("result: summary red tag text is #FFFFFF with contrast ≥ 4.5:1",
+              sum_style is not None and sum_style["color"] == "rgb(255, 255, 255)"
+              and contrast_ratio(sum_style["color"], sum_style["bg"]) >= 4.5, sum_style)
         check("result: red 반씩 stamp mark on the agreement heading",
               rpage.locator(".result-title-row .stamp-mark").inner_text().strip() == "반씩")
         check("result: band text 규칙이 필요한 사이",
@@ -443,6 +475,13 @@ def main() -> int:
         check("demo 깔끔주의 룸메: mild conflicts (dist < 50) get grey tags + muted summary rows",
               page.locator("#conflict-summary li.is-mild").count() == 3
               and page.locator("#conflict-summary .tag-mute").count() == 3)
+        mute_style = page.evaluate(BADGE_STYLE_JS, ".area-card.is-top .area-rank.tag-mute")
+        mute_sum_style = page.evaluate(BADGE_STYLE_JS, "#conflict-summary .tag-mute")
+        check("demo 깔끔주의 룸메: grey mild badges keep contrast ≥ 4.5:1 (card + summary)",
+              mute_style is not None and mute_sum_style is not None
+              and contrast_ratio(mute_style["color"], mute_style["bg"]) >= 4.5
+              and contrast_ratio(mute_sum_style["color"], mute_sum_style["bg"]) >= 4.5,
+              (mute_style, mute_sum_style))
         check("demo 깔끔주의 룸메: result plan hot zones sleep/clean/noise",
               page.eval_on_selector_all("#result-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["sleep", "clean", "noise"])
         check("demo 깔끔주의 룸메: names 나 / 깔끔주의 룸메",

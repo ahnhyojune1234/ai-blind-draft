@@ -1,7 +1,7 @@
 # 반씩 살기 (v16.1) — 기숙사·자취 첫 입주 전날 밤, 둘이 3분 만에 끝내는 방 규칙 합의서
 
 GenRank.com 개발·영상 공모전 2027 · 개발 트랙 참가 번호 **0249** · 제작 안효준
-**v16.1 디자인 업그레이드 로컬 제작본** — GenRank 개발 트랙 1·2·3등 작품의 디자인 법칙(첫 화면 인터랙티브 그림, 수평선 차림표 레이아웃, 강렬한 서체 대비)을 반영했습니다. GitHub 푸시·Pages 배포·GenRank 재제출은 사용자 확인 전까지 하지 않았습니다.
+**v16.1.1 디자인 업그레이드 + 붉은 배지 글자색 수정본** — GenRank 개발 트랙 1·2·3등 작품의 디자인 법칙(첫 화면 인터랙티브 그림, 수평선 차림표 레이아웃, 강렬한 서체 대비)을 반영했습니다. v16.1.1에서 충돌 카드 우측 붉은 배지(`.area-rank.tag-hot`) 글자색이 뒤에 선언된 `.area-rank { color: var(--muted) }` 규칙(같은 선택자 특이도, 뒤에 와서 덮음 → 대비 1.11:1)에 묻히던 버그를 고쳐 글자색 `#FFFFFF`(대비 6.02:1)로 만들었고, `v16-ban-ssik`을 `main`에 머지해 GitHub Pages로 배포했습니다. GenRank 재제출은 새 YouTube 시연 영상 링크를 받은 뒤 진행합니다.
 
 ## 1. 서비스 요약표
 
@@ -19,7 +19,7 @@ GenRank.com 개발·영상 공모전 2027 · 개발 트랙 참가 번호 **0249*
 | GenRank 연결 | GenRank.com API v2 실측 6개 생활 카테고리 · 측정 주 **2026-12-20** (제2026-52주, 측정 방법 v7.2) · 상위 8개 브랜드 × 6 = 48개 |
 | 정적 페이지 | **65개 HTML** = 홈 1 + 상황별 8 + 카테고리 6 + 브랜드 48 + 사용 안내 1 + 404 1, OG 이미지 64장, `sitemap.xml`, `robots.txt` |
 | 디자인 | 인쇄 차림표·종이 합의서 미학 — `#FAF9F6` 종이 · `#181816` 먹색 · `#DDDAD2` 헤어라인 · `#B03A2E` 붉은 도장(충돌 구역·딱지) · `#1F5C58` 청록(합의 완료·GenRank 연결에만 소량). 카드 테두리·그림자·둥근 모서리 0, 이모지 0, 그라데이션 0, 숫자 타일 격자 0. 제목 Hahmlet 900(한국어 세리프 폴백), 본문 산세리프 |
-| 검증 | `verify_site.py` **107/107** · `test_playwright.py` **174/174** · `grk_` 0건 · 이모지 0건 · 그라데이션 0건 · 그림자 0건 · 금지 문구 0건 |
+| 검증 | `verify_site.py` **111/111** · `test_playwright.py` **177/177** · `grk_` 0건 · 이모지 0건 · 그라데이션 0건 · 그림자 0건 · 금지 문구 0건 · 붉은 배지 흰 글자 `#FFFFFF` 대비 6.02:1 · 회색 배지 `#5F5C55` 대비 6.33:1 |
 | 작업 위치 | `projects/ban-ssik-v16/` (git worktree) · 브랜치 `v16-ban-ssik` (기준 `main` = `e4bef03`, 무변경) |
 
 ### 실제 화면 스크린샷 5장 (v16.1 디자인)
@@ -297,8 +297,8 @@ try {
 
 | 검사 | 결과 |
 |---|---|
-| `python3 scripts/verify_site.py` | **107 / 107 통과** — 65 HTML 메타 고유성, canonical/og, 내부 링크 전수, `noindex` 0, 이모지 0, 금지 문구 0, 그라데이션 0, 그림자 0, 둥근 모서리 0, `grk_` 0, `Bearer` 토큰 0, sitemap 64 URL, robots, 스냅샷 구조(6 카테고리 × 8 브랜드 × 3 질문, 2026-12-20), 히어로 평면도 8구역·기본 강조 3구역·샘플 전환 버튼 3개·점수 44·Hahmlet 링크(전 페이지), README 스크린샷 10장·섹션 확인 |
-| `python3 scripts/test_playwright.py` | **174 / 174 통과** — 데스크톱 1280×800 · 모바일 390×844 |
+| `python3 scripts/verify_site.py` | **111 / 111 통과** — 65 HTML 메타 고유성, canonical/og, 내부 링크 전수, `noindex` 0, 이모지 0, 금지 문구 0, 그라데이션 0, 그림자 0, 둥근 모서리 0, `grk_` 0, `Bearer` 토큰 0, sitemap 64 URL, robots, 스냅샷 구조(6 카테고리 × 8 브랜드 × 3 질문, 2026-12-20), 히어로 평면도 8구역·기본 강조 3구역·샘플 전환 버튼 3개·점수 44·Hahmlet 링크(전 페이지), README 스크린샷 10장·섹션 확인, 붉은 배지 `#FFFFFF`·대비 ≥ 4.5:1 가드 |
+| `python3 scripts/test_playwright.py` | **177 / 177 통과** — 데스크톱 1280×800 · 모바일 390×844 (붉은 배지 실제 계산 색 rgb(255,255,255)·대비 6.02:1, 회색 배지 대비 6.33:1 검사 포함) |
 | API 키 노출 | dist·src·data·scripts·README 전체에서 `grk_` 접두사 + 토큰 형태 **0건**, `data/snapshot.json`에 `Bearer` 0건 |
 | 금지 문구 | AI 서비스 간 비교·지표 격자 표현 **0건** (verifier의 19개 패턴 검사) |
 | 이모지 | HTML·JS·CSS·JSON·XML·SVG·txt **0건** (단, 본문 링크의 `↗` U+2197은 글리프 화살표로만 사용) |
@@ -331,11 +331,11 @@ projects/ban-ssik-v16/            (git worktree, 브랜치 v16-ban-ssik)
   scripts/build_data.py           GenRank API v2 → data/snapshot.json (환경변수 키 전용)
   scripts/build_site.py           dist/ 정적 사이트 빌더 (65 HTML, 히어로 평면도 SVG, Hahmlet 링크)
   scripts/og_images.py            OG 이미지 1200×630 생성
-  scripts/verify_site.py          정적 검증 107항목
-  scripts/test_playwright.py      E2E 174항목
+  scripts/verify_site.py          정적 검증 111항목 (붉은 배지 #FFFFFF·대비 4.5:1 가드 포함)
+  scripts/test_playwright.py      E2E 177항목 (배지 실제 계산 색·대비 검사 포함)
   scripts/screenshots_v16.py      실제 화면 캡처 9장 + v16-1 미러 5장 (downloads/ 미러)
   docs/screenshots/v16*-*.png     스크린샷 (v16-1-* 포함)
-  dist/                           빌드 결과물 (배포 보류 — 커밋만, 푸시 안 함)
+  dist/                           빌드 결과물 (GitHub Pages 배포 대상)
   site.config.json                사이트 메타 (base_url 등)
 ```
 
@@ -345,8 +345,8 @@ GENRANK_API_KEY="$GENRANK_API_KEY" python3 scripts/build_data.py
 # 2) 정적 사이트 + OG
 python3 scripts/build_site.py
 # 3) 검증
-python3 scripts/verify_site.py          # 107/107
-python3 scripts/test_playwright.py      # 174/174
+python3 scripts/verify_site.py          # 111/111
+python3 scripts/test_playwright.py      # 177/177
 python3 scripts/screenshots_v16.py      # docs/screenshots/v16-*.png + v16-1-*.png (+ downloads/ 미러)
 # 4) 로컬 미리보기
 python3 -m http.server 8000 --directory dist
@@ -355,12 +355,10 @@ python3 -m http.server 8000 --directory dist
 ### 작업 경로·브랜치
 
 - git worktree: `projects/ban-ssik-v16/` — 같은 저장소(`projects/ai-blind-draft/.git`)의 **`v16-ban-ssik` 브랜치** (기준 커밋 = `main` `e4bef034034f8568e2d1d5e18b73a4157eb5683a`, v15).
-- `main` 브랜치와 기존 배포(`https://ahnhyojune1234.github.io/ai-blind-draft/`)는 건드리지 않았습니다. v16 커밋은 `v16-ban-ssik`에만 있습니다.
-- 머지 시나리오: 사용자 확인 후 `v16-ban-ssik`을 `main`에 머지(또는 `main`을 v16으로 교체 커밋) → GitHub Pages가 `dist/`를 그대로 배포 → GenRank 재제출은 **새 시연 영상**과 함께.
+- `v16-ban-ssik`을 `main`에 머지해 GitHub Pages(`https://ahnhyojune1234.github.io/ai-blind-draft/`)로 배포합니다. 기존 v15 이력은 머지 커밋의 부모로 git에 그대로 남습니다.
+- GenRank 재제출은 **새 시연 영상**(YouTube 업로드 후 링크 수령)과 함께 진행합니다.
 
-## 8. 아직 하지 않은 것 (사용자 OK 후 진행)
+## 8. 아직 하지 않은 것
 
-- GitHub `main` 푸시 · Pages 배포 (v15 라이브 사이트는 그대로)
-- GenRank 개발 트랙 0249 **재제출** (제출 폼의 배포 URL·커밋·영상 3종 교체)
-- 새 시연 영상(YouTube) 제작·업로드 — 기존 v14 영상은 「면접 패스」용이라 v16에 쓸 수 없음
+- GenRank 개발 트랙 0249 **재제출** (제출 폼의 배포 URL·커밋·영상 3종 교체 — YouTube 업로드 후 링크 수령 시)
 - `GENRANK_API_KEY` GitHub Actions Secrets 등록(주간 갱신 워크플로를 쓰려면 저장소 설정에서 수동)

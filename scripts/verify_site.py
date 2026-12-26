@@ -42,6 +42,20 @@ EMOJI_RE = re.compile(
 results: list[tuple[str, bool, str]] = []
 
 
+def _hex_lum(h: str) -> float:
+    h = h.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    def ch(c: float) -> float:
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
+
+
+def contrast(fg: str, bg: str) -> float:
+    la, lb = _hex_lum(fg), _hex_lum(bg)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
 def check(name: str, ok: bool, detail: str = "") -> bool:
     results.append((name, bool(ok), "" if ok else str(detail)[:300]))
     if not ok:
@@ -228,6 +242,14 @@ def main() -> int:
           len(radii) > 0 and all(v.strip() in ("0", "0px") for v in radii), radii[:5])
     check("v16.1 palette tokens (paper/ink/stamp/teal)",
           all(tok in css for tok in ["--paper: #FAF9F6", "--ink: #181816", "--stamp: #B03A2E", "--teal: #1F5C58"]))
+    hot_rule = re.search(r"\.tag-hot\s*\{([^}]*)\}", css)
+    check("hot conflict badge text is #FFFFFF on stamp red",
+          bool(hot_rule) and "color: #FFFFFF" in hot_rule.group(1) and "background: var(--stamp)" in hot_rule.group(1),
+          hot_rule.group(1) if hot_rule else "no .tag-hot rule")
+    check("hot badge #FFFFFF on #B03A2E contrast ≥ 4.5:1", contrast("#FFFFFF", "#B03A2E") >= 4.5, contrast("#FFFFFF", "#B03A2E"))
+    check("mild grey badge #5F5C55 on paper #FAF9F6 contrast ≥ 4.5:1", contrast("#5F5C55", "#FAF9F6") >= 4.5, contrast("#5F5C55", "#FAF9F6"))
+    check("no bare .area-rank color override (v16.1 muted-on-red bug guard)",
+          re.search(r"(?<![\w.-])\.area-rank\s*\{", css) is None and ".area-rank.tag-mute" in css)
     check("display font Hahmlet with Korean serif fallback",
           '"Hahmlet", "Noto Serif KR"' in css and '"Noto Serif CJK KR"' in css)
     check("every page links Google Fonts Hahmlet (display=swap)",
@@ -329,7 +351,7 @@ def main() -> int:
         check("README: zero emoji", not EMOJI_RE.search(rt), EMOJI_RE.findall(rt)[:3])
         check("README: no API key token", re.search(r"grk_[A-Za-z0-9_\-]{8,}", rt) is None)
         for needle in ["서비스 요약표", "`GenRank 실측` vs `사용자 입력`", "호출한 GenRank API", "오류 처리 코드 스니펫",
-                       "verify_site.py` **107/107", "test_playwright.py` **174/174"]:
+                       "verify_site.py` **111/111", "test_playwright.py` **177/177"]:
             check(f"README contains: {needle}", needle in rt)
         for shot in ["v16-1-home-desktop.png", "v16-1-home-mobile.png", "v16-1-result-agreement.png",
                      "v16-1-exported-contract.png", "v16-1-error-fallback.png",
