@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GenRank.com API v2 -> data/snapshot.json for 「반씩 살기」 (v16).
+"""GenRank.com API v2 -> data/snapshot.json for 「반씩 살기」 (v16.2).
 
 - Reads the API key ONLY from the GENRANK_API_KEY environment variable.
 - Never prints, logs or writes the key anywhere.
@@ -12,6 +12,9 @@ Collected for the 6 life-conflict categories only:
     GET /categories/{key}/rankings?language=ko&limit=8
     GET /categories/{key}/history?language=ko&weeks=5&top=8
     GET /categories/{key}/questions?language=ko&limit=3
+    GET /categories/{key}/matrix?language=ko&limit=8      (v16.2: per-surface mentions, 4-week window)
+
+Total per refresh: 4 index calls + 6 categories x 4 calls = 28 calls.
 
 Usage:
     GENRANK_API_KEY="$GENRANK_API_KEY" python3 scripts/build_data.py [--refresh]
@@ -42,6 +45,7 @@ MAX_RETRIES = 4
 POOL_SIZE = 8
 HISTORY_WEEKS = 5
 QUESTIONS_LIMIT = 3
+MATRIX_LIMIT = POOL_SIZE  # top 8 rows, same pool as the candidate list
 
 # 6 categories verified against GET /categories?language=ko (2026-12-20 week).
 # Each one is tied to one of the 8 life-conflict questions in the room agreement.
@@ -188,6 +192,15 @@ def build_snapshot(api: Api, catalog: dict, runs: dict, methodology: dict) -> di
             print(f"[skip] {key}: {e}")
             continue
 
+        # v16.2 — per-surface mention counts over the 4-week window (counts only).
+        # The app turns these into each area's measured risk weight.
+        try:
+            matrix = api.get(f"{key}_matrix", f"/categories/{key}/matrix",
+                             {"language": "ko", "limit": MATRIX_LIMIT})
+        except SystemExit as e:
+            matrix = None
+            print(f"[warn] {key} matrix: {e}")
+
         rows = rankings.get("rankings") or []
         if len(rows) < 4:
             skipped.append({"key": key, "reason": f"only {len(rows)} ranked entities"})
@@ -235,6 +248,37 @@ def build_snapshot(api: Api, catalog: dict, runs: dict, methodology: dict) -> di
                 "gr_url": gurl("/q/" + urllib.parse.quote(q["slug"])),
             })
 
+        matrix_out = None
+        if matrix and matrix.get("rows"):
+            surf = [
+                {"model_id": s.get("model_id"), "name": s.get("name"),
+                 "role": s.get("role"), "weight": s.get("weight")}
+                for s in matrix.get("surfaces", [])
+            ]
+            mrows = []
+            for r in matrix["rows"][:MATRIX_LIMIT]:
+                cells = [
+                    {"model_id": c.get("model_id"), "mentions": c.get("mentions", 0),
+                     "trials": c.get("trials", 0)}
+                    for c in r.get("cells", [])
+                ]
+                total = r.get("total") or {}
+                mrows.append({
+                    "rank": r.get("rank"),
+                    "name": r.get("name"),
+                    "slug": r.get("slug"),
+                    "mentions": total.get("mentions"),
+                    "trials": total.get("trials"),
+                    "cells": cells,
+                    "coverage": sum(1 for c in cells if (c["mentions"] or 0) > 0),
+                })
+            matrix_out = {
+                "window": matrix.get("window"),
+                "trials_per_surface": mrows[0]["cells"][0]["trials"] if mrows and mrows[0]["cells"] else None,
+                "surfaces": surf,
+                "rows": mrows,
+            }
+
         cat_name = rankings["category"].get("name_ko") or info.get("name_ko") or key
         cat_out = {
             "key": key,
@@ -255,6 +299,7 @@ def build_snapshot(api: Api, catalog: dict, runs: dict, methodology: dict) -> di
             "questions": qs,
             "brands": brands,
             "history_weeks": weeks,
+            "matrix": matrix_out,
         }
         categories_out.append(cat_out)
         print(f"  -> {cat_name} ({key}): {len(brands)} brands, {len(qs)} questions")
@@ -263,6 +308,8 @@ def build_snapshot(api: Api, catalog: dict, runs: dict, methodology: dict) -> di
         raise SystemExit("스냅샷에 들어간 카테고리가 없습니다.")
 
     meth_current = methodology.get("current", {})
+    next_week = (dt.date.fromisoformat(week_start) + dt.timedelta(days=7)).isoformat()
+    first_matrix = next((c["matrix"] for c in categories_out if c.get("matrix")), None)
     snapshot = {
         "schema": "ban-ssik/snapshot/v1",
         "source": "GenRank.com API v2",
@@ -274,6 +321,9 @@ def build_snapshot(api: Api, catalog: dict, runs: dict, methodology: dict) -> di
         "edition": edition_label(week_start),
         "methodology_version": meth_current.get("version") if meth_current else categories_out[0]["methodology_version"],
         "methodology_url": methodology.get("url", "https://www.genrank.com/methodology?hl=ko"),
+        "methodology_next": methodology.get("next"),
+        "next_week": next_week,
+        "surfaces": first_matrix["surfaces"] if first_matrix else [],
         "categories": categories_out,
         "skipped": skipped,
         "fetch": {
@@ -286,6 +336,7 @@ def build_snapshot(api: Api, catalog: dict, runs: dict, methodology: dict) -> di
                 "GET /categories/{key}/rankings?language=ko&limit=8",
                 "GET /categories/{key}/history?language=ko&weeks=5&top=8",
                 "GET /categories/{key}/questions?language=ko&limit=3",
+                "GET /categories/{key}/matrix?language=ko&limit=8",
             ],
             "category_keys": [c["key"] for c in categories_out],
             "calls_this_run": api.calls,
@@ -327,6 +378,7 @@ def main() -> int:
     print(f"week_start: {snapshot['week_start']} (제{snapshot['edition']}주)  methodology: {snapshot['methodology_version']}")
     print(f"categories: {len(snapshot['categories'])}  skipped: {len(snapshot['skipped'])}")
     print(f"API calls this run: {api.calls}  cache hits: {api.cache_hits}")
+    print(f"next week: {snapshot['next_week']}  methodology next: {snapshot.get('methodology_next')}")
     return 0
 
 
