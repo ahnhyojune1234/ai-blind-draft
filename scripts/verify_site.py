@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verifier for 「반씩 살기」 v16 dist/.
+"""Verifier for 「반씩 살기」 v16.2 dist/.
 
 Checks
   * page inventory (home 1 + situations 8 + categories 6 + brands 48 + guide 1 + 404 1)
@@ -76,13 +76,14 @@ def main() -> int:
     # ---------- page inventory
     expected = {"index.html", "404.html", "guide/how-it-works.html"}
     expected |= {f"situations/{p.stem}.html" for p in (DIST / "situations").glob("*.html")} if (DIST / "situations").is_dir() else set()
-    check("page count = 65", len(html_files) == 65, f"{len(html_files)} HTML files")
+    check("page count = 66", len(html_files) == 66, f"{len(html_files)} HTML files")
     check("8 situation pages", len(list((DIST / "situations").glob("*.html"))) == 8)
     cat_pages = [p for p in (DIST / "c").glob("*.html")]
     check("6 category pages", len(cat_pages) == 6, len(cat_pages))
     brand_pages = [p for p in (DIST / "c").glob("*/*.html")]
     check("48 brand pages", len(brand_pages) == 48, len(brand_pages))
     check("guide page", (DIST / "guide" / "how-it-works.html").is_file())
+    check("trouble page (안 될 때 안내)", (DIST / "guide" / "trouble.html").is_file())
     check("404 page", (DIST / "404.html").is_file())
 
     # ---------- snapshot
@@ -290,10 +291,10 @@ def main() -> int:
         sm = sm_path.read_text(encoding="utf-8")
         locs = re.findall(r"<loc>(.*?)</loc>", sm)
         want = {BASE_URL + quote(rel) for rel in rels if rel != "404.html"}
-        check("sitemap has 64 URLs and all non-404 pages", len(locs) == 64 and set(locs) == want,
+        check("sitemap has 65 URLs and all non-404 pages", len(locs) == 65 and set(locs) == want,
               (len(locs), len(want), len(set(locs) ^ want)))
         check("sitemap has no 404 entry", "404.html" not in sm)
-        check("sitemap lastmod present", sm.count("<lastmod>") == 64)
+        check("sitemap lastmod present", sm.count("<lastmod>") == 65)
 
     # ---------- required content
     home = (DIST / "index.html").read_text(encoding="utf-8")
@@ -303,22 +304,24 @@ def main() -> int:
                    "GenRank.com API v2"]:
         check(f"home contains: {needle}", needle in home)
     check("home is static content (no JS required): hero + 8 situations + 6 categories in HTML",
-          home.count("sit-link") == 8 and home.count("cat-link") == 6)
+          home.count('class="sit-link"') == 8 and home.count('class="cat-block"') == 6)
     check("home has inline app state JSON (bs-state)", 'id="bs-state"' in home)
     check("home has inline app state with planSvg template", '"planSvg"' in home.split('<script id="bs-state"')[1])
 
     # ---------- v16.1 interactive hero (static HTML, before the bs-state JSON)
-    hero = home.split('<script id="bs-state"')[0]
+    hero = home.split('<section class="block" id="how">')[0]
     check("hero subtitle v16.1 copy", "입주 전날 밤, 둘이 3분 만에 끝내는 방 규칙 합의서" in hero)
     check("hero floor plan SVG with 8 conflict zones", 'id="hero-plan"' in hero and hero.count("data-zone=") == 8)
     hero_hot = re.findall(r'class="zone is-hot" data-zone="([a-z]+)"', hero)
-    check("hero plan statically highlights the default sample (sleep, noise, guest)",
-          hero_hot == ["sleep", "noise", "guest"], hero_hot)
+    check("hero plan statically highlights the default sample (sleep, noise, chores — measured-risk top 3)",
+          hero_hot == ["sleep", "noise", "chores"], hero_hot)
     check("hero has 3 sample roommate switcher buttons",
           hero.count("data-preset=") == 3 and all(f'id="preset-{pid}"' in hero for pid in ("owl", "clean", "delivery")))
-    check("hero readout shows default score 44 / 100 + band + 3-line summary",
-          'id="hero-score">44<' in hero and 'id="hero-band"' in hero
+    check("hero readout shows default measured-risk score 42 / 100 + band + 3-line summary",
+          'id="hero-score">42<' in hero and 'id="hero-band"' in hero
           and hero.count('<li class=') == 3 and 'id="hero-summary"' in hero)
+    check("hero risk note shows the measured weights of the default sample",
+          'id="hero-risk-note"' in hero and "수면 w 0.74" in hero and "빨래·쓰레기 w 0.67" in hero and "소음 w 0.55" in hero)
     check("hero has one-tap 합의서 열기 link to #demo=owl", 'id="agree-open"' in hero and 'href="#demo=owl"' in hero)
     check("hero keeps both primary actions (내 답 고르기 시작 / 이번 달 체크판)",
           'id="start-btn"' in hero and 'href="#board"' in hero)
@@ -343,6 +346,95 @@ def main() -> int:
     e404 = (DIST / "404.html").read_text(encoding="utf-8")
     check("404 page links home via base path", f'href="{BASE_PATH}index.html"' in e404)
 
+    # ---------- v16.2: first HTML GenRank direct links / findings / week tracker / risk weights
+    gr_links = re.findall(r'href="(https://www\.genrank\.com[^"]*)"', home)
+    check("first HTML has ≥ 12 direct GenRank.com <a> links (no JS needed)", len(gr_links) >= 12, len(gr_links))
+    check("first HTML links all 6 GenRank category pages", all(c["gr_url"] in gr_links for c in cats),
+          [c["gr_url"] for c in cats if c["gr_url"] not in gr_links])
+    gr_brand_links = [b["gr_url"] for c in cats for b in c["brands"] if b["gr_url"] in gr_links]
+    check("first HTML links all 48 GenRank brand pages", len(gr_brand_links) == 48, len(gr_brand_links))
+    gr_q_links = [q["gr_url"] for c in cats for q in c["questions"] if q["gr_url"] in gr_links]
+    check("first HTML links all 18 GenRank question pages", len(gr_q_links) == 18, len(gr_q_links))
+    check("first HTML shows the measurement week beside each of the 6 category data blocks",
+          home.count("측정 주 <strong>2026-12-20</strong>") == 6, home.count("측정 주 <strong>2026-12-20</strong>"))
+    check("first HTML has 3~5 computed real-data findings (found 5)", home.count('class="finding"') == 5 and 'id="finding-1"' in home and 'id="finding-5"' in home)
+    check("each finding carries a formula block", home.count('class="finding-formula"') == 5)
+    check("findings include the computed numbers (28/48, 172, 2.00배, 7%)",
+          "48개 중 28개" in home and "172계단" in home and "2.00배" in home and "1.07배" in home)
+    check("findings link GenRank.com source pages for each finding",
+          home.count("GenRank.com 원본:") == 5 and "https://www.genrank.com/ko-kr/c/products-health-sleep" in home)
+    check("week tracker section: this week 2026-12-20, next week 2026-12-27, edition 2026-52",
+          'id="week"' in home and "2026-12-27" in home and "제2026-52주" in home and "주간 측정 주" in home)
+    check("week tracker names the weekly refresh workflow .github/workflows/refresh-data.yml",
+          "refresh-data.yml" in home and "build_data.py --refresh" in home)
+    check("home has the trouble table (안 될 때 화면에 나오는 말) with empty/slow/API failure rows",
+          'id="trouble"' in home and "1.2초" in home and "8초 타임아웃" in home and "빈 결과" in home and "다시 불러오기" in home)
+    check("first HTML inline <style> holds the full stylesheet (palette tokens)",
+          "<style>" in home and "--paper: #FAF9F6" in home and "--stamp: #B03A2E" in home and "<link rel=\"stylesheet\" href=\"assets/styles.css\">" not in home)
+    check("every page inlines the stylesheet in its first HTML <style>",
+          all("<style>" in p.read_text(encoding="utf-8") and "--paper: #FAF9F6" in p.read_text(encoding="utf-8") for p in html_files))
+    bs_json = json.loads(home.split('<script id="bs-state" type="application/json">')[1].split("</script>")[0])
+    check("inline app state embeds measured risk weights for all 8 areas",
+          "risk" in bs_json and len(bs_json["risk"]["by_area"]) == 8
+          and abs(bs_json["risk"]["by_area"]["sleep"]["w"] - 0.739) < 0.001
+          and abs(bs_json["risk"]["by_area"]["sleep"]["r"] - 23.9) < 0.05
+          and bs_json["risk"]["by_area"]["budget"]["measured"] is False)
+    check("risk weight formula w = 0.5 + r/100 holds for every area",
+          all(abs(v["w"] - (0.5 + v["r"] / 100)) < 0.0011 for v in bs_json["risk"]["by_area"].values()))
+
+    # snapshot matrix (v16.2)
+    check("snapshot has next_week 2026-12-27 and methodology_next 7.3",
+          snap.get("next_week") == "2026-12-27" and (snap.get("methodology_next") or {}).get("version") == "7.3")
+    check("snapshot lists the 6 measured surfaces",
+          len(snap.get("surfaces", [])) == 6 and "Naver AI Tab" in [x.get("name") for x in snap.get("surfaces", [])],
+          [x.get("name") for x in snap.get("surfaces", [])])
+    check("every category carries the 4-week matrix (8 rows x 6 surface cells + coverage)",
+          all(c.get("matrix") and len(c["matrix"].get("rows", [])) == 8
+              and all(len(r.get("cells", [])) == 6 for r in c["matrix"]["rows"])
+              and all(r.get("coverage") is not None for r in c["matrix"]["rows"])
+              and c["matrix"].get("trials_per_surface") for c in cats))
+    check("dist snapshot includes measured risk by category and area",
+          "risk" in dist_snap and len(dist_snap["risk"]["by_area"]) == 8 and len(dist_snap["risk"]["by_category"]) == 6)
+    check("dist snapshot brands carry coverage (화면 커버리지)", all("coverage" in b for c in dist_snap["categories"] for b in c["brands"]))
+
+    # category page matrix + brand page coverage
+    check("category page shows the 6-surface mention matrix with coverage column",
+          "6개 화면은 이 브랜드를 몇 번 말했나" in cat and "Naver AI Tab" in cat
+          and cat.count("<th>") >= 6 + 1 and "화면 커버리지" in cat and "실측 위험 가중치" in cat)
+    check("brand page shows 4-week surface mentions + coverage",
+          "화면 언급 (4주)" in bp and "화면 커버리지" in bp and "6개 화면 언급" in bp)
+
+    # guide + trouble page
+    guide_txt = (DIST / "guide" / "how-it-works.html").read_text(encoding="utf-8")
+    check("guide explains the measured risk formula (싸움 위험 지수)", "싸움 위험 지수" in guide_txt and "실측 위험 가중치" in guide_txt)
+    trouble_txt = (DIST / "guide" / "trouble.html").read_text(encoding="utf-8")
+    check("trouble page lists empty/slow/timeout/link/storage error states",
+          all(k in trouble_txt for k in ["빈 결과", "느린 응답 (1.2초)", "8초 타임아웃", "잘못된·빈 공유 링크", "localStorage 차단"]))
+
+    # weekly refresh workflow
+    wf = ROOT / ".github" / "workflows" / "refresh-data.yml"
+    check(".github/workflows/refresh-data.yml exists", wf.is_file())
+    if wf.is_file():
+        wt = wf.read_text(encoding="utf-8")
+        check("refresh-data.yml runs weekly Monday 03:00 KST (cron 0 18 * * 0)", 'cron: "0 18 * * 0"' in wt)
+        check("refresh-data.yml runs build_data --refresh → build_site → verify_site",
+              "scripts/build_data.py --refresh" in wt and "scripts/build_site.py" in wt and "scripts/verify_site.py" in wt)
+        check("refresh-data.yml reads GENRANK_API_KEY only from secrets", "secrets.GENRANK_API_KEY" in wt and "grk_" not in wt)
+        check("refresh-data.yml commits data/snapshot.json + dist and pushes (deploy-pages deploys on push)",
+              "git add data/snapshot.json dist" in wt and "git push" in wt)
+    check("old stale weekly-snapshot.yml removed from .github/workflows",
+          not (ROOT / ".github" / "workflows" / "weekly-snapshot.yml").exists()
+          and (ROOT / "scripts" / "refresh-data.workflow.yml").is_file())
+
+    # phone measurements
+    phone = ROOT / "docs" / "phone.md"
+    check("docs/phone.md exists", phone.is_file())
+    if phone.is_file():
+        pt = phone.read_text(encoding="utf-8")
+        check("docs/phone.md measures 6 widths (320/360/390/412/768/1280)", all(w in pt for w in ["320", "360", "390", "412", "768", "1280"]))
+        check("docs/phone.md reports 0 horizontal overflow at all widths", "**0 / 36**" in pt)
+        check("docs/phone.md reports min tap target 44px and min contrast 5.71:1", "**44px**" in pt and "5.71:1" in pt)
+
     # ---------- README + screenshots
     readme_p = ROOT / "README.md"
     check("README.md exists", readme_p.is_file())
@@ -350,13 +442,27 @@ def main() -> int:
         rt = readme_p.read_text(encoding="utf-8")
         check("README: zero emoji", not EMOJI_RE.search(rt), EMOJI_RE.findall(rt)[:3])
         check("README: no API key token", re.search(r"grk_[A-Za-z0-9_\-]{8,}", rt) is None)
-        for needle in ["서비스 요약표", "`GenRank 실측` vs `사용자 입력`", "호출한 GenRank API", "오류 처리 코드 스니펫",
-                       "verify_site.py` **111/111", "test_playwright.py` **177/177"]:
+        head = rt[:9000]
+        check("README: run commands appear near the top (before 9000 chars)",
+              all(x in head for x in ["python3 scripts/build_site.py", "python3 scripts/verify_site.py",
+                                      "python3 scripts/test_playwright.py", "python3 -m http.server 8000 --directory dist"]))
+        check("README: build_data --refresh command near the top", "build_data.py --refresh" in head)
+        for needle in ["심사 항목마다 볼 곳", "`GenRank 실측` vs `사용자 입력`", "쓴 GenRank.com API v2 경로",
+                       "오류 처리 코드 스니펫", "안 될 때 화면에 나오는 말", "화면 규칙 (디자인 토큰과 측정값)",
+                       "실측 위험 가중치", "싸움 위험 지수", "refresh-data.yml", "docs/phone.md", "데이터에서 찾은 것"]:
             check(f"README contains: {needle}", needle in rt)
-        for shot in ["v16-1-home-desktop.png", "v16-1-home-mobile.png", "v16-1-result-agreement.png",
-                     "v16-1-exported-contract.png", "v16-1-error-fallback.png",
-                     "v16-home-desktop.png", "v16-home-mobile.png", "v16-result-agreement.png",
-                     "v16-exported-contract.png", "v16-error-fallback.png"]:
+        check("README: style tokens are quoted (paper/ink/stamp/teal/Hahmlet)",
+              all(tok in rt for tok in ["--paper: #FAF9F6", "--ink: #181816", "--stamp: #B03A2E", "--teal: #1F5C58", "Hahmlet"]))
+        check("README: error code snippets with 1.2s/8s timeouts and AbortController",
+              all(tok in rt for tok in ["slowTimer", "1200", "8000", "AbortController", "loadSnapshot"]))
+        check("README: phone measurements quoted (0/36 overflow, 44px, 5.71:1)",
+              "0 / 36" in rt and "44px" in rt and "5.71:1" in rt)
+        check("README: verify/test results filled in", "__VERIFY__" not in rt and "__PLAYWRIGHT__" not in rt
+              and "**159 / 159 통과**" in rt and "**196 / 196 통과**" in rt)
+        for shot in ["v16-2-home-desktop.png", "v16-2-home-mobile.png", "v16-2-result-agreement.png",
+                     "v16-2-exported-contract.png", "v16-2-error-fallback.png",
+                     "v16-2-findings.png", "v16-2-week-tracker.png", "v16-2-data-links.png",
+                     "v16-2-trouble.png", "v16-2-category-matrix.png"]:
             check(f"README embeds docs/screenshots/{shot}",
                   f"docs/screenshots/{shot}" in rt and (ROOT / "docs" / "screenshots" / shot).is_file())
 

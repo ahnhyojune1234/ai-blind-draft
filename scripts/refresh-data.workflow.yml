@@ -1,0 +1,67 @@
+# Weekly GenRank.com refresh for 「반씩 살기」 v16.2 (GenRank 개발·영상 공모전 2027, 개발 트랙 0249)
+#
+# 매주 월요일 03:00 KST (UTC 일요일 18:00)에 새 측정 주를 다시 읽어
+#   build_data.py --refresh → build_site.py → verify_site.py → commit data/snapshot.json + dist
+# 순서로 돌리고 push 합니다. push(main)가 deploy-pages.yml을 깨워 GitHub Pages로 배포합니다.
+#
+# 필요한 저장소 시크릿: GENRANK_API_KEY (Settings → Secrets and variables → Actions).
+# 키는 scripts/build_data.py가 환경변수에서만 읽고, 출력·파일·dist 어디에도 남기지 않습니다
+# (scripts/verify_site.py가 실패시키면 배포되지 않습니다).
+#
+# 일요일(KST)에는 대회 API 키 한도가 기본값(10/분, 100/일)으로 돌아갑니다.
+# 이 작업은 28회 호출합니다: 지수 4회 + 카테고리 6곳 × (rankings · history · questions · matrix) 4회.
+name: refresh-genrank-data
+
+on:
+  schedule:
+    - cron: "0 18 * * 0" # Sunday 18:00 UTC = Monday 03:00 KST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-genrank-data
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build dependencies (Pillow + Korean fonts for OG images)
+        run: |
+          python3 -m pip install -r requirements.txt
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk
+
+      - name: Read the new GenRank.com measurement week (refresh raw cache)
+        env:
+          GENRANK_API_KEY: ${{ secrets.GENRANK_API_KEY }}
+        run: python3 scripts/build_data.py --refresh
+
+      - name: Build static site (first HTML, risk weights, findings, OG)
+        run: python3 scripts/build_site.py
+
+      - name: Verify site (secrets, links, meta, first-HTML GenRank links, risk weights)
+        run: python3 scripts/verify_site.py
+
+      - name: Commit snapshot and rebuilt dist (deploy-pages.yml deploys on push to main)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/snapshot.json dist
+          if git diff --cached --quiet; then
+            echo "No changes in this week's measurement."
+          else
+            git commit -m "data: weekly GenRank.com refresh $(date -u +%F)"
+            git push
+          fi

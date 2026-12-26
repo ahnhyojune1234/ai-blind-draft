@@ -1,17 +1,28 @@
 #!/usr/bin/env python3
-"""Static site builder for 「반씩 살기」 v16 (GenRank 개발 트랙 0249).
+"""Static site builder for 「반씩 살기」 v16.2 (GenRank 개발 트랙 0249).
 
 Builds dist/ from:
-  data/snapshot.json   GenRank.com API v2 real measurements (6 life-conflict categories, week 2026-12-20)
+  data/snapshot.json   GenRank.com API v2 real measurements (6 life-conflict categories, week 2026-12-20,
+                       including the per-surface 4-week matrix used for the measured risk weights)
   src/content.json    8 life-conflict questions, rules, presets (no real-data claims)
-  src/app.js, src/styles.css
+  src/app.js, src/styles.css (the stylesheet is inlined into every page's first HTML <style>)
+
+v16.2 — the headline "싸움 위험 지수" is computed from GenRank.com API data, not from the answers alone:
+  r(category) = (split + vol + solo) / 3 x 100          (measured risk weight, 0~100)
+    split = 1 - mean(surface coverage of top-8 brands) / 6
+    vol   = mean(min(|rank now - rank 4 weeks ago|, 20)) / 20
+    solo  = (# top-8 brands mentioned by exactly one surface) / 8
+  w(area) = 0.5 + r / 100
+  싸움 위험 지수 = round( Σ d_i·w_i / Σ w_i )   (d_i = 두 사람 답 차이 0~100)
 
 Pages:
-  index.html                       interactive 3-minute agreement app + static content
+  index.html                       interactive 3-minute agreement app + static content (findings, week tracker,
+                                   all 48 brand GenRank links, error table)
   situations/<area>.html           8 life-conflict situation pages (unique title/description/FAQ/JSON-LD)
-  c/<category>.html                6 GenRank measured category pages
+  c/<category>.html                6 GenRank measured category pages (+ 6-surface mention matrix)
   c/<category>/<brand>.html        48 GenRank brand detail pages
   guide/how-it-works.html          how it works + privacy
+  guide/trouble.html               what the screen says when something fails (empty / slow / API error / link)
   404.html, sitemap.xml, robots.txt, og/*.png, favicon.svg, .nojekyll
 """
 from __future__ import annotations
@@ -141,9 +152,8 @@ def pair_line(area: dict, ia: int, ib: int) -> str:
     return f"{area['title']} — '{sa}' vs '{sb}'"
 
 
-def compute_pair(content: dict, a_arr: list, b_arr: list) -> dict:
+def compute_pair(content: dict, risk: dict, a_arr: list, b_arr: list) -> dict:
     areas = content["areas"]
-    weights = content["weights"]
     items = []
     for k, area in enumerate(areas):
         ia = (a_arr[k] or 1) - 1
@@ -151,10 +161,12 @@ def compute_pair(content: dict, a_arr: list, b_arr: list) -> dict:
         axes = [o["axis"] for o in area["options"]]
         mn, mx = min(axes), max(axes)
         dist = 0 if mx == mn else _round_half_up(abs(axes[ia] - axes[ib]) / (mx - mn) * 100)
-        w = weights.get(area["id"], 1)
+        rw = risk["by_area"][area["id"]]
+        w = rw["w"]
         items.append({"area": area, "idx": k, "dist": dist, "ia": ia, "ib": ib,
-                      "line": pair_line(area, ia, ib), "weighted": dist * w})
-    wsum = sum(weights.get(it["area"]["id"], 1) for it in items)
+                      "line": pair_line(area, ia, ib), "weighted": dist * w,
+                      "w": w, "r": rw["r"], "measured": rw["measured"]})
+    wsum = sum(it["w"] for it in items)
     score = _round_half_up(sum(it["weighted"] for it in items) / wsum)
     ordered = sorted(items, key=lambda it: (-it["weighted"], it["idx"]))
     if score <= 15:
@@ -166,6 +178,231 @@ def compute_pair(content: dict, a_arr: list, b_arr: list) -> dict:
     else:
         band = "합의서가 꼭 필요한 사이"
     return {"score": score, "band": band, "items": items, "top": ordered[:3]}
+
+
+# ---------------------------------------------------------------- v16.2 measured risk weights
+def _r1(x: float) -> float:
+    return round(x + 1e-12, 1)
+
+
+def compute_risk(snapshot: dict, content: dict) -> dict:
+    """GenRank matrix + 5-week history → each area's measured risk weight."""
+    surfaces = snapshot.get("surfaces") or []
+    n_surf = len(surfaces) or 6
+    by_cat: dict = {}
+    for c in snapshot["categories"]:
+        m = c.get("matrix") or {}
+        rows = {r["name"]: r for r in m.get("rows", [])}
+        covs, deltas, solo = [], [], 0
+        coverage, delta4w = {}, {}
+        for b in c["brands"]:
+            row = rows.get(b["name"])
+            cov = row["coverage"] if row else 0
+            covs.append(cov)
+            if cov == 1:
+                solo += 1
+            coverage[b["rank"]] = cov
+            h = b.get("history") or []
+            r0 = h[0]["rank"] if h else None
+            r4 = h[-1]["rank"] if h else None
+            d = min(abs((r4 if r4 is not None else 9) - (r0 if r0 is not None else 9)), 20)
+            deltas.append(d)
+            delta4w[b["rank"]] = d
+        n = len(c["brands"]) or 1
+        cov_mean = sum(covs) / n
+        split = 1 - cov_mean / n_surf
+        vol = (sum(deltas) / n) / 20
+        solo_rate = solo / n
+        r = _r1((split + vol + solo_rate) / 3 * 100)
+        top3 = c["brands"][:3]
+        rec = max(top3, key=lambda b: (coverage.get(b["rank"], 0), -b["rank"]))
+        solo_brand = next((b for b in c["brands"] if coverage.get(b["rank"]) == 1), None)
+        by_cat[c["key"]] = {
+            "split": _r1(split * 100), "vol": _r1(vol * 100), "solo": _r1(solo_rate * 100),
+            "r": r, "w": round(0.5 + r / 100, 4),
+            "cov_mean": round(cov_mean, 2), "moved_mean": round(sum(deltas) / n, 2), "solo_count": solo,
+            "trials_per_surface": m.get("trials_per_surface"), "window": m.get("window"),
+            "coverage": coverage, "delta4w": delta4w,
+            "recommend_rank": rec["rank"],
+            "solo_rank": solo_brand["rank"] if solo_brand else None,
+        }
+    measured = [v["r"] for v in by_cat.values()]
+    avg_r = _r1(sum(measured) / len(measured)) if measured else 0.0
+    by_area: dict = {}
+    for a in content["areas"]:
+        key = a.get("category")
+        if key and key in by_cat:
+            c = by_cat[key]
+            by_area[a["id"]] = {"r": c["r"], "w": c["w"], "category": key, "measured": True}
+        else:
+            by_area[a["id"]] = {"r": avg_r, "w": round(0.5 + avg_r / 100, 4), "category": None, "measured": False}
+    return {"by_category": by_cat, "by_area": by_area, "avg_r": avg_r, "n_surfaces": n_surf,
+            "surfaces": [s.get("name") for s in surfaces], "avg_w": round(0.5 + avg_r / 100, 4)}
+
+
+def compute_findings(snapshot: dict, risk: dict) -> list[dict]:
+    """5 findings calculated from the snapshot (numbers, formulas and GenRank source links)."""
+    cats = snapshot["categories"]
+    by_key = {c["key"]: c for c in cats}
+    rc = risk["by_category"]
+    n_surf = risk["n_surfaces"]
+    out: list[dict] = []
+
+    def cat_of(brand):
+        for c in cats:
+            for b in c["brands"]:
+                if b is brand:
+                    return c
+        return None
+
+    # 1. how many of the 48 top-8 brands are mentioned by all surfaces
+    total = sum(len(c["brands"]) for c in cats)
+    full = 0
+    per_cat = []
+    for c in cats:
+        cov = rc[c["key"]]["coverage"]
+        k = sum(1 for b in c["brands"] if cov.get(b["rank"], 0) == n_surf)
+        full += k
+        per_cat.append((c, k))
+    sleep, clean = by_key["products-health-sleep"], by_key["products-home-cleaning"]
+    sleep_k = next(k for c, k in per_cat if c is sleep)
+    clean_k = next(k for c, k in per_cat if c is clean)
+    clean_full = next((b for b in clean["brands"] if rc["products-home-cleaning"]["coverage"].get(b["rank"], 0) == n_surf), None)
+    per_text = " · ".join(f"{c['name']} {k}/{len(c['brands'])}" for c, k in per_cat)
+    links1 = [("수면 용품 카테고리 (GenRank.com)", sleep["gr_url"]), ("세제 및 청소용품 카테고리 (GenRank.com)", clean["gr_url"])]
+    if clean_full:
+        links1.append((f"{clean_full['name']} (GenRank.com)", clean_full["gr_url"]))
+    out.append({
+        "kicker": "발견 1 · 화면 커버리지",
+        "title": f"{n_surf}개 화면이 모두 말한 브랜드는 {total}개 중 {full}개 — {sleep['name']}은 {sleep_k}개, {clean['name']}은 {clean_k}개",
+        "body": (f"6개 카테고리 상위 8개 브랜드 {total}개를 6개 화면({', '.join(risk['surfaces'])})의 4주 답에서 세었습니다. "
+                 f"6곳 모두가 한 번이라도 언급한 브랜드는 {full}개({round(full / total * 100)}%)입니다. "
+                 f"카테고리별로: {per_text}. "
+                 + (f"{clean['name']}에서 유일하게 6곳 모두가 말한 브랜드는 {clean_full['rank']}위 {clean_full['name']}이고, " if clean_full else "")
+                 + f"{sleep['name']}은 상위 8개 중 6곳 모두가 말한 브랜드가 {sleep_k}개입니다."),
+        "formula": f"화면 커버리지 = (언급 1회 이상인 화면 수) ÷ {n_surf} · {total}개 중 {n_surf}/{n_surf} = {full}개 ({per_text})",
+        "links": links1,
+    })
+
+    # 2. sleep #1 is mentioned by only 4 of 6 surfaces; two surfaces barely mention the top 8
+    sc = rc["products-health-sleep"]
+    top1 = sleep["brands"][0]
+    mrows_s = (sleep.get("matrix") or {}).get("rows", [])
+    surf_names = risk["surfaces"]
+    mrow = next((r for r in mrows_s if r["rank"] == 1), None)
+    cells_text = []
+    if mrow:
+        for sname, cell in zip(surf_names, mrow["cells"]):
+            cells_text.append(f"{sname} {cell['mentions']}회")
+    trials = mrow["cells"][0]["trials"] if mrow and mrow.get("cells") else 0
+    surf_totals = [
+        (surf_names[i], sum((r["cells"][i]["mentions"] or 0) for r in mrows_s))
+        for i in range(len(surf_names))
+    ]
+    surf_totals_sorted = sorted(surf_totals, key=lambda x: x[1])
+    all_mentions = sum(v for _, v in surf_totals)
+    low_name, low_total = surf_totals_sorted[0]
+    second_name, second_total = surf_totals_sorted[1]
+    def only_brands(idx_name):
+        i = surf_names.index(idx_name)
+        return [f"{r['name']}({r['cells'][i]['mentions']})" for r in mrows_s if (r["cells"][i]["mentions"] or 0) > 0]
+    low_brands = only_brands(low_name)
+    second_brands = only_brands(second_name)
+    zero_on_top1 = [surf_names[i] for i, c in enumerate(mrow["cells"]) if (c["mentions"] or 0) == 0] if mrow else []
+    out.append({
+        "kicker": "발견 2 · 1위인데 화면이 갈린다",
+        "title": f"{sleep['name']} 1위 {top1['name']}는 {n_surf}개 화면 중 {sc['coverage'].get(1, 0)}곳만 말했다 — {low_name}은 상위 8개 중 {len(low_brands)}개 브랜드만 언급",
+        "body": (f"1위 {top1['name']}는 6개 화면 중 {sc['coverage'].get(1, 0)}곳에서만(총 {mrow['mentions'] if mrow else '-'}회/{mrow['trials'] if mrow else '-'}회) 언급됐습니다. "
+                 f"화면별: {', '.join(cells_text)}. "
+                 f"수면 용품 상위 8개 브랜드의 4주 언급은 모두 {all_mentions}회인데, 화면별로 나누면 "
+                 + ", ".join(f"{nm} {v}회" for nm, v in sorted(surf_totals, key=lambda x: -x[1]))
+                 + f"입니다. 화면별로 보면 {low_name}: {len(low_brands)}개({', '.join(low_brands)}), "
+                 f"{second_name}: {len(second_brands)}개({', '.join(second_brands)}) 브랜드만 말했고, "
+                 f"1위 {top1['name']}를 한 번도 말하지 않은 화면은 {', '.join(zero_on_top1)}입니다."),
+        "formula": f"화면별 언급 = 그 화면이 상위 8개 브랜드를 말한 횟수 합 (화면마다 {trials}회 측정) · 1위 {top1['name']} 커버리지 {sc['coverage'].get(1, 0)}/{n_surf} · {low_name} {low_total}회 · {second_name} {second_total}회",
+        "links": [(f"{top1['name']} (GenRank.com)", top1["gr_url"]), ("수면 용품 카테고리 (GenRank.com)", sleep["gr_url"]),
+                  (f"질문: {sleep['questions'][0]['text']} (GenRank.com)", sleep["questions"][0]["gr_url"])],
+    })
+
+    # 3. biggest 4-week risers (|rank(2026-12-20) - rank(first history week)|
+    risers = []
+    for c in cats:
+        for b in c["brands"]:
+            h = b.get("history") or []
+            if len(h) < 2:
+                continue
+            r0 = h[0]["rank"]
+            r4 = h[-1]["rank"]
+            if r0 is not None and r4 is not None and r0 > r4:
+                risers.append((r0 - r4, r0, r4, b, c))
+    risers.sort(key=lambda x: -x[0])
+    top_risers = risers[:3]
+    first_week = snapshot["categories"][0]["history_weeks"][0]
+    last_week = snapshot["week_start"]
+    rise_text = "; ".join(f"{b['name']} {r0}위 → {r4}위 (+{d})" for d, r0, r4, b, c in top_risers)
+    out.append({
+        "kicker": "발견 3 · 4주 사이 순위 점프",
+        "title": f"4주 만에 {top_risers[0][0]}계단 오른 {top_risers[0][3]['name']} — {top_risers[0][1]}위 → {top_risers[0][2]}위",
+        "body": (f"{first_week} 측정 주와 {last_week} 측정 주의 순위를 비교했습니다. {rise_text}. "
+                 f"48개 브랜드 가운데 4주 사이 10계단 이상 오른 브랜드는 {sum(1 for d, *_ in risers if d >= 10)}개입니다."),
+        "formula": f"|rank({last_week}) − rank({first_week})| · 48개 중 최대 +{top_risers[0][0]} ({top_risers[0][3]['name']}) · 다음 +{top_risers[1][0]} ({top_risers[1][3]['name']})",
+        "links": [(f"{b['name']} (GenRank.com)", b["gr_url"]) for _, _, _, b, _ in top_risers],
+    })
+
+    # 4. categories whose #1 changed during the 5 weeks
+    weeks = snapshot["categories"][0]["history_weeks"]
+    changed, steady = [], []
+    for c in cats:
+        by_week = []
+        for w in weeks:
+            leader = None
+            for b in c["brands"]:
+                for h in b.get("history") or []:
+                    if h["week_start"] == w and h["rank"] == 1:
+                        leader = b
+            by_week.append((w, leader))
+        names = [l["name"] for _, l in by_week if l]
+        if len(set(names)) > 1:
+            changed.append((c, by_week))
+        else:
+            steady.append((c, names[0] if names else ""))
+    change_text = []
+    for c, by_week in changed:
+        seq = []
+        for w, l in by_week:
+            if l and (not seq or seq[-1][1] != l["name"]):
+                seq.append((w, l["name"]))
+        change_text.append(f"{c['name']}: " + " → ".join(f"{n}({w[5:]})" for w, n in seq))
+    steady_text = ", ".join(f"{c['name']}({n})" for c, n in steady)
+    out.append({
+        "kicker": "발견 4 · 1위가 바뀐 곳",
+        "title": f"5주 동안 1위가 바뀐 카테고리는 {len(cats)}곳 중 {len(changed)}곳 — {' · '.join(c['name'] for c, _ in changed)}",
+        "body": (f"{weeks[0]}부터 {weeks[-1]}까지 {len(weeks)}개 측정 주의 1위를 셌습니다. "
+                 + "; ".join(change_text) + ". "
+                 + f"반면 {steady_text}은 {len(weeks)}주 내내 1위가 같았습니다."),
+        "formula": f"측정 주 {len(weeks)}개({weeks[0]} ~ {weeks[-1]})별 1위 비교 · 1위가 바뀐 곳 {len(changed)}/{len(cats)}",
+        "links": [(f"{c['name']} 카테고리 (GenRank.com)", c["gr_url"]) for c, _ in changed],
+    })
+
+    # 5. leader gap top1 / top2 index
+    gaps = []
+    for c in cats:
+        b1, b2 = c["brands"][0], c["brands"][1]
+        gaps.append((b1["score"] / b2["score"], c, b1, b2))
+    gaps.sort(key=lambda x: -x[0])
+    hi, lo = gaps[0], gaps[-1]
+    gap_text = " · ".join(f"{c['name']} {g:.2f}배" for g, c, _, _ in gaps)
+    out.append({
+        "kicker": "발견 5 · 1위와 2위의 지수 차",
+        "title": f"1위가 2위의 {hi[0]:.2f}배인 곳은 {hi[1]['name']} — {lo[1]['name']}은 {lo[0]:.2f}배({round((lo[0] - 1) * 100)}% 차)",
+        "body": (f"{last_week} 지수로 1위 ÷ 2위를 계산했습니다. {hi[2]['name']}({fmt_score(hi[2]['score'])})는 "
+                 f"{hi[3]['name']}({fmt_score(hi[3]['score'])})의 {hi[0]:.2f}배로 가장 큰 격차였고, "
+                 f"{lo[1]['name']}은 {lo[2]['name']}({fmt_score(lo[2]['score'])})와 {lo[3]['name']}({fmt_score(lo[3]['score'])})이 "
+                 f"{round((lo[0] - 1) * 100)}% 차이로 가장 좁았습니다. 전체: {gap_text}."),
+        "formula": f"지수(1위) ÷ 지수(2위) · 최대 {hi[0]:.2f} ({hi[1]['name']}) · 최소 {lo[0]:.2f} ({lo[1]['name']})",
+        "links": [(f"{hi[1]['name']} 카테고리 (GenRank.com)", hi[1]["gr_url"]), (f"{lo[1]['name']} 카테고리 (GenRank.com)", lo[1]["gr_url"])],
+    })
+    return out
 
 
 def summary_li(it: dict) -> str:
@@ -277,6 +514,12 @@ class Site:
         self.brand_files = build_brand_files(snapshot)
         self.og: dict = {}
         self.pages: list[dict] = []
+        self.css = (SRC / "styles.css").read_text(encoding="utf-8")
+        self.risk = compute_risk(snapshot, content)
+        self.findings = compute_findings(snapshot, self.risk)
+        self.next_week = snapshot.get("next_week") or ""
+        self.method_next = snapshot.get("methodology_next") or {}
+        self.surfaces = self.risk["surfaces"]
 
     # ---------------------------------------------------------------- helpers
     def abs_url(self, rel: str) -> str:
@@ -294,6 +537,8 @@ class Site:
     def head(self, *, rel: str, title: str, desc: str, og_rel: str, prefix: str, extra: str = "") -> str:
         url = self.abs_url(rel)
         og_url = self.base_url + q(og_rel)
+        # v16.2 — the whole stylesheet is inlined into every page's first HTML <style>
+        # (GenRank 1등 0463 패턴: "꾸밈 규칙은 페이지마다 첫 HTML의 <style>에 있다")
         return f"""<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{esc(title)}</title>
@@ -314,7 +559,11 @@ class Site:
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@600;700;800;900&amp;display=swap">
-<link rel="stylesheet" href="{prefix}assets/styles.css">
+<style>
+/* 반씩 살기 v16.2 화면 규칙 — 이 페이지의 꾸밈 규칙은 첫 HTML의 이 <style> 안에 전부 들어 있다.
+   종이 #FAF9F6 · 먹 #181816 · 헤어라인 #DDDAD2 · 붉은 도장 #B03A2E · 청록 #1F5C58
+   그림자 0 · 그라데이션 0 · 둥근 모서리 0 · 이모지 0 · 숫자 타일 격자 0 */
+{self.css}</style>
 {extra}"""
 
     def header(self, prefix: str) -> str:
@@ -324,7 +573,8 @@ class Site:
     <a class="brand" href="{prefix}index.html">반씩 살기</a>
     <nav class="head-nav" aria-label="주요 메뉴">
       <a href="{prefix}index.html#start">3분 합의서</a>
-      <a href="{prefix}index.html#situations">상황별 규칙</a>
+      <a href="{prefix}index.html#findings">실측 발견</a>
+      <a href="{prefix}index.html#week">측정 주</a>
       <a href="{prefix}index.html#data">실측 카테고리</a>
       <a href="{prefix}guide/how-it-works.html">사용 안내</a>
     </nav>
@@ -338,7 +588,7 @@ class Site:
     <p class="foot-brand">반씩 살기 — 기숙사·자취 첫 입주 전날 밤, 둘이 3분 만에 쓰는 방 규칙 합의서</p>
     <p class="small">GenRank 실측 데이터: GenRank.com API v2 · 측정 주 {esc(self.week)} (제{esc(self.edition)}주) · 측정 방법 v{esc(self.method)} · <a href="{esc(method_url)}" target="_blank" rel="noopener">방법론</a> · 출처: GenRank.com</p>
     <p class="small">순위와 지수는 GenRank.com이 매주 측정한 값이고, 금액은 사용자가 직접 넣는 참고용 값이에요. 응답은 서버로 보내지 않고 링크에만 담겨요.</p>
-    <p class="small"><a href="{prefix}guide/how-it-works.html">사용 안내와 개인정보</a></p>
+    <p class="small"><a href="{prefix}guide/how-it-works.html">사용 안내와 개인정보</a> · <a href="{prefix}guide/trouble.html">안 될 때 화면에 나오는 말</a></p>
   </div>
 </footer>"""
 
@@ -365,12 +615,170 @@ class Site:
     def build_home_og(self) -> str:
         return self.og["home"]
 
+    def _risk_line_html(self, area: dict) -> str:
+        rc_cat = self.risk["by_area"].get(area["id"], {})
+        if not rc_cat:
+            return ""
+        cat = self.cats.get(rc_cat.get("category")) if rc_cat.get("category") else None
+        if cat:
+            rcd = self.risk["by_category"][cat["key"]]
+            return (f'<p class="risk-line"><span class="risk-tag">실측 위험 가중치</span> '
+                    f'<strong>{rc_cat["w"]:.3f}</strong> = 0.5 + {rc_cat["r"]:.1f}/100 '
+                    f'<span class="risk-parts">화면 분열 {rcd["split"]:.1f} · 4주 변동 {rcd["vol"]:.1f} · 단독 언급 {rcd["solo"]:.1f} · '
+                    f'{esc(cat["name"])} {esc(cat["week_start"])} 측정 · '
+                    f'<a href="{esc(cat["gr_url"])}" target="_blank" rel="noopener">GenRank.com 원본 ↗</a></span></p>')
+        return (f'<p class="risk-line"><span class="risk-tag">실측 위험 가중치</span> '
+                f'<strong>{rc_cat["w"]:.3f}</strong> = 0.5 + {rc_cat["r"]:.1f}/100 '
+                f'<span class="risk-parts">연결된 측정 카테고리가 없어 6개 영역 평균 r {self.risk["avg_r"]:.1f}을 써요.</span></p>')
+
+    def _findings_html(self) -> str:
+        items = []
+        for i, f in enumerate(self.findings, 1):
+            links = " · ".join(
+                f'<a href="{esc(url)}" target="_blank" rel="noopener">{esc(label)} ↗</a>'
+                for label, url in f["links"]
+            )
+            items.append(
+                f'<li class="finding" id="finding-{i}">'
+                f'<p class="finding-kicker">{esc(f["kicker"])}</p>'
+                f'<h3>{esc(f["title"])}</h3>'
+                f'<p class="finding-body">{esc(f["body"])}</p>'
+                f'<p class="finding-formula"><span class="formula-tag">계산식</span> {esc(f["formula"])}</p>'
+                f'<p class="finding-links">GenRank.com 원본: {links}</p>'
+                f'</li>'
+            )
+        return (f'<section class="block" id="findings"><div class="wrap">'
+                f'<h2>GenRank 실측에서 새로 찾은 것 {len(self.findings)}가지</h2>'
+                f'<p class="lead">{esc(self.week)} 측정 주를 포함한 4주 답에서 6개 카테고리 48개 브랜드를 전수 계산했습니다. '
+                f'숫자와 계산식, GenRank.com 원본 링크를 함께 붙였습니다. 이 값들은 <code>scripts/build_site.py</code>가 '
+                f'<code>data/snapshot.json</code>에서 매번 다시 계산합니다.</p>'
+                f'<ol class="finding-list">{"".join(items)}</ol>'
+                f'<p class="small">출처: GenRank.com API v2 · 측정 주 {esc(self.week)} (제{esc(self.edition)}주) · 측정 방법 v{esc(self.method)} · '
+                f'카테고리별 화면 언급 표는 <a href="c/products-health-sleep.html#matrix">카테고리 페이지</a>에 있어요.</p>'
+                f'</div></section>')
+
+    def _week_html(self) -> str:
+        rows = []
+        for cat in self.snapshot["categories"]:
+            key = cat["key"]
+            rc = self.risk["by_category"][key]
+            top = cat["brands"][0]
+            prev_rank = top.get("previous_rank")
+            if prev_rank == 1:
+                move = "1위 유지"
+            elif prev_rank is None:
+                move = "1위 새 진입"
+            else:
+                prev_top = next((b for b in cat["brands"] if b.get("previous_rank") == 1), None)
+                prev_name = prev_top["name"] if prev_top else "지난주 1위"
+                move = f"지난주 {esc(prev_name)} → {esc(top['name'])}"
+            rows.append(
+                f'<tr><th scope="row"><a href="c/{esc(key)}.html">{esc(cat["name"])}</a></th>'
+                f'<td>{esc(top["name"])} <span class="muted">({fmt_score(top["score"])})</span></td>'
+                f'<td>{move}</td>'
+                f'<td>평균 {rc["moved_mean"]:.1f}계단</td>'
+                f'<td><strong>r {rc["r"]:.1f}</strong> <span class="muted">w {rc["w"]:.3f}</span></td>'
+                f'<td><a class="src-link" href="{esc(cat["gr_url"])}" target="_blank" rel="noopener">GenRank.com ↗</a></td></tr>'
+            )
+        meth_next = ""
+        if self.method_next:
+            meth_next = (f' · 2026-12-27부터 측정 방법 v{esc(str(self.method_next.get("version", "")))}'
+                         f'({esc(str(self.method_next.get("effective_from", "")))} 발효)')
+        return (f'<section class="block" id="week"><div class="wrap">'
+                f'<h2>주간 측정 주 — 이번 주 {esc(self.week)} (제{esc(self.edition)}주) · 다음 주 {esc(self.next_week)}</h2>'
+                f'<p class="lead">GenRank.com은 매주 일요일 0시(KST)에 새 측정 주를 시작해 월요일 새벽에 결과를 마칩니다. '
+                f'이 페이지는 <strong>{esc(self.week)} 측정 주</strong> 값을 쓰고 있고, 다음 측정 주는 '
+                f'<strong>{esc(self.next_week)}</strong>입니다{meth_next}.</p>'
+                f'<div class="table-wrap"><table class="rank-table week-table">'
+                f'<thead><tr><th>생활 카테고리</th><th>이번 주 1위 (지수)</th><th>지난주 대비</th>'
+                f'<th>4주 순위 변동</th><th>실측 위험 가중치</th><th>원본</th></tr></thead>'
+                f'<tbody>{"".join(rows)}</tbody></table></div>'
+                f'<p class="small">4주 순위 변동 = 이번 주와 4주 전({esc(str(self.snapshot["categories"][0]["history_weeks"][0]))})의 순위 차이를 브랜드마다 20계단 상한으로 평균한 값. '
+                f'실측 위험 가중치 r = (화면 분열 + 4주 변동 + 단독 언급) ÷ 3, w = 0.5 + r ÷ 100.</p>'
+                f'<p class="small"><strong>갱신:</strong> 매주 월요일 03:00 KST(UTC 일요일 18:00)에 GitHub Actions '
+                f'<code>.github/workflows/refresh-data.yml</code>이 <code>python3 scripts/build_data.py --refresh</code> → '
+                f'<code>python3 scripts/build_site.py</code> → <code>python3 scripts/verify_site.py</code> 순서로 돌리고, '
+                f'새 측정 주가 있으면 <code>data/snapshot.json</code>과 <code>dist/</code>를 커밋해 <code>deploy-pages.yml</code>이 배포합니다. '
+                f'새 측정 주가 나오면 이 표와 싸움 위험 가중치, 1순위 후보가 다시 계산돼요.</p>'
+                f'</div></section>')
+
+    def _data_html(self) -> str:
+        blocks = []
+        n_surf = self.risk["n_surfaces"]
+        for cat in self.snapshot["categories"]:
+            key = cat["key"]
+            rc = self.risk["by_category"][key]
+            brand_items = []
+            for b in cat["brands"]:
+                bfile = self.brand_files[(key, b["rank"])]
+                cov = rc["coverage"].get(b["rank"], 0)
+                brand_items.append(
+                    f'<li><span class="bl-rank">{b["rank"]}</span>'
+                    f'<a class="bl-name" href="c/{esc(key)}/{q(bfile)}">{esc(b["name"])}</a>'
+                    f'<span class="bl-meta">지수 {fmt_score(b["score"])} · 화면 {cov}/{n_surf}곳</span>'
+                    f'<a class="src-link" href="{esc(b["gr_url"])}" target="_blank" rel="noopener">GenRank ↗</a></li>'
+                )
+            qlinks = " · ".join(
+                f'<a href="{esc(qq["gr_url"])}" target="_blank" rel="noopener">{esc(qq["text"])}</a>'
+                for qq in cat["questions"]
+            )
+            win = rc["window"] or {}
+            blocks.append(
+                f'<section class="cat-block" data-cat="{esc(key)}" id="cat-{esc(key)}">'
+                f'<h3>{esc(cat["name"])} <a class="src-link cat-src" href="{esc(cat["gr_url"])}" target="_blank" rel="noopener">GenRank.com 카테고리 원본 ↗</a></h3>'
+                f'<p class="cat-week">측정 주 <strong>{esc(cat["week_start"])}</strong> (제{esc(self.edition)}주) · 측정 방법 v{esc(str(cat["methodology_version"]))} · '
+                f'상위 {len(cat["brands"])}개 / 전체 {cat["ranked_total"]}개 · '
+                f'실측 위험 가중치 <strong>r {rc["r"]:.1f}</strong> (화면 분열 {rc["split"]:.1f} · 4주 변동 {rc["vol"]:.1f} · 단독 언급 {rc["solo"]:.1f}) · '
+                f'4주 창 {esc(str(win.get("from_week", "")))} ~ {esc(str(win.get("to_week", "")))}</p>'
+                f'<ol class="brand-links">{"".join(brand_items)}</ol>'
+                f'<p class="q-links">사람들이 묻는 질문: {qlinks}</p>'
+                f'</section>'
+            )
+        return (f'<section class="block" id="data"><div class="wrap">'
+                f'<h2>GenRank.com 실측 생활 카테고리 6곳 · 브랜드 48개</h2>'
+                f'<p class="lead">GenRank.com API v2에서 {esc(self.week)} 측정 주(제{esc(self.edition)}주) 순위를 그대로 가져왔어요. '
+                f'6개 화면({" · ".join(esc(s) for s in self.surfaces)})의 4주 답에서 계산한 <strong>실측 위험 가중치 r</strong>과 함께 봅니다. '
+                f'브랜드 이름을 누르면 이 사이트의 브랜드 페이지, 옆의 <code>GenRank ↗</code>를 누르면 GenRank.com 원본 페이지가 열려요.</p>'
+                f'<div class="cat-grid">{"".join(blocks)}</div>'
+                f'<p class="small">출처: GenRank.com · 측정 방법 v{esc(self.method)} · 지난 측정 주 {esc(str(self.snapshot.get("previous_week") or ""))} · '
+                f'각 카테고리 페이지에서 5주 추이와 화면별 언급 표를 볼 수 있어요.</p>'
+                f'</div></section>')
+
+    def _trouble_html(self) -> str:
+        rows = [
+            ("GenRank 실측 응답이 1.2초 넘게 없음",
+             "GenRank 실측 위험 가중치와 후보를 불러오는 데 시간이 걸리고 있어요. 잠시만 기다려 주세요."),
+            ("8초 타임아웃 · 인터넷 끊김 · HTTP 오류",
+             "GenRank 실측 후보를 불러오지 못했어요. 응답이 오지 않아요(8초 초과). / 인터넷 연결을 확인해 주세요. "
+             "규칙 선택·합의서 PNG·당번 .ics·체크판은 그대로 만들 수 있어요. [다시 불러오기]"),
+            ("실측 후보 빈 결과(카테고리에 브랜드 0개)",
+             "이 영역은 이번 주 실측 후보가 없어요. 규칙과 반반 분담 계산만으로 정리해요."),
+            ("두 사람의 답이 없을 때(빈 결과)",
+             "결과를 만들 답이 없어요. 두 사람의 답이 모두 있어야 결과를 만들 수 있어요. [내 답 고르기 시작] [샘플 룸메로 체험하기]"),
+            ("잘못된·빈 공유 링크 (#me=, #b=)",
+             "공유 링크를 읽을 수 없어요. 링크가 중간에 잘렸거나 오래된 형식이에요. … [내 답 고르기 시작] [샘플 룸메로 체험하기] [첫 화면으로]"),
+            ("알 수 없는 샘플 룸메 (#demo=nope)",
+             "샘플 룸메를 찾을 수 없어요. 'nope' 이름의 샘플 룸메가 없어요. … [내 답 고르기 시작] [샘플 룸메로 체험하기] [첫 화면으로]"),
+            ("localStorage 체크판 손상",
+             "저장된 체크판을 읽을 수 없어 새로 시작할게요. 먼저 3분 합의서를 만들고 [이번 달 체크판에 저장]을 눌러 주세요."),
+            ("localStorage 차단(시크릿 모드 등)",
+             "이 브라우저에서는 기기 저장소를 쓸 수 없어요. 합의서 PNG와 .ics 파일은 그대로 저장할 수 있어요."),
+        ]
+        trs = "".join(f'<tr><td>{esc(a)}</td><td>{esc(b)}</td></tr>' for a, b in rows)
+        return (f'<section class="block" id="trouble"><div class="wrap">'
+                f'<h2>안 될 때 화면에 나오는 말</h2>'
+                f'<p class="lead">빈 결과, 느린 응답, API 실패, 잘못된 링크, 저장소 문제까지 모두 한국어 안내와 복귀 버튼이 있어요. '
+                f'표와 코드 위치(파일·라인)는 <a href="guide/trouble.html">안 될 때 안내</a>에 있어요.</p>'
+                f'<div class="table-wrap"><table class="rank-table trouble-table">'
+                f'<thead><tr><th>일</th><th>화면에 나오는 말</th></tr></thead><tbody>{trs}</tbody></table></div>'
+                f'</div></section>')
+
     def home_body(self) -> str:
         c = self.content
         brand = c["brand"]
         presets = c["presets"]
         hero_preset = next((p for p in presets if p["id"] == "owl"), presets[0])
-        hero_pair = compute_pair(c, c["baseline"]["answers"], hero_preset["answers"])
+        hero_pair = compute_pair(c, self.risk, c["baseline"]["answers"], hero_preset["answers"])
         preset_buttons = []
         for p in presets:
             on = p["id"] == hero_preset["id"]
@@ -382,6 +790,9 @@ class Site:
             )
         hero_summary = "".join(summary_li(it) for it in hero_pair["top"])
         plan = floor_plan_svg([it["area"]["id"] for it in hero_pair["top"]])
+        hero_weights = " · ".join(
+            f'{it["area"]["nav"]} w {it["w"]:.2f}' for it in hero_pair["top"]
+        )
         sit_html = []
         for a in self.areas:
             sit_html.append(
@@ -389,18 +800,8 @@ class Site:
                 f'<span class="sit-name">{esc(a["title"])}</span>'
                 f'<span class="sit-hint">{esc(a["hint"])}</span></a></li>'
             )
-        data_html = []
-        for cat in self.snapshot["categories"]:
-            top3 = ", ".join(b["name"] for b in cat["brands"][:3])
-            data_html.append(
-                f'<li><a class="cat-link" href="c/{esc(cat["key"])}.html">'
-                f'<span class="cat-name">{esc(cat["name"])}</span>'
-                f'<span class="cat-top">1위 {esc(cat["brands"][0]["name"])} · 상위 {len(cat["brands"])}개: {esc(top3)}</span>'
-                f'<span class="cat-meta">GenRank 실측 · {esc(cat["week_start"])} 측정</span></a></li>'
-            )
         app_state = {
             "brand": brand,
-            "weights": c["weights"],
             "areas": [
                 {k: a[k] for k in ("id", "title", "nav", "question", "hint", "category",
                                    "options", "rules", "budgetDefault", "demoPreset") if k in a}
@@ -410,7 +811,18 @@ class Site:
             "presets": c["presets"],
             "baseline": c["baseline"],
             "planSvg": floor_plan_svg(),
+            "risk": {
+                "by_area": self.risk["by_area"],
+                "by_category": {
+                    k: {kk: v[kk] for kk in ("split", "vol", "solo", "r", "w", "coverage", "recommend_rank", "solo_rank",
+                                             "trials_per_surface", "window", "moved_mean")}
+                    for k, v in self.risk["by_category"].items()
+                },
+                "avg_r": self.risk["avg_r"], "n_surfaces": self.risk["n_surfaces"], "surfaces": self.risk["surfaces"],
+            },
             "meta": {"week": self.week, "edition": self.edition, "methodology": self.method,
+                     "previousWeek": self.snapshot.get("previous_week") or "",
+                     "nextWeek": self.next_week,
                      "snapshotUrl": "data/snapshot.json", "basePath": self.base_path},
         }
         inline = json.dumps(app_state, ensure_ascii=False).replace("</", "<\\/")
@@ -422,6 +834,7 @@ class Site:
       <h1 class="hero-title">반씩 살기</h1>
       <p class="hero-sub">입주 전날 밤, 둘이 3분 만에 끝내는 방 규칙 합의서</p>
       <p class="hero-line">{esc(brand["oneLiner"])}</p>
+      <p class="hero-risk-note" id="hero-risk-note">이 샘플의 싸움 위험 1~3순위는 GenRank 실측 위험 가중치로 계산했어요 — {esc(hero_weights)} · 측정 주 {esc(self.week)}</p>
       <div class="hero-actions">
         <a class="btn btn-primary" id="start-btn" href="#start">내 답 고르기 시작 · 3분</a>
         <a class="btn" href="#board">이번 달 체크판</a>
@@ -433,7 +846,7 @@ class Site:
       <div class="hero-plan" id="hero-plan">{plan}</div>
       <div class="hero-presets" role="group" aria-label="샘플 룸메 고르기">{''.join(preset_buttons)}</div>
       <div class="hero-readout" aria-live="polite">
-        <p class="hero-score-row"><span class="hero-score" id="hero-score">{hero_pair["score"]}</span><span class="hero-score-den"> / 100</span><span class="hero-band" id="hero-band">{esc(hero_pair["band"])}</span></p>
+        <p class="hero-score-row"><span class="hero-score" id="hero-score">{hero_pair["score"]}</span><span class="hero-score-den"> / 100</span><span class="hero-band" id="hero-band">{esc(hero_pair["band"])}</span><span class="hero-score-label">싸움 위험 지수</span></p>
         <ol class="hero-summary" id="hero-summary">{hero_summary}</ol>
         <p class="hero-open"><a class="btn btn-primary" id="agree-open" href="#demo={esc(hero_preset["id"])}">이 룸메와 합의서 열기</a></p>
       </div>
@@ -447,10 +860,16 @@ class Site:
     <ol class="steps">
       <li><span class="step-no">1</span><div><strong>내 답 8개 고르기</strong><p>수면·청소·소음·야식·냉난방·손님·예산·당번을 4지선다로 고릅니다. 30초면 돼요.</p></div></li>
       <li><span class="step-no">2</span><div><strong>링크를 복사해 룸메에게 보내기</strong><p>고른 답은 서버가 아니라 링크 안에만 담겨요. 룸메가 링크를 열면 내 답이 그대로 보여요.</p></div></li>
-      <li><span class="step-no">3</span><div><strong>룸메가 답하면 합의서 완성</strong><p>부딪히는 3곳과 충돌 점수, GenRank 실측 타협 후보, 규칙 선택, 서명란 있는 합의서 PNG, 당번·재점검 캘린더(.ics), 이번 달 체크판까지 한 번에 나와요.</p></div></li>
+      <li><span class="step-no">3</span><div><strong>룸메가 답하면 합의서 완성</strong><p>두 사람의 답 차이에 GenRank 실측 위험 가중치를 곱해 <strong>싸움 위험 지수</strong>와 부딪히는 3곳을 뽑고, 타협 규칙·서명란 있는 합의서 PNG·당번·재점검 캘린더(.ics)·이번 달 체크판까지 한 번에 나와요.</p></div></li>
     </ol>
   </div>
 </section>
+
+{self._findings_html()}
+
+{self._week_html()}
+
+{self._data_html()}
 
 <section class="block" id="situations">
   <div class="wrap">
@@ -460,14 +879,7 @@ class Site:
   </div>
 </section>
 
-<section class="block" id="data">
-  <div class="wrap">
-    <h2>GenRank.com 실측 생활 카테고리</h2>
-    <p class="lead">GenRank.com API v2에서 {esc(self.week)} 측정 주(제{esc(self.edition)}주) 순위를 그대로 가져왔어요. 생활 갈등과 이어지는 6개 카테고리의 상위 8개 브랜드를 타협 후보로 보여 드려요.</p>
-    <ul class="cat-list">{''.join(data_html)}</ul>
-    <p class="small">출처: GenRank.com · 측정 방법 v{esc(self.method)} · 각 카테고리 페이지에서 전체 순위와 5주 추이를 볼 수 있어요.</p>
-  </div>
-</section>
+{self._trouble_html()}
 
 <section class="block block-guide">
   <div class="wrap">
@@ -484,8 +896,10 @@ class Site:
 
     def build_home(self) -> None:
         body = self.home_body()
-        title = "반씩 살기 — 기숙사·자취 첫 입주 전날 밤, 3분 방 규칙 합의서"
-        desc = "서로 다른 생활 패턴 8가지를 고르면 부딪히는 3곳, 타협 규칙, 서명란 있는 방 규칙 합의서 PNG, 청소·쓰레기 당번 캘린더(.ics), 이번 달 체크판까지 3분 만에 만들어 드려요. GenRank.com 실측 생활 카테고리 후보 포함."
+        title = f"반씩 살기 — 룸메와 싸울 곳을 GenRank 실측으로 미리 채점하는 3분 방 규칙 합의서 ({self.week})"
+        desc = ("서로 다른 생활 패턴 8가지를 고르면 두 사람의 답 차이에 GenRank.com 실측 위험 가중치(화면 분열·4주 변동·단독 언급)를 곱해 "
+                "싸움 위험 지수와 부딪히는 3곳을 뽑고, 타협 규칙·서명란 있는 합의서 PNG·청소·쓰레기 당번 캘린더(.ics)·이번 달 체크판까지 3분 만에 만들어 드려요. "
+                f"측정 주 {self.week} · 6개 카테고리 48개 브랜드 GenRank.com 원본 링크 포함.")
         out = self.page(rel="index.html", title=title, desc=desc, og_rel=self.og["home"],
                         body=body, prefix="", body_class="page-home")
         (DIST / "index.html").write_text(out, encoding="utf-8")
@@ -505,16 +919,18 @@ class Site:
                 for f in area["faq"]
             )
             if cat:
+                rc = self.risk["by_category"][cat["key"]]
                 cand = []
                 for b in cat["brands"][:3]:
                     cand.append(
                         f'<li class="rank-row"><a class="rank-name" href="{prefix}c/{esc(cat["key"])}/{q(self.brand_files[(cat["key"], b["rank"])])}">{esc(b["name"])}</a>'
-                        f'<span class="rank-meta">{b["rank"]}위 · 지수 {fmt_score(b["score"])} · {esc(change_short(b))}</span>'
+                        f'<span class="rank-meta">{b["rank"]}위 · 지수 {fmt_score(b["score"])} · {esc(change_short(b))} · 화면 {rc["coverage"].get(b["rank"], 0)}/{self.risk["n_surfaces"]}곳 언급</span>'
                         f'<a class="src-link" href="{esc(b["gr_url"])}" target="_blank" rel="noopener">GenRank.com 원본 ↗</a></li>'
                     )
                 data_block = f"""  <section class="data-block" id="genrank">
     <h2>GenRank 실측 — {esc(cat["name"])} (측정 주 {esc(cat["week_start"])})</h2>
     <p>{esc(cat["tagline"])}. 아래는 이번 주 상위 3개 브랜드예요. 실제 가격이 아닌 참고 후보로만 봐 주세요.</p>
+    <p class="risk-line"><span class="risk-tag">실측 위험 가중치</span> <strong>r {rc["r"]:.1f}</strong> (화면 분열 {rc["split"]:.1f} · 4주 변동 {rc["vol"]:.1f} · 단독 언급 {rc["solo"]:.1f}) · w {rc["w"]:.3f} = 0.5 + r/100</p>
     <ol class="rank-list">{''.join(cand)}</ol>
     <p class="small">출처: GenRank.com · 측정 주 {esc(cat["week_start"])} (제{esc(self.edition)}주) · <a href="{prefix}c/{esc(cat["key"])}.html">{esc(cat["name"])} 상위 {len(cat["brands"])}개 전체 순위 보기</a></p>
   </section>
@@ -631,6 +1047,36 @@ class Site:
                 )
                 trs.append(f'<tr><th scope="row">{esc(b["name"])}</th>{cells}</tr>')
             top = cat["brands"][0]
+            rc = self.risk["by_category"][key]
+            mat = cat.get("matrix") or {}
+            mrows = mat.get("rows") or []
+            m_surfs = [s.get("name") for s in (mat.get("surfaces") or [])]
+            m_head = "".join(f'<th>{esc(sn)}</th>' for sn in m_surfs) + "<th>화면 커버리지</th>"
+            m_body = []
+            for mr in mrows:
+                m_cells = "".join(
+                    f'<td>{c["mentions"]} / {c["trials"]}</td>' for c in mr.get("cells", [])
+                )
+                m_body.append(
+                    f'<tr><th scope="row">{mr["rank"]}위 {esc(mr["name"])}</th>{m_cells}'
+                    f'<td><strong>{mr["coverage"]} / {self.risk["n_surfaces"]}</strong></td></tr>'
+                )
+            win = mat.get("window") or {}
+            matrix_section = ""
+            if mrows:
+                rec_name = cat["brands"][rc["recommend_rank"] - 1]["name"]
+                matrix_section = f"""    <section id="matrix">
+      <h2>6개 화면은 이 브랜드를 몇 번 말했나 — 4주 화면별 언급</h2>
+      <p>4주 창 {esc(str(win.get("from_week", "")))} ~ {esc(str(win.get("to_week", "")))} · 화면마다 {rc["trials_per_surface"]}회 측정 · 칸은 <strong>말한 횟수 / 측정 횟수</strong>예요. "화면 커버리지"는 6개 화면 중 언급이 1회 이상인 화면의 수입니다. 출처: GenRank.com API v2 <code>/categories/{esc(key)}/matrix</code>.</p>
+      <div class="table-wrap">
+      <table class="rank-table matrix-table">
+        <thead><tr><th>브랜드</th>{m_head}</tr></thead>
+        <tbody>{''.join(m_body)}</tbody>
+      </table>
+      </div>
+      <p class="small">이 표에서 계산한 <strong>실측 위험 가중치 r = {rc["r"]:.1f}</strong> — 화면 분열 {rc["split"]:.1f} · 4주 변동 {rc["vol"]:.1f} · 단독 언급 {rc["solo"]:.1f} · w = 0.5 + r/100 = {rc["w"]:.3f}. 상위 3개 중 화면 커버리지가 가장 높은 <strong>{esc(rec_name)}</strong>을 합의 1순위 후보로 계산해요.</p>
+    </section>
+"""
             body = f"""<div class="wrap doc">
   <nav class="crumb" aria-label="위치"><a href="../index.html">반씩 살기</a><span>/</span><span>GenRank 실측</span><span>/</span><span>{esc(cat["name"])}</span></nav>
   <article>
@@ -638,6 +1084,7 @@ class Site:
     <h1>{esc(cat["name"])} GenRank 실측 순위</h1>
     <p class="lead">{esc(cat["tagline"])}. GenRank.com API v2가 {esc(cat["week_start"])} 측정 주에 집계한 <strong>{esc(cat["name"])}</strong> 카테고리 상위 {len(cat["brands"])}개 브랜드예요. 전체 {cat["ranked_total"]}개 중 상위권만 추렸어요.</p>
     <p class="small">출처: GenRank.com · 측정 방법 v{esc(str(cat["methodology_version"]))} · 지난 측정 주 {esc(str(cat["previous_week"]))} · <a href="{esc(cat["gr_url"])}" target="_blank" rel="noopener">GenRank.com 카테고리 원본 ↗</a></p>
+    <p class="risk-line"><span class="risk-tag">실측 위험 가중치</span> <strong>r {rc["r"]:.1f}</strong> (화면 분열 {rc["split"]:.1f} · 4주 변동 {rc["vol"]:.1f} · 단독 언급 {rc["solo"]:.1f}) · w {rc["w"]:.3f} = 0.5 + r/100 · 이 카테고리가 쓰이는 생활 영역의 싸움 위험 지수를 계산해요.</p>
 
     <section>
       <h2>이번 주 상위 {len(cat["brands"])}개</h2>
@@ -656,6 +1103,7 @@ class Site:
       <p class="small">각 칸은 해당 측정 주의 순위예요. '-'는 그 주에 상위 8위 밖이었던 경우예요.</p>
     </section>
 
+{matrix_section}
     <section>
       <h2>사람들이 AI에게 묻는 질문</h2>
       <ul class="q-list">{qs}</ul>
@@ -704,6 +1152,13 @@ class Site:
             f'<li><a href="{prefix}situations/{esc(a["id"])}.html">{esc(a["title"])} — 타협 규칙 보기</a></li>'
             for a in areas
         )
+        rc = self.risk["by_category"][key]
+        cov = rc["coverage"].get(b["rank"], 0)
+        mrow = next((r for r in (cat.get("matrix") or {}).get("rows", []) if r["rank"] == b["rank"]), None)
+        m_surfs = [s.get("name") for s in ((cat.get("matrix") or {}).get("surfaces") or [])]
+        m_text = ", ".join(
+            f"{sn} {c['mentions']}회" for sn, c in zip(m_surfs, (mrow or {}).get("cells", []))
+        ) or "화면별 언급 자료 없음"
         prev_b = next((x for x in cat["brands"] if x["rank"] == b["rank"] - 1), None)
         next_b = next((x for x in cat["brands"] if x["rank"] == b["rank"] + 1), None)
         nav_links = []
@@ -723,8 +1178,10 @@ class Site:
       <div><dt>지수</dt><dd>{fmt_score(b["score"])}</dd></div>
       <div><dt>지난주</dt><dd>{esc(change_long(b))}</dd></div>
       <div><dt>측정 주</dt><dd>{esc(b["history"][-1]["week_start"])} (제{esc(self.edition)}주)</dd></div>
+      <div><dt>화면 언급 (4주)</dt><dd>{cov} / {self.risk["n_surfaces"]}곳</dd></div>
     </dl>
     <p class="small">출처: GenRank.com · <a href="{esc(b["gr_url"])}" target="_blank" rel="noopener">GenRank.com 원본 페이지 보기 ↗</a> · <a href="../{esc(key)}.html">{esc(cat["name"])} 전체 순위</a></p>
+    <p class="risk-line"><span class="risk-tag">6개 화면 언급</span> {esc(m_text)} · 화면 커버리지 {cov}/{self.risk["n_surfaces"]} · 이 카테고리의 실측 위험 가중치 r {rc["r"]:.1f} (w {rc["w"]:.3f}) — <a href="../{esc(key)}.html#matrix">화면별 언급 표 보기</a></p>
 
     <section>
       <h2>5주 순위 추이</h2>
@@ -803,6 +1260,19 @@ class Site:
       <p><strong>사용자 입력:</strong> 8개 질문에 대한 두 사람의 답, 타협 규칙 선택, 이름, 반반 분담 예산 금액은 사용자가 직접 넣는 값이에요. 금액은 참고용 기본값일 뿐 실제 가격이 아니에요.</p>
     </section>
 
+    <section id="risk-formula">
+      <h2>싸움 위험 지수 — GenRank 실측이 핵심 결과를 만듭니다</h2>
+      <p>이 서비스의 핵심 숫자인 <strong>싸움 위험 지수</strong>는 두 사람의 답만으로 계산하지 않습니다. GenRank.com API v2의 4주 화면별 언급 표(<code>/categories/{{key}}/matrix</code>)와 5주 순위 추이(<code>/categories/{{key}}/history</code>)에서 영역마다 <strong>실측 위험 가중치</strong>를 계산해 곱합니다.</p>
+      <ol class="link-list">
+        <li>화면 분열 = 1 − (상위 8개 브랜드의 평균 화면 커버리지 ÷ 6). 6개 화면이 똑같이 말하는 브랜드일수록 0에 가까워요.</li>
+        <li>4주 변동 = 평균(min(|이번 주 순위 − 4주 전 순위|, 20)) ÷ 20.</li>
+        <li>단독 언급 = 1개 화면에서만 언급된 상위 8개 브랜드 수 ÷ 8.</li>
+        <li>실측 위험 가중치 r = (화면 분열 + 4주 변동 + 단독 언급) ÷ 3 × 100, w = 0.5 + r ÷ 100 (0.500 ~ 1.500).</li>
+        <li>싸움 위험 지수 = round( Σ 두 사람 답 차이 dᵢ × wᵢ ÷ Σ wᵢ ). 부딪히는 3곳은 dᵢ × wᵢ 가 큰 순서예요.</li>
+      </ol>
+      <p>연결된 측정 카테고리가 없는 영역(공용 물건 예산)은 6개 카테고리 평균 r을 씁니다. 카테고리별 r·화면 분열·4주 변동·단독 언급 숫자는 <a href="../index.html#week">첫 화면의 측정 주 표</a>에, 실제 계산 코드는 <code>scripts/build_site.py</code>의 <code>compute_risk()</code>와 <code>src/app.js</code>의 <code>computePair()</code>에 있어요.</p>
+    </section>
+
     <section>
       <h2>개인정보</h2>
       <p>답은 서버로 전송되지 않아요. 내 응답 링크에 담긴 값은 링크를 받은 사람이면 누구나 볼 수 있으니, 신뢰하는 룸메에게만 보내세요. 이번 달 체크판은 이 기기의 브라우저 저장소(localStorage)에만 남아요.</p>
@@ -813,12 +1283,85 @@ class Site:
       <p>질문에 답하지 않고 먼저 결과를 보고 싶다면 첫 화면의 샘플 룸메 3종을 눌러 보세요.</p>
       <a class="btn btn-primary" href="../index.html#start">내 답 고르기 시작</a>
       <a class="btn" href="../index.html#demo=owl">야행성 룸메로 체험하기</a>
+      <p class="small">무언가 잘못됐을 때 화면에 나오는 말은 <a href="trouble.html">안 될 때 안내</a>에 모아 두었어요.</p>
     </section>
   </article>
 </div>
 """
         out = self.page(rel=rel, title="사용 안내 — 링크·합의서·캘린더·개인정보 | 반씩 살기",
                         desc="반씩 살기의 3분 합의서 사용 방법. 8개 질문, 내 응답 링크에 답을 담는 방식, 합의서 PNG, .ics 당번·재점검 캘린더, 이번 달 체크판, GenRank 실측과 사용자 입력의 구분, 개인정보를 안내해요.",
+                        og_rel=self.og["guide"], body=body, prefix=prefix, body_class="page-doc")
+        p = DIST / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(out, encoding="utf-8")
+
+    # ---------------------------------------------------------------- trouble (안 될 때)
+    def build_trouble(self) -> None:
+        rel = "guide/trouble.html"
+        prefix = "../"
+        rows = [
+            ("빈 결과",
+             "결과를 만들 답이 없어요 / 두 사람의 답이 모두 있어야 결과를 만들 수 있어요.",
+             "renderResult() — src/app.js", "#me= 같은 빈 토큰 대신 두 사람 답이 없을 때 이 카드가 떠요. [내 답 고르기 시작] [샘플 룸메로 체험하기] 버튼으로 바로 복귀해요."),
+            ("빈 결과 (실측 후보 0개)",
+             "이 영역은 이번 주 실측 후보가 없어요. 규칙과 반반 분담 계산만으로 정리해요.",
+             "candidatesHtml() — src/app.js", "GenRank 스냅샷의 카테고리에 브랜드가 0개일 때도 규칙 선택·합의서 PNG·.ics·체크판은 그대로 동작해요."),
+            ("느린 응답 (1.2초)",
+             "GenRank 실측 위험 가중치와 후보를 불러오는 데 시간이 걸리고 있어요. 잠시만 기다려 주세요.",
+             "loadSnapshot() — src/app.js", "요청 후 1.2초가 지나도 응답이 없으면 이 문구로 바뀌어요. 그동안에도 규칙 선택은 그대로 돼요."),
+            ("API 실패 · 8초 타임아웃",
+             "GenRank 실측 후보를 불러오지 못했어요. 응답이 오지 않아요(8초 초과). / 인터넷 연결을 확인해 주세요. 규칙 선택·합의서 PNG·당번 .ics·체크판은 그대로 만들 수 있어요. [다시 불러오기]",
+             "loadSnapshot() · dataStatusHtml() — src/app.js", "AbortController로 8초에 끊어요. 실패한 동안에는 빌드에 들어 있는 2026-12-20 측정 값으로 계산하고, [다시 불러오기]로 다시 요청해요."),
+            ("잘못된·빈 공유 링크",
+             "공유 링크를 읽을 수 없어요. 링크가 중간에 잘렸거나 오래된 형식이에요. 룸메에게 링크를 다시 받거나, 아래에서 새로 시작해 주세요.",
+             "route() · decToken() — src/app.js", "#me=, #b= 토큰의 형식(v1. + base64url, 8개 값 1~4)을 확인하고, 어긋나면 [내 답 고르기 시작] [샘플 룸메로 체험하기] [첫 화면으로] 버튼을 보여 줘요."),
+            ("알 수 없는 샘플 룸메",
+             "샘플 룸메를 찾을 수 없어요. 'nope' 이름의 샘플 룸메가 없어요.",
+             "route() — src/app.js", "#demo= 뒤의 이름이 owl·clean·delivery가 아니면 같은 오류 카드로 복귀해요."),
+            ("localStorage 체크판 손상",
+             "저장된 체크판을 읽을 수 없어 새로 시작할게요. 먼저 3분 합의서를 만들고 [이번 달 체크판에 저장]을 눌러 주세요.",
+             "readBoard() · openBoard() — src/app.js", "JSON이 깨졌으면 그 키만 지우고 빈 체크판 안내를 띄워요."),
+            ("localStorage 차단",
+             "이 브라우저에서는 기기 저장소를 쓸 수 없어요. 합의서 PNG와 .ics 파일은 그대로 저장할 수 있어요.",
+             "readBoard() · saveBoard() — src/app.js", "시크릿 모드 등으로 저장소가 막혔으면 경고와 함께 PNG·.ics 저장은 그대로 안내해요."),
+            ("화면 그리기 예외",
+             "화면을 그리는 중 문제가 생겼어요. 첫 화면으로 돌아가 다시 시도해 주세요.",
+             "render() try/catch — src/app.js", "render() 전체가 try/catch로 감싸져 있어 어떤 예외에도 첫 화면 버튼이 있는 카드를 보여 줘요."),
+        ]
+        trs = "".join(
+            f"<tr><td><strong>{esc(a)}</strong></td><td>{esc(b)}</td><td><code>{esc(c)}</code></td><td>{esc(d)}</td></tr>"
+            for a, b, c, d in rows
+        )
+        body = f"""<div class="wrap doc">
+  <nav class="crumb" aria-label="위치"><a href="../index.html">반씩 살기</a><span>/</span><span>안 될 때 안내</span></nav>
+  <article>
+    <p class="kicker">안 될 때 안내</p>
+    <h1>안 될 때 화면에 나오는 말</h1>
+    <p class="lead">빈 결과, 느린 응답, API 오류, 잘못된 링크, 기기 저장소 문제까지 — 무엇이 잘못됐는지 한국어로 알려 주고 막다른 화면 없이 돌아올 버튼을 보여 줘요. 아래 표의 모든 상태는 <code>scripts/test_playwright.py</code>가 실제로 만들어 확인합니다.</p>
+    <div class="table-wrap">
+    <table class="rank-table trouble-table">
+      <thead><tr><th>일</th><th>화면에 나오는 말</th><th>코드 위치</th><th>설명</th></tr></thead>
+      <tbody>{trs}</tbody>
+    </table>
+    </div>
+
+    <section>
+      <h2>GenRank 실측을 불러오지 못했을 때</h2>
+      <p>스냅샷(<code>data/snapshot.json</code>)을 불러오지 못해도 규칙 선택, 합의서 PNG 저장, 청소·쓰레기 당번 .ics, 1개월 뒤 재점검 .ics, 이번 달 체크판은 그대로 만들 수 있어요. 실패 배너 아래 [다시 불러오기]를 누르면 다시 요청해요.</p>
+      <p>실측 위험 가중치는 빌드 타임에 <code>scripts/build_site.py</code>가 <code>data/snapshot.json</code>에서 계산해 첫 HTML의 <code>#bs-state</code>에 넣어 두기 때문에, 네트워크가 끊겨도 같은 값으로 계산해요. 불러오기에 성공하면 응답의 <code>risk</code>로 같은 숫자를 다시 확인해요.</p>
+    </section>
+
+    <section>
+      <h2>코드 스니펫은 README에도 있어요</h2>
+      <p>파일·라인 번호와 코드 스니펫은 <a href="https://github.com/ahnhyojune1234/ai-blind-draft">GitHub 저장소</a>의 README “오류 처리 코드 스니펫” 절에 모아 두었어요.</p>
+    </section>
+
+    <p class="cta-inline"><a class="btn btn-primary" href="../index.html">첫 화면으로 가기</a> <a class="btn" href="../index.html#demo=owl">샘플 룸메로 체험하기</a></p>
+  </article>
+</div>
+"""
+        out = self.page(rel=rel, title="안 될 때 화면에 나오는 말 — 빈 결과·느린 응답·API 오류 안내 | 반씩 살기",
+                        desc="반씩 살기에서 빈 결과, 1.2초 느린 응답, 8초 타임아웃·API 실패, 잘못된 공유 링크, localStorage 손상·차단이 생겼을 때 화면에 나오는 한국어 안내와 코드 위치를 정리했어요.",
                         og_rel=self.og["guide"], body=body, prefix=prefix, body_class="page-doc")
         p = DIST / rel
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -884,11 +1427,27 @@ class Site:
         (DIST / "assets").mkdir(parents=True, exist_ok=True)
         (DIST / "assets" / "styles.css").write_text((SRC / "styles.css").read_text(encoding="utf-8"), encoding="utf-8")
         (DIST / "assets" / "app.js").write_text((SRC / "app.js").read_text(encoding="utf-8"), encoding="utf-8")
-        # snapshot for client fetch (same data + brand page path for candidate links)
+        # snapshot for client fetch (same data + brand page path for candidate links + measured risk weights)
         client_snapshot = json.loads(json.dumps(self.snapshot))
+        client_snapshot["week_start"] = self.week
+        client_snapshot["previous_week"] = self.snapshot.get("previous_week")
+        client_snapshot["next_week"] = self.next_week
+        client_snapshot["edition"] = self.edition
+        client_snapshot["risk"] = {
+            "by_area": self.risk["by_area"],
+            "by_category": self.risk["by_category"],
+            "avg_r": self.risk["avg_r"],
+            "avg_w": self.risk["avg_w"],
+            "n_surfaces": self.risk["n_surfaces"],
+            "surfaces": self.risk["surfaces"],
+        }
         for c in client_snapshot["categories"]:
+            rc = self.risk["by_category"][c["key"]]
             for b in c["brands"]:
                 b["page"] = f"c/{c['key']}/{quote(self.brand_files[(c['key'], b['rank'])])}"
+                b["coverage"] = rc["coverage"].get(b["rank"], 0)
+                b["delta4w"] = rc["delta4w"].get(b["rank"], 0)
+            c["risk"] = rc
         (DIST / "data").mkdir(parents=True, exist_ok=True)
         (DIST / "data" / "snapshot.json").write_text(
             json.dumps(client_snapshot, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -900,6 +1459,7 @@ class Site:
         self.build_situations()
         self.build_categories()
         self.build_guide()
+        self.build_trouble()
         self.build_404()
         self.build_misc()
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Playwright E2E tests for 「반씩 살기」 v16 (desktop 1280×800 + mobile 390×844).
+"""Playwright E2E tests for 「반씩 살기」 v16.2 (desktop 1280×800 + mobile 390×844).
 
 Run (needs playwright + chromium):
     python3 scripts/test_playwright.py
@@ -14,7 +14,9 @@ Covers:
   * exports: agreement PNG (1080px PNG with signature boxes), duty roster .ics (16 VEVENT, TZID, CRLF),
     1-month review .ics (1 VEVENT + reopen link)
   * localStorage board: save → open → rule check → week duty check → persistence after reload → reset
-  * demo presets: 야행성 룸메 (44), 깔끔주의 룸메 (30), 배달파 룸메 (41, budget area has no category → 6 candidates)
+  * demo presets: 야행성 룸메 (42), 깔끔주의 룸메 (29), 배달파 룸메 (40, budget area has no category → 6 candidates)
+  * v16.2 measured risk: 싸움 위험 지수 = Σ(d·w)/Σw with w = 0.5 + r/100 from the GenRank matrix, risk lines,
+    candidate coverage badges + 합의 1순위, weekly tracker (next week 2026-12-27), findings section, GenRank links
   * same-device flow (같이 앉아서 이어서 하기)
   * error states: invalid share link, broken b token, empty token, unknown demo, empty board,
     corrupt localStorage board, localStorage unavailable
@@ -183,7 +185,10 @@ def main() -> int:
               [page.inner_text(f"#preset-{pid} .preset-name") for pid in ("owl", "clean", "delivery")]
               == ["야행성 룸메", "깔끔주의 룸메", "배달파 룸메"])
         check("desktop home: 8 situation links", page.locator(".sit-link").count() == 8)
-        check("desktop home: 6 GenRank category links", page.locator(".cat-link").count() == 6)
+        check("desktop home: 6 GenRank category blocks with direct GenRank.com links",
+              page.locator("#data .cat-block").count() == 6
+              and page.locator('#data a[href^="https://www.genrank.com/"]').count() >= 72,
+              page.locator('#data a[href^="https://www.genrank.com/"]').count())
         check("desktop home: static content shows GenRank week 2026-12-20", "2026-12-20" in page.inner_text("#data"))
         no_overflow(page, "desktop home")
 
@@ -193,12 +198,23 @@ def main() -> int:
         check("hero: 2-column layout on desktop (copy left, interactive demo right)",
               demo_box["x"] >= copy_box["x"] + copy_box["width"] - 1 and abs(demo_box["y"] - copy_box["y"]) < 60,
               (copy_box, demo_box))
-        check("hero: floor plan SVG visible with 8 zones and 3 hot zones (sleep, noise, guest)",
+        check("hero: floor plan SVG visible with 8 zones and 3 hot zones (sleep, noise, chores)",
               page.locator("#hero-plan svg").is_visible() and page.locator("#hero-plan .zone").count() == 8
-              and page.eval_on_selector_all("#hero-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["sleep", "noise", "guest"])
-        check("hero: default score 44 / 100 + band + 3-line summary",
-              page.inner_text("#hero-score").strip() == "44" and "규칙이 필요한 사이" in page.inner_text("#hero-band")
+              and page.eval_on_selector_all("#hero-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["sleep", "noise", "chores"])
+        check("hero: default measured-risk score 42 / 100 + band + 3-line summary",
+              page.inner_text("#hero-score").strip() == "42" and "규칙이 필요한 사이" in page.inner_text("#hero-band")
               and page.locator("#hero-summary li").count() == 3)
+        check("hero: risk note shows measured weights (수면 w 0.74 · 빨래·쓰레기 w 0.67 · 소음 w 0.55)",
+              "수면 w 0.74" in page.inner_text("#hero-risk-note") and "빨래·쓰레기 w 0.67" in page.inner_text("#hero-risk-note"))
+        check("home: findings section has 5 computed findings + formulas + GenRank source links",
+              page.locator("#findings .finding").count() == 5 and page.locator("#findings .finding-formula").count() == 5
+              and "48개 중 28개" in page.inner_text("#findings"))
+        check("home: week tracker shows this week 2026-12-20 and next week 2026-12-27 + refresh workflow",
+              "2026-12-20" in page.inner_text("#week") and "2026-12-27" in page.inner_text("#week")
+              and "refresh-data.yml" in page.inner_text("#week"))
+        check("home: trouble table lists empty / slow / 8s timeout / link states",
+              page.locator("#trouble tbody tr").count() == 8 and "1.2초" in page.inner_text("#trouble")
+              and "8초 타임아웃" in page.inner_text("#trouble"))
         open_box = page.locator("#agree-open").bounding_box()
         check("hero: agree CTA points to #demo=owl and sits inside the first 800px viewport",
               page.get_attribute("#agree-open", "href") == "#demo=owl" and open_box["y"] + open_box["height"] <= 800,
@@ -206,9 +222,9 @@ def main() -> int:
         first_summary = page.inner_text("#hero-summary")
         page.click("#preset-clean")
         page.wait_for_timeout(80)
-        check("hero: 깔끔주의 switch → score 29, hot zones sleep/clean/noise, band 조금만 맞추면 편한 사이",
+        check("hero: 깔끔주의 switch → score 29, hot zones sleep/clean/chores, band 조금만 맞추면 편한 사이",
               page.inner_text("#hero-score").strip() == "29"
-              and page.eval_on_selector_all("#hero-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["sleep", "clean", "noise"]
+              and page.eval_on_selector_all("#hero-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["sleep", "clean", "chores"]
               and "조금만 맞추면 편한 사이" in page.inner_text("#hero-band"))
         check("hero: summary lines update, agree CTA → #demo=clean, aria-pressed moves",
               page.inner_text("#hero-summary") != first_summary and page.get_attribute("#agree-open", "href") == "#demo=clean"
@@ -216,8 +232,8 @@ def main() -> int:
               and page.get_attribute("#preset-owl", "aria-pressed") == "false")
         page.click("#preset-delivery")
         page.wait_for_timeout(80)
-        check("hero: 배달파 switch → score 41, hot zones budget/food/guest",
-              page.inner_text("#hero-score").strip() == "41"
+        check("hero: 배달파 switch → score 40, hot zones budget/food/guest",
+              page.inner_text("#hero-score").strip() == "40"
               and page.eval_on_selector_all("#hero-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["budget", "food", "guest"]
               and page.get_attribute("#agree-open", "href") == "#demo=delivery")
         page.click("#preset-owl")
@@ -225,9 +241,9 @@ def main() -> int:
         page.click("#agree-open")
         page.wait_for_selector("#result-view", timeout=5000)
         page.wait_for_selector(".cand", timeout=6000)
-        check("hero: [이 룸메와 합의서 열기] opens that roommate's result (44, plan hot zones sleep/noise/guest)",
-              page.inner_text("#verdict-score").strip() == "44"
-              and page.eval_on_selector_all("#result-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["sleep", "noise", "guest"])
+        check("hero: [이 룸메와 합의서 열기] opens that roommate's result (42, plan hot zones sleep/noise/chores)",
+              page.inner_text("#verdict-score").strip() == "42"
+              and page.eval_on_selector_all("#result-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["sleep", "noise", "chores"])
         load(page, base + "/index.html")
         page.wait_for_timeout(150)
 
@@ -290,11 +306,26 @@ def main() -> int:
         check("roommate result: hash carries both answers (#me=..&b=..)",
               "#me=v1." in rpage.evaluate("location.hash") and "&b=v1." in rpage.evaluate("location.hash"))
         check("roommate result: zero JS errors", not rerrs, rerrs)
-        check("result: conflict score 44 / 100 for 야행성 answers vs baseline",
-              rpage.inner_text("#verdict-score").strip() == "44", rpage.inner_text("#verdict-score"))
-        check("result: floor plan summary highlights top-3 zones (sleep, noise, guest)",
+        check("result: measured-risk score 42 / 100 for 야행성 answers vs baseline",
+              rpage.inner_text("#verdict-score").strip() == "42", rpage.inner_text("#verdict-score"))
+        check("result: floor plan summary highlights top-3 zones (sleep, noise, chores)",
               rpage.locator("#result-plan svg").is_visible()
-              and rpage.eval_on_selector_all("#result-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["sleep", "noise", "guest"])
+              and rpage.eval_on_selector_all("#result-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["sleep", "noise", "chores"])
+        check("result: formula line names the GenRank 실측 위험 가중치 and the measurement week",
+              "GenRank 실측 위험 가중치" in rpage.inner_text("#verdict-formula") and "2026-12-20" in rpage.inner_text("#verdict-formula"))
+        check("result: weekly tracker shows this week 2026-12-20 and next week 2026-12-27",
+              "2026-12-20" in rpage.inner_text("#week-tracker") and "2026-12-27" in rpage.inner_text("#week-tracker"))
+        check("result: top-3 badges show weighted hazard (위험 1순위 · 52.5 / 2순위 · 44.8 / 3순위 · 36.6)",
+              [rpage.locator(".area-card.is-top .area-rank").nth(i).inner_text().strip() for i in range(3)]
+              == ["위험 1순위 · 52.5", "위험 2순위 · 44.8", "위험 3순위 · 36.6"])
+        check("result: sleep card shows 답 차이 71 × w 0.739 = 위험 점수 52.5 and risk weight line",
+              "답 차이 71 × 실측 위험 가중치 w 0.739 = 위험 점수 52.5" in rpage.inner_text("#area-sleep .area-calc")
+              and "w 0.739 = 0.5 + 23.9/100" in rpage.inner_text("#area-sleep .risk-line")
+              and "화면 분열 35.4 · 4주 변동 23.8 · 단독 언급 12.5" in rpage.inner_text("#area-sleep .risk-line"),
+              rpage.inner_text("#area-sleep .risk-line")[:200])
+        check("result: budget area uses the 6-area average r (9.3) note",
+              "연결된 측정 카테고리가 없어" in (rpage.locator("#area-budget .risk-line").text_content() or "")
+              and "w 0.593 = 0.5 + 9.3/100" in (rpage.locator("#area-budget .risk-line").text_content() or ""))
         check("result: 3 strong conflicts (dist ≥ 50) get stamp-red tags + bold summary rows",
               rpage.locator("#conflict-summary li.is-strong").count() == 3
               and rpage.locator("#conflict-summary .tag-hot").count() == 3
@@ -315,11 +346,12 @@ def main() -> int:
         check("result: 3-line conflict summary", summary_items.count() == 3, summary_items.count())
         check("result: summary line 1 = 취침 시간 2시간 30분 차",
               "취침 시간 2시간 30분 차" in summary_items.nth(0).inner_text(), summary_items.nth(0).inner_text())
-        check("result: summary line 2 = 소음 area", "소음" in summary_items.nth(1).inner_text(), summary_items.nth(1).inner_text())
-        check("result: summary line 3 = 손님·귀가 area", "손님·귀가" in summary_items.nth(2).inner_text(), summary_items.nth(2).inner_text())
+        check("result: summary line 2 = 빨래·쓰레기 area (measured risk 0.668 lifts it above 손님·귀가 0.506)",
+              "빨래·쓰레기" in summary_items.nth(1).inner_text(), summary_items.nth(1).inner_text())
+        check("result: summary line 3 = 소음 area", "소음" in summary_items.nth(2).inner_text(), summary_items.nth(2).inner_text())
         top_titles = [rpage.locator(".area-card.is-top .area-title").nth(i).inner_text().strip() for i in range(3)]
-        check("result: top-3 area cards = 수면 / 소음 / 손님·귀가",
-              top_titles == ["수면 시간과 조명", "소음·통화·알람과 집중", "손님 초대와 귀가 시간"], top_titles)
+        check("result: top-3 area cards = 수면 / 빨래·쓰레기 / 소음",
+              top_titles == ["수면 시간과 조명", "빨래·쓰레기 당번", "소음·통화·알람과 집중"], top_titles)
         check("result: names default 룸메 / 나 for shared link",
               rpage.input_value("#name-1") == "룸메" and rpage.input_value("#name-2") == "나")
         rpage.wait_for_selector(".cand", timeout=6000)
@@ -336,6 +368,17 @@ def main() -> int:
               sleep_cand_names == [b["name"] for b in sleep_cat["brands"][:3]], sleep_cand_names)
         check("result: candidate name links to the brand page (c/...html)",
               rpage.locator('#area-sleep .cand-name').first.get_attribute("href").startswith("c/products-health-sleep/"))
+        check("result: 3 candidates carry 화면 커버리지 badges (4/6, 5/6, 5/6) and 템퍼 is 합의 1순위",
+              [rpage.locator('#area-sleep .cov-badge').nth(i).inner_text().strip() for i in range(3)]
+              == ["화면 4/6곳 언급", "화면 5/6곳 언급", "화면 5/6곳 언급"]
+              and rpage.locator('#area-sleep .rec-tag').count() == 1
+              and rpage.locator('#area-sleep .cand').nth(1).inner_text().find("합의 1순위") >= 0
+              and rpage.locator('#area-sleep .cand').nth(0).inner_text().find("합의 1순위") < 0
+              and rpage.locator('#area-sleep .cand').nth(2).inner_text().find("합의 1순위") < 0)
+        check("result: 3 합의 1순위 tags across the 9 candidates", rpage.locator(".rec-tag").count() == 3 and rpage.locator(".cov-badge").count() == 9)
+        check("result: solo-mention warning names 재우다 프리미엄 수면 안대 (1/6)",
+              "한 화면만 말한 브랜드" in rpage.inner_text("#area-sleep .solo-note")
+              and "재우다 프리미엄 수면 안대" in rpage.inner_text("#area-sleep .solo-note"))
         check("result: budget default sleep = 30000 → 반반 나누면 각 15,000원",
               rpage.inner_text("#budget-out-sleep").strip() == "반반 나누면 각 15,000원", rpage.inner_text("#budget-out-sleep"))
         check("result: budget note marks 금액 as 참고용 사용자 입력",
@@ -427,6 +470,9 @@ def main() -> int:
         check("board: first week cleaner name 효준 (alternating)", "효준" in rpage.locator(".week-row:not(.week-head)").nth(0).inner_text())
         check("board: second week cleaner name 민재", "민재" in rpage.locator(".week-row:not(.week-head)").nth(1).inner_text())
         check("board: save-msg element exists", rpage.locator("#board-msg").count() == 1)
+        check("board: shows the agreement measurement week 2026-12-20 and saved score 42",
+              "합의서 측정 주 2026-12-20" in rpage.inner_text(".board-week") and "42" in rpage.inner_text(".board-week"),
+              rpage.inner_text(".board-week"))
 
         rpage.check("#br-sleep")
         rpage.check('input[data-board-check="w0-clean"]')
@@ -448,6 +494,16 @@ def main() -> int:
               rpage.input_value("#name-1") == "효준" and rpage.input_value("#name-2") == "민재")
         check("board → 합의서 다시 보기 restores chosen sleep rule",
               rpage.locator('input[name="rule-sleep"][value="1"]').is_checked())
+        # week delta: a saved board from a previous week shows the change in 싸움 위험 지수
+        rpage.evaluate("""() => { const b = JSON.parse(localStorage.getItem('banssik.v16.board')); b.week = '2026-12-13'; b.score = 39; localStorage.setItem('banssik.v16.board', JSON.stringify(b)); }""")
+        rpage.evaluate("location.hash = '#board'")
+        rpage.wait_for_selector("#board-view", timeout=4000)
+        rpage.click("#board-back-result")
+        rpage.wait_for_selector("#result-view", timeout=5000)
+        rpage.wait_for_selector(".cand", timeout=6000)
+        check("week delta: previous-week saved score 39 → now 42 (+3)",
+              "지난번 저장(2026-12-13) 싸움 위험 지수 39 → 지금(2026-12-20) 42 (+3)" in rpage.inner_text("#week-delta"),
+              rpage.inner_text("#week-tracker"))
         # board reset needs two clicks
         rpage.evaluate("location.hash = '#board'")
         rpage.wait_for_selector("#board-view", timeout=4000)
@@ -482,21 +538,21 @@ def main() -> int:
               and contrast_ratio(mute_style["color"], mute_style["bg"]) >= 4.5
               and contrast_ratio(mute_sum_style["color"], mute_sum_style["bg"]) >= 4.5,
               (mute_style, mute_sum_style))
-        check("demo 깔끔주의 룸메: result plan hot zones sleep/clean/noise",
-              page.eval_on_selector_all("#result-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["sleep", "clean", "noise"])
+        check("demo 깔끔주의 룸메: result plan hot zones sleep/clean/chores",
+              page.eval_on_selector_all("#result-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["sleep", "clean", "chores"])
         check("demo 깔끔주의 룸메: names 나 / 깔끔주의 룸메",
               page.input_value("#name-1") == "나" and page.input_value("#name-2") == "깔끔주의 룸메")
-        check("demo 깔끔주의 룸메: top3 = 수면/청소/소음",
+        check("demo 깔끔주의 룸메: top3 = 청소 / 빨래·쓰레기 / 수면 (measured-risk order, tie broken by area order)",
               [page.locator(".area-card.is-top .area-title").nth(i).inner_text().strip() for i in range(3)]
-              == ["수면 시간과 조명", "청소 주기와 정리 기준", "소음·통화·알람과 집중"])
+              == ["청소 주기와 정리 기준", "빨래·쓰레기 당번", "수면 시간과 조명"])
 
         load(page, base + "/index.html#demo=delivery")
         page.wait_for_selector("#result-view")
         page.wait_for_selector(".cand", timeout=6000)
-        check("demo 배달파 룸메: score 41", page.inner_text("#verdict-score").strip() == "41", page.inner_text("#verdict-score"))
-        check("demo 배달파 룸메: top3 = 야식·배달 / 손님·귀가 / 예산",
+        check("demo 배달파 룸메: score 40", page.inner_text("#verdict-score").strip() == "40", page.inner_text("#verdict-score"))
+        check("demo 배달파 룸메: top3 = 예산 / 야식·배달 / 손님·귀가",
               [page.locator(".area-card.is-top .area-title").nth(i).inner_text().strip() for i in range(3)]
-              == ["야식·배달·요리", "손님 초대와 귀가 시간", "공용 물건 예산 감각"])
+              == ["공용 물건 예산 감각", "야식·배달·요리", "손님 초대와 귀가 시간"])
         check("demo 배달파 룸메: 6 candidates (budget area has no measured category)",
               page.locator(".cand").count() == 6 and "예산 항목은 실측 카테고리 대신" in page.inner_text("#area-budget"),
               page.locator(".cand").count())
@@ -504,8 +560,8 @@ def main() -> int:
         load(page, base + "/index.html#demo=owl")
         page.wait_for_selector("#result-view")
         page.wait_for_selector(".cand", timeout=6000)
-        check("demo 야행성 룸메: score 44 and 9 candidates",
-              page.inner_text("#verdict-score").strip() == "44" and page.locator(".cand").count() == 9)
+        check("demo 야행성 룸메: score 42 and 9 candidates",
+              page.inner_text("#verdict-score").strip() == "42" and page.locator(".cand").count() == 9)
         check("demo 야행성 룸메: candidate week + GenRank category link",
               "2026-12-20" in page.locator(".cand-week").first.inner_text()
               and page.locator(".cand-week a").first.get_attribute("href") == "c/products-health-sleep.html")
@@ -581,8 +637,8 @@ def main() -> int:
         answer_quiz(page, content["baseline"]["answers"])
         page.wait_for_selector("#result-view", timeout=5000)
         page.wait_for_selector(".cand", timeout=6000)
-        check("same-device: result score 41 for 배달파-like answers",
-              page.inner_text("#verdict-score").strip() == "41", page.inner_text("#verdict-score"))
+        check("same-device: result score 40 for 배달파-like answers",
+              page.inner_text("#verdict-score").strip() == "40", page.inner_text("#verdict-score"))
         check("same-device: names default 나 / 룸메",
               page.input_value("#name-1") == "나" and page.input_value("#name-2") == "룸메",
               (page.input_value("#name-1"), page.input_value("#name-2")))
@@ -603,20 +659,32 @@ def main() -> int:
               and page.locator('a[href="../index.html#demo=owl"]').count() == 1)
         page.goto(base + "/c/products-health-sleep.html", wait_until="networkidle")
         check("category page: 8 ranked brands, 5-week table, 3 questions",
-              page.locator(".rank-row").count() == 8 and page.locator(".rank-table tbody tr").count() == 8
+              page.locator(".rank-row").count() == 8 and page.locator(".rank-table").nth(0).locator("tbody tr").count() == 8
               and page.locator(".q-list li").count() == 3)
+        check("category page: 6-surface mention matrix (8 brands x 6 surfaces + coverage, Naver AI Tab column)",
+              page.locator("#matrix .matrix-table tbody tr").count() == 8
+              and page.locator("#matrix .matrix-table thead th").count() == 8
+              and "Naver AI Tab" in page.inner_text("#matrix")
+              and "실측 위험 가중치 r = 23.9" in page.inner_text("#matrix"))
         brand_href = page.locator(".rank-name").first.get_attribute("href")
         page.goto(base + "/" + brand_href, wait_until="networkidle")
         check("brand page: h1 = brand name and links back to category",
               page.inner_text("h1").strip() == sleep_cat["brands"][0]["name"]
               and page.locator('a[href="../products-health-sleep.html"]').count() >= 1)
-        check("brand page: 5-week history rows + GenRank original link",
+        check("brand page: 5-week history rows + GenRank original link + 4-week surface mentions",
               page.locator(".rank-table tbody tr").count() == 5
-              and "GenRank.com 원본 페이지 보기 ↗" in page.inner_text(".doc"))
+              and "GenRank.com 원본 페이지 보기 ↗" in page.inner_text(".doc")
+              and "화면 언급 (4주)" in page.inner_text(".doc") and "화면 커버리지 4/6" in page.inner_text(".doc"))
         page.goto(base + "/guide/how-it-works.html", wait_until="networkidle")
         guide = page.inner_text(".doc")
-        check("guide page: GenRank 실측 vs 사용자 입력 + privacy",
-              "GenRank 실측" in guide and "사용자 입력" in guide and "서버로 전송되지 않아요" in guide)
+        check("guide page: GenRank 실측 vs 사용자 입력 + privacy + risk formula",
+              "GenRank 실측" in guide and "사용자 입력" in guide and "서버로 전송되지 않아요" in guide
+              and "싸움 위험 지수" in guide and "실측 위험 가중치" in guide)
+        page.goto(base + "/guide/trouble.html", wait_until="networkidle")
+        trouble = page.inner_text(".doc")
+        check("trouble page: lists empty / slow / 8s timeout / link / storage states with code locations",
+              "안 될 때 화면에 나오는 말" in page.inner_text("h1") and "빈 결과" in trouble and "느린 응답 (1.2초)" in trouble
+              and "8초 타임아웃" in trouble and "localStorage 차단" in trouble and page.locator(".trouble-table tbody tr").count() == 9)
         page.goto(base + "/404.html", wait_until="networkidle")
         check("404 page: Korean guidance + home link",
               "페이지를 찾을 수 없어요" in page.inner_text("h1") and page.locator('a[href="/ai-blind-draft/index.html"]').count() >= 1)
@@ -650,6 +718,10 @@ def main() -> int:
               "GenRank 실측 후보를 불러오지 못했어요" in fail_text and "그대로 만들 수 있어요" in fail_text, fail_text)
         check("network failure: candidate areas show fallback note instead of brands",
               fp.locator(".cand").count() == 0 and fp.locator(".cand-note").count() >= 3)
+        check("network failure: score still uses the baked 2026-12-20 risk weights (42, w 0.739)",
+              fp.inner_text("#verdict-score").strip() == "42"
+              and "w 0.739 = 0.5 + 23.9/100" in fp.inner_text("#area-sleep .risk-line"),
+              fp.inner_text("#area-sleep .risk-line")[:160])
         check("network failure: rule options still selectable",
               fp.locator("#area-sleep .rule-opt").count() == 3)
         fp.locator('input[name="rule-sleep"][value="2"]').check()
@@ -666,6 +738,27 @@ def main() -> int:
         page_errs = [e for e in ferrs if e.startswith("pageerror")]
         check("network failure: zero page errors", not page_errs, page_errs)
         fctx.close()
+
+        # ---- empty result: snapshot answers with 0 brands in a category
+        ectx = browser.new_context(viewport={"width": 1280, "height": 800}, locale="ko-KR")
+        ep = ectx.new_page()
+        empty_snap = json.loads(json.dumps(snap))
+        empty_snap["risk"] = json.loads((DIST / "data" / "snapshot.json").read_text(encoding="utf-8"))["risk"]
+        for c in empty_snap["categories"]:
+            if c["key"] == "products-health-sleep":
+                c["brands"] = []
+        ep.route("**/data/snapshot.json", lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(empty_snap)))
+        ep.goto(base + "/index.html#demo=owl", wait_until="load")
+        ep.wait_for_selector("#result-view", timeout=5000)
+        ep.wait_for_timeout(400)
+        check("empty result: a category with 0 brands shows the Korean empty note (no crash)",
+              "이 영역은 이번 주 실측 후보가 없어요. 규칙과 반반 분담 계산만으로 정리해요." in ep.inner_text("#area-sleep")
+              and ep.locator("#area-sleep .cand").count() == 0 and ep.locator(".cand").count() == 6,
+              ep.inner_text("#area-sleep")[:200])
+        check("empty result: score and rule picker still work", ep.inner_text("#verdict-score").strip() == "42"
+              and ep.locator("#area-sleep .rule-opt").count() == 3)
+        ectx.close()
 
         # ============================================================
         # G. localStorage unavailable
@@ -738,9 +831,9 @@ def main() -> int:
               and all(mp.locator(".preset").nth(i).bounding_box()["height"] >= 44 for i in range(3)))
         mp.locator("#preset-clean").tap()
         mp.wait_for_timeout(120)
-        check("mobile home: tapping 깔끔주의 updates score to 29 with hot zones sleep/clean/noise",
+        check("mobile home: tapping 깔끔주의 updates score to 29 with hot zones sleep/clean/chores",
               mp.inner_text("#hero-score").strip() == "29"
-              and mp.eval_on_selector_all("#hero-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["sleep", "clean", "noise"])
+              and mp.eval_on_selector_all("#hero-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["sleep", "clean", "chores"])
         no_overflow(mp, "mobile home after preset switch")
         mp.locator("#preset-owl").tap()
         mp.wait_for_timeout(100)
@@ -768,8 +861,8 @@ def main() -> int:
         mp.wait_for_selector("#result-view", timeout=5000)
         mp.wait_for_selector(".cand", timeout=6000)
         no_overflow(mp, "mobile result")
-        check("mobile result: score 44 and 9 candidates",
-              mp.inner_text("#verdict-score").strip() == "44" and mp.locator(".cand").count() == 9)
+        check("mobile result: score 42 and 9 candidates",
+              mp.inner_text("#verdict-score").strip() == "42" and mp.locator(".cand").count() == 9)
         check("mobile result: action buttons ≥ 44px",
               all(mp.locator(".actions .btn").nth(i).bounding_box()["height"] >= 44 for i in range(mp.locator(".actions .btn").count())))
         # open more areas details on mobile

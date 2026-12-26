@@ -11,7 +11,7 @@
   var AREAS = STATE.areas || [];
   var PRESETS = STATE.presets || [];
   var BASELINE = STATE.baseline || { name: '나', answers: [] };
-  var WEIGHTS = STATE.weights || {};
+  var BAKED_RISK = STATE.risk || { by_area: {}, by_category: {}, n_surfaces: 6, surfaces: [] };
   var META = STATE.meta || {};
   var SNAP_URL = META.snapshotUrl || 'data/snapshot.json';
   var PLAN_SVG = STATE.planSvg || '';
@@ -290,15 +290,16 @@
       var axes = area.options.map(function (o) { return o.axis; });
       var mn = Math.min.apply(null, axes), mx = Math.max.apply(null, axes);
       var dist = mx === mn ? 0 : Math.round(Math.abs(axes[ia] - axes[ib]) / (mx - mn) * 100);
-      items.push({ area: area, idx: k, dist: dist, ia: ia, ib: ib, line: pairLine(area, ia, ib) });
+      var rw = riskOf(area.id);
+      items.push({ area: area, idx: k, dist: dist, ia: ia, ib: ib, line: pairLine(area, ia, ib),
+                   w: rw.w, r: rw.r, measured: rw.measured, weighted: dist * rw.w });
     }
     var wsum = 0, total = 0;
     for (var j = 0; j < items.length; j++) {
-      var w = WEIGHTS[items[j].area.id] || 1;
-      wsum += w; total += items[j].dist * w;
+      wsum += items[j].w; total += items[j].weighted;
     }
     var score = Math.round(total / wsum);
-    var weighted = function (it) { return it.dist * (WEIGHTS[it.area.id] || 1); };
+    var weighted = function (it) { return it.weighted; };
     var sorted = items.slice().sort(function (x, y) { return (weighted(y) - weighted(x)) || (x.idx - y.idx); });
     var band;
     if (score <= 15) band = '거의 똑같아요 — 규칙 없이도 잘 맞는 사이';
@@ -312,6 +313,28 @@
     if (!app.me || !app.you) return null;
     return computePair(app.me, app.you);
   }
+
+  /* ------------------------------------------------------------ v16.2 measured risk weights */
+  function riskPack() {
+    var r = app.snapshot && app.snapshot.risk;
+    return (r && r.by_area) ? r : BAKED_RISK;
+  }
+  function riskOf(areaId) {
+    var r = riskPack();
+    if (r && r.by_area && r.by_area[areaId]) return r.by_area[areaId];
+    return { r: 0, w: 0.5, measured: false, category: null };
+  }
+  function catRisk(catKey) {
+    var r = riskPack();
+    if (r && r.by_category && r.by_category[catKey]) return r.by_category[catKey];
+    return null;
+  }
+  function nSurfaces() {
+    var r = riskPack();
+    return (r && r.n_surfaces) || 6;
+  }
+  function currentWeek() { return (app.snapshot && app.snapshot.week_start) || META.week || ''; }
+  function nextWeek() { return (app.snapshot && app.snapshot.next_week) || META.nextWeek || ''; }
 
   /* ------------------------------------------------------------ home hero floor plan */
   function setHotZones(container, topItems) {
@@ -492,17 +515,18 @@
   function dataStatusHtml() {
     if (app.snapStatus === 'ok') return '';
     if (app.snapStatus === 'loading') {
-      return '<div class="data-status" id="data-status" role="status">GenRank 실측 후보를 불러오는 중이에요…</div>';
+      return '<div class="data-status" id="data-status" role="status">GenRank 실측 위험 가중치와 후보를 불러오는 중이에요… (불러오기 전에는 빌드에 들어 있는 ' + esc(META.week || '') + ' 측정 값으로 계산해요)</div>';
     }
     if (app.snapStatus === 'slow') {
-      return '<div class="data-status" id="data-status" role="status">GenRank 실측 후보를 불러오는 데 시간이 걸리고 있어요. 잠시만 기다려 주세요.</div>';
+      return '<div class="data-status" id="data-status" role="status">GenRank 실측 위험 가중치와 후보를 불러오는 데 시간이 걸리고 있어요. 잠시만 기다려 주세요.</div>';
     }
     var why = app.snapReason === 'timeout'
       ? '응답이 오지 않아요(8초 초과).'
       : '인터넷 연결을 확인해 주세요.';
     return '<div class="data-status is-failed" id="data-status" role="alert">' +
       '<strong>GenRank 실측 후보를 불러오지 못했어요.</strong> ' + why +
-      ' 규칙 선택·합의서 PNG·당번 .ics·체크판은 그대로 만들 수 있어요.' +
+      ' 아래 결과는 빌드에 들어 있는 ' + esc(META.week || '') + ' 측정 주 위험 가중치로 계산했어요. ' +
+      '규칙 선택·합의서 PNG·당번 .ics·체크판은 그대로 만들 수 있어요.' +
       '<div><button type="button" class="btn" data-action="retry-data" id="retry-data">다시 불러오기</button></div></div>';
   }
 
@@ -510,6 +534,14 @@
     if (!area.category || !app.snapshot || !app.snapshot.categories) return null;
     for (var i = 0; i < app.snapshot.categories.length; i++) {
       if (app.snapshot.categories[i].key === area.category) return app.snapshot.categories[i];
+    }
+    return null;
+  }
+
+  function soloBrandOf(cat) {
+    if (!cat) return null;
+    for (var i = 0; i < cat.brands.length; i++) {
+      if (cat.brands[i].coverage === 1) return cat.brands[i];
     }
     return null;
   }
@@ -526,17 +558,30 @@
     }
     var cat = categoryOf(area);
     if (!cat) return '<p class="small cand-note">이 영역의 실측 카테고리를 찾지 못했어요.</p>';
+    if (!cat.brands || !cat.brands.length) {
+      return '<p class="small cand-note">이 영역은 이번 주 실측 후보가 없어요. 규칙과 반반 분담 계산만으로 정리해요.</p>';
+    }
+    var rk = catRisk(cat.key) || {};
+    var recRank = rk.recommend_rank;
+    var ns = nSurfaces();
     var items = cat.brands.slice(0, 3).map(function (b) {
       var page = b.page ? esc(b.page) : '#';
+      var cov = (b.coverage != null) ? b.coverage : ((rk.coverage && rk.coverage[b.rank] != null) ? rk.coverage[b.rank] : null);
       return '<li class="cand">' +
         '<span class="cand-rank">' + b.rank + '위</span>' +
         '<a class="cand-name" href="' + page + '">' + esc(b.name) + '</a>' +
+        (b.rank === recRank ? '<span class="rec-tag">합의 1순위</span>' : '') +
+        (cov != null ? '<span class="cov-badge">화면 ' + cov + '/' + ns + '곳 언급</span>' : '') +
         '<span class="cand-meta">' + esc(cat.name) + ' · ' + esc(cat.week_start) + ' 측정 · ' + esc(changeShort(b)) + '</span>' +
         '<span class="cand-links"><a class="src-link" href="' + esc(b.gr_url) + '" target="_blank" rel="noopener">GenRank.com 원본 ↗</a></span>' +
         '</li>';
     }).join('');
+    var solo = soloBrandOf(cat);
+    var soloNote = solo
+      ? '<p class="small solo-note">한 화면만 말한 브랜드: ' + esc(solo.name) + ' (' + solo.rank + '위) — ' + ns + '개 화면 중 1곳에서만 언급됐어요. <a class="src-link" href="' + esc(solo.gr_url) + '" target="_blank" rel="noopener">GenRank.com 원본 ↗</a></p>'
+      : '';
     return '<p class="cand-week">GenRank 실측 · ' + esc(cat.name) + ' · 측정 주 ' + esc(cat.week_start) + ' (제' + esc(app.snapshot.edition) + '주) · <a href="c/' + esc(cat.key) + '.html">카테고리 전체 보기</a></p>' +
-      '<ul class="cand-list">' + items + '</ul>';
+      '<ul class="cand-list">' + items + '</ul>' + soloNote;
   }
 
   function budgetHtml(area) {
@@ -559,20 +604,59 @@
       }).join('') + '</div>';
   }
 
+  function riskLineHtml(area) {
+    var rw = riskOf(area.id);
+    var rk = area.category ? catRisk(area.category) : null;
+    if (rk && rw.measured) {
+      var cat = categoryOf(area);
+      return '<p class="risk-line"><span class="risk-tag">실측 위험 가중치</span> <strong>w ' + rw.w.toFixed(3) + '</strong> = 0.5 + ' + rw.r.toFixed(1) + '/100 ' +
+        '<span class="risk-parts">화면 분열 ' + Number(rk.split).toFixed(1) + ' · 4주 변동 ' + Number(rk.vol).toFixed(1) + ' · 단독 언급 ' + Number(rk.solo).toFixed(1) +
+        (cat ? ' · ' + esc(cat.name) + ' ' + esc(cat.week_start) + ' 측정' : '') + '</span></p>';
+    }
+    return '<p class="risk-line"><span class="risk-tag">실측 위험 가중치</span> <strong>w ' + rw.w.toFixed(3) + '</strong> = 0.5 + ' + rw.r.toFixed(1) + '/100 ' +
+      '<span class="risk-parts">연결된 측정 카테고리가 없어 6개 영역 평균 r을 써요.</span></p>';
+  }
+
   function areaCardHtml(item, rankNo, isTop) {
     var area = item.area;
+    var hazard = Math.round(item.weighted * 10) / 10;
     var rankCls = 'area-rank tag ' + (item.dist >= 50 ? 'tag-hot' : 'tag-mute');
+    var badge = rankNo ? '위험 ' + rankNo + '순위 · ' + hazard : area.nav;
     var head = '<div class="area-head"><h3 class="area-title">' + esc(area.title) + '</h3>' +
-      (rankNo ? '<span class="' + rankCls + '">부딪히는 곳 ' + rankNo + ' · ' + item.dist + '</span>' : '<span class="' + rankCls + '">' + esc(area.nav) + '</span>') + '</div>';
+      '<span class="' + rankCls + '">' + esc(badge) + '</span></div>';
     var candBlock = isTop
-      ? '<p class="area-sub">우리 방 공용 구매·서비스 후보</p><div class="candidates">' + candidatesHtml(area) + '</div>'
+      ? '<p class="area-sub">우리 방 공용 구매·서비스 후보 — GenRank 실측 위험 가중치 기준</p><div class="candidates">' + candidatesHtml(area) + '</div>'
       : '';
     return '<section class="area-card' + (isTop ? ' is-top' : '') + '" data-area="' + esc(area.id) + '" id="area-' + esc(area.id) + '">' +
       head +
       '<p class="area-diff">' + esc(item.line) + '</p>' +
+      '<p class="area-calc">답 차이 ' + item.dist + ' × 실측 위험 가중치 w ' + item.w.toFixed(3) + ' = 위험 점수 <strong>' + hazard.toFixed(1) + '</strong></p>' +
+      riskLineHtml(area) +
       '<p class="area-sub">타협 규칙 선택</p>' + ruleOptionsHtml(area) + candBlock +
       budgetHtml(area) +
       '</section>';
+  }
+
+  function weekTrackerHtml(pair) {
+    var week = currentWeek();
+    var next = nextWeek();
+    var html = '<div class="week-tracker" id="week-tracker">' +
+      '<p class="small"><strong>주간 측정 주</strong> 이번 주 ' + esc(week) + ' 기준' +
+      (next ? ' · 다음 측정 주 ' + esc(next) : '') +
+      ' · 새 측정 주가 나오면 GenRank 실측 위험 가중치와 1순위 후보가 다시 계산돼요.</p>';
+    var b = readBoard();
+    if (b && !b.__unavailable && b.week && b.score != null && app.me && app.you &&
+        b.me && b.you && b.me.join() === app.me.join() && b.you.join() === app.you.join()) {
+      if (b.week !== week) {
+        var diff = pair.score - b.score;
+        var sign = diff > 0 ? '+' + diff : String(diff);
+        html += '<p class="week-delta" id="week-delta">지난번 저장(' + esc(b.week) + ') 싸움 위험 지수 ' + b.score +
+          ' → 지금(' + esc(week) + ') ' + pair.score + ' (' + sign + ')</p>';
+      } else {
+        html += '<p class="week-same" id="week-same">지난번 저장(' + esc(b.week) + ')과 같은 측정 주예요. 이번 주 싸움 위험 지수 ' + pair.score + '</p>';
+      }
+    }
+    return html + '</div>';
   }
 
   function renderResult() {
@@ -592,14 +676,16 @@
 
     return '<div class="result" id="result-view">' +
       '<div class="result-head">' +
-      '<p class="kicker">2인 충돌 진단 · 방 규칙 합의서</p>' +
+      '<p class="kicker">2인 충돌 진단 · 싸움 위험 지수 · 방 규칙 합의서</p>' +
       '<div class="result-title-row"><h2>우리 방 규칙 합의서가 나왔어요</h2><span class="stamp-mark" aria-hidden="true">반씩</span></div>' +
       '<div class="result-top">' +
-      '<div class="verdict"><div class="verdict-score"><span class="num" id="verdict-score">' + pair.score + '</span><span class="den"> / 100</span></div>' +
+      '<div class="verdict"><div class="verdict-score"><span class="num" id="verdict-score">' + pair.score + '</span><span class="den"> / 100</span><span class="verdict-score-label">싸움 위험 지수</span></div>' +
       '<div class="verdict-band" id="verdict-band">' + esc(pair.band) + '</div>' +
+      '<p class="verdict-formula" id="verdict-formula">Σ(두 사람 답 차이 × GenRank 실측 위험 가중치 w) ÷ Σw · 측정 주 ' + esc(currentWeek()) + '</p>' +
       '<p class="verdict-line">' + esc(verdictLine) + '</p></div>' +
       '<div class="result-plan" id="result-plan" aria-label="부딪히는 3곳을 표시한 방 평면도">' + PLAN_SVG + '</div>' +
       '</div>' +
+      weekTrackerHtml(pair) +
       '<div class="names">' +
       '<label class="name-field" for="name-1">첫 번째 사람 (서명 1)<input id="name-1" type="text" maxlength="14" data-name="a" value="' + esc(app.names.a) + '"></label>' +
       '<label class="name-field" for="name-2">두 번째 사람 (서명 2)<input id="name-2" type="text" maxlength="14" data-name="b" value="' + esc(app.names.b) + '"></label>' +
@@ -750,7 +836,8 @@
     return '<div class="board" id="board-view">' +
       '<div class="board-head"><p class="kicker">이번 달 당번·규칙 체크판</p>' +
       '<div class="board-month" id="board-month">' + y + '년 ' + (mIdx + 1) + '월</div>' +
-      '<p class="board-meta">' + esc(n1) + ' · ' + esc(n2) + (savedDate ? ' · ' + esc(savedDate) + ' 저장' : '') + '</p></div>' +
+      '<p class="board-meta">' + esc(n1) + ' · ' + esc(n2) + (savedDate ? ' · ' + esc(savedDate) + ' 저장' : '') + '</p>' +
+      '<p class="small board-week">합의서 측정 주 ' + esc(b.week || '—') + ' · 지금 이 사이트 측정 주 ' + esc(currentWeek()) + (b.score != null ? ' · 그때 싸움 위험 지수 ' + b.score : '') + '</p></div>' +
       '<section class="board-section"><h2>이번 달 규칙</h2>' +
       '<p class="small">지킨 규칙은 체크해 두세요. 체크한 내용은 이 기기에만 저장돼요.</p>' +
       '<ul class="board-rules">' + ruleRows + '</ul></section>' +
@@ -860,10 +947,10 @@
     ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke();
     y += 54;
     ctx.fillStyle = INK; ctx.font = '800 43px ' + FONT_SERIF;
-    ctx.fillText('생활 패턴 차이 ' + score + ' / 100 · ' + band, pad, y);
+    ctx.fillText('싸움 위험 지수 ' + score + ' / 100 · ' + band, pad, y);
     y += 44;
     ctx.fillStyle = MUTED; ctx.font = '25px ' + FONT_SANS;
-    ctx.fillText('가장 크게 부딪히는 곳: ' + (pair ? pair.top.map(function (t) { return t.area.nav; }).join(', ') : ''), pad, y);
+    ctx.fillText('가장 크게 부딪히는 곳: ' + (pair ? pair.top.map(function (t) { return t.area.nav; }).join(', ') : '') + ' · GenRank 실측 ' + week + ' 기준', pad, y);
     y += 58;
 
     // conflict summary 3 lines — stamp-red numbered badges, weight by distance
@@ -1142,8 +1229,10 @@
     if (!app.me || !app.you) return;
     var now = new Date();
     var month = now.getFullYear() + '-' + pad2(now.getMonth() + 1);
+    var curPair = currentPair();
     var board = {
       v: 1, month: month, savedAt: now.toISOString(),
+      week: currentWeek(), score: curPair ? curPair.score : null,
       names: { a: app.names.a, b: app.names.b },
       rules: JSON.parse(JSON.stringify(app.rules)),
       me: app.me.slice(), you: app.you.slice(),
