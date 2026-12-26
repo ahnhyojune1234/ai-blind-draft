@@ -1,27 +1,20 @@
 #!/usr/bin/env python3
-"""OG share images (1200x630) for 「면접 전날, 3분 실전 훈련」 v11 (clean minimal).
+"""OG share images (1200x630) for 「반씩 살기」 v16 (E-ink paper style).
 
-Writes dist/og/*.png with Pillow and matching dist/og/*.svg sources.
-Needs Pillow and a Korean sans font (Noto Sans CJK KR). On CI:
-    sudo apt-get install -y fonts-noto-cjk
+Writes dist/og/*.png with Pillow. Needs Pillow and a Korean font (Noto Sans/Serif CJK KR).
 """
 from __future__ import annotations
 
-import html
+import os
 from pathlib import Path
 
-BG = (247, 248, 250)
+BG = (244, 242, 236)       # #F4F2EC
 CARD = (255, 255, 255)
-INK = (25, 31, 40)
-INK_2 = (78, 89, 104)
-MUTED = (107, 118, 132)
-MUTED_2 = (92, 104, 118)
-LINE = (234, 236, 239)
-SOFT = (241, 243, 245)
-ACCENT = (37, 99, 235)
-ACCENT_SOFT = (234, 242, 254)
-ACCENT_DARK = (29, 78, 216)
-STAMP = (37, 99, 235)
+INK = (31, 31, 29)         # #1F1F1D
+MUTED = (107, 106, 100)
+HAIR = (213, 210, 201)     # #D5D2C9
+SOFT = (234, 231, 222)     # #EAE7DE
+STAMP = (160, 67, 47)
 
 W, H = 1200, 630
 
@@ -34,11 +27,10 @@ def _find_font(candidates: list[str]) -> str | None:
 
 
 def font_paths() -> dict:
-    import os
     sans = _find_font([
-        os.environ.get("ABD_FONT_SANS", ""),
-        "/usr/share/fonts/pickle-hwp/NotoSansCJKkr-Regular.ttf",
+        os.environ.get("BS_FONT_SANS", ""),
         "/usr/share/fonts/pickle-hwp/NotoSansCJKkr-Regular.otf",
+        "/usr/share/fonts/pickle-hwp/NotoSansCJKkr-Regular.ttf",
         "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
@@ -46,134 +38,150 @@ def font_paths() -> dict:
         "/Library/Fonts/NotoSansCJKkr-Regular.otf",
         "C:/Windows/Fonts/malgun.ttf",
     ])
-    return {"sans": sans, "serif": sans, "mono": sans}
+    serif = _find_font([
+        os.environ.get("BS_FONT_SERIF", ""),
+        "/usr/share/fonts/pickle-hwp/NotoSerifCJKkr-Regular.otf",
+        "/usr/share/fonts/truetype/noto/NotoSerifCJK-Regular.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSerifCJK-Regular.ttc",
+        "/System/Library/Fonts/AppleMyungjo.ttf",
+        "C:/Windows/Fonts/batang.ttc",
+    ]) or sans
+    return {"sans": sans, "serif": serif}
 
 
-def _fit_size(draw, text: str, font_path: str, max_width: int, start: int, min_size: int = 34, stroke: int = 0):
+def _wrap(draw, text: str, font, max_width: int) -> list[str]:
+    """Character-aware wrapping for Korean text (keeps words when possible)."""
+    lines: list[str] = []
+    cur = ""
+    for word in str(text).split(" "):
+        trial = (cur + " " + word).strip() if cur else word
+        if draw.textlength(trial, font=font) <= max_width:
+            cur = trial
+            continue
+        if cur:
+            lines.append(cur)
+        cur = ""
+        # word itself too long → split by character
+        piece = ""
+        for ch in word:
+            if draw.textlength(piece + ch, font=font) <= max_width:
+                piece += ch
+            else:
+                lines.append(piece)
+                piece = ch
+        cur = piece
+    if cur:
+        lines.append(cur)
+    return lines or [""]
+
+
+def _fit(draw, text: str, font_path: str, max_width: int, start: int, min_size: int, max_lines: int = 2):
     from PIL import ImageFont
     size = start
     while size > min_size:
         f = ImageFont.truetype(font_path, size)
-        w = draw.textlength(text, font=f) + stroke * 2
-        if w <= max_width:
-            return f, size
-        size -= 2
-    return ImageFont.truetype(font_path, min_size), min_size
+        lines = _wrap(draw, text, f, max_width)
+        if len(lines) <= max_lines:
+            return f, size, lines
+        size -= 4
+    f = ImageFont.truetype(font_path, min_size)
+    lines = _wrap(draw, text, f, max_width)
+    return f, min_size, lines[:max_lines]
 
 
-def render_og(spec: dict, out_dir: Path, fonts: dict) -> dict:
-    """spec: {file_stem, kicker, title, tagline, pill, steps[4], meta_right, footer_url}"""
+def render_og(out_path: Path, *, kicker: str, title: str, sub: str, footer_left: str, footer_right: str,
+              fonts: dict, title_serif: bool = True) -> None:
     from PIL import Image, ImageDraw, ImageFont
 
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     img = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(img)
 
-    f_sans = fonts["sans"]
     pad = 72
+    # outer hairline frame
+    d.rectangle([40, 40, W - 40, H - 40], outline=HAIR, width=2)
+    # top rule
+    d.line([pad, 126, W - pad, 126], fill=HAIR, width=2)
 
-    def F(size):
-        return ImageFont.truetype(f_sans, size)
+    f_small = ImageFont.truetype(fonts["sans"], 26)
+    f_kick = ImageFont.truetype(fonts["sans"], 28)
+    d.text((pad, 80), "반씩 살기", font=f_kick, fill=INK)
+    d.text((W - pad, 80), kicker, font=f_kick, fill=MUTED, anchor="ra")
 
-    def bold(x, y, text, size, fill=INK, anchor="la", stroke=None):
-        sw = max(1, round(size * 0.03)) if stroke is None else stroke
-        d.text((x, y), text, font=F(size), fill=fill, anchor=anchor, stroke_width=sw, stroke_fill=fill)
+    t_path = fonts["serif"] if title_serif else fonts["sans"]
+    f_title, tsize, lines = _fit(d, title, t_path, W - pad * 2, start=76, min_size=44, max_lines=2)
+    y = 172
+    for ln in lines:
+        d.text((pad, y), ln, font=f_title, fill=INK)
+        y += int(tsize * 1.28)
 
-    def reg(x, y, text, size, fill=MUTED, anchor="la"):
-        d.text((x, y), text, font=F(size), fill=fill, anchor=anchor)
+    f_sub = ImageFont.truetype(fonts["sans"], 30)
+    sub_lines = _wrap(d, sub, f_sub, W - pad * 2)[:2]
+    sy = max(y + 14, 390)
+    for ln in sub_lines:
+        d.text((pad, sy), ln, font=f_sub, fill=MUTED)
+        sy += 42
 
-    # ---- top line: wordmark left, 출처 GenRank · 12.20 right
-    bold(pad, 56, "면접 패스", 26, fill=INK, stroke=1)
-    reg(pad + 132, 58, "INTERVIEW PASS", 15, fill=STAMP)
-    reg(W - pad, 58, spec["meta_right"], 19, fill=MUTED, anchor="ra")
+    d.line([pad, 520, W - pad, 520], fill=HAIR, width=2)
+    f_foot = ImageFont.truetype(fonts["sans"], 24)
+    d.text((pad, 544), footer_left, font=f_foot, fill=MUTED)
+    d.text((W - pad, 544), footer_right, font=f_foot, fill=MUTED, anchor="ra")
 
-    # ---- v13 clean hairline (no ticket perforation / notches)
-    d.line([pad, 92, W - pad, 92], fill=LINE, width=2)
+    # small half-filled mark (반씩) bottom-right inside frame
+    cx, cy, r = W - pad - 16, 96, 13
+    d.rectangle([cx - r, cy - r, cx + r, cy + r], outline=INK, width=2)
+    d.pieslice([cx - r, cy - r, cx + r, cy + r], start=90, end=270, fill=INK)
 
-    # ---- kicker
-    bold(pad, 118, spec["kicker"], 22, fill=ACCENT, stroke=1)
+    img.save(out_path, "PNG", optimize=True)
 
-    # ---- title
-    title = spec["title"]
-    tf, tsize = _fit_size(d, title, f_sans, W - pad * 2, 82, min_size=42, stroke=2)
-    d.text((pad - 1, 154), title, font=tf, fill=INK, stroke_width=max(1, round(tsize * 0.028)), stroke_fill=INK)
 
-    # ---- tagline
-    tag = spec["tagline"]
-    gf, gsize = _fit_size(d, tag, f_sans, W - pad * 2, 29, min_size=20, stroke=1)
-    gx, gy = pad, 154 + tsize + 24
-    d.text((gx, gy), tag, font=gf, fill=INK_2, stroke_width=1, stroke_fill=INK_2)
+def render_all(snapshot: dict, content: dict, out_dir: Path, base_url: str, brand_files: dict) -> dict:
+    """Return mapping of og relative paths keyed by: home, situation:<id>, cat:<key>, brand:<key>:<rank>, guide."""
+    fonts = font_paths()
+    week = snapshot["week_start"]
+    edition = snapshot["edition"]
+    host = base_url.replace("https://", "").rstrip("/")
+    foot_r = host
+    out: dict = {}
 
-    # ---- pill line (company names or question)
-    pill = spec.get("pill", "")
-    py = gy + gsize + 30
-    if pill:
-        ptext = pill
-        pf, psize = _fit_size(d, ptext, f_sans, W - pad * 2 - 64, 21, min_size=16)
-        pw = min(W - pad * 2, int(d.textlength(ptext, font=pf)) + 52)
-        d.rounded_rectangle([pad, py, pad + pw, py + 46], radius=23, fill=CARD, outline=LINE, width=2)
-        d.text((pad + 24, py + 10), ptext, font=pf, fill=MUTED)
+    def emit(key: str, filename: str, **kw):
+        rel = f"og/{filename}"
+        render_og(out_dir / rel, fonts=fonts, footer_right=foot_r, **kw)
+        out[key] = rel
 
-    # ---- four clean question-step chips
-    steps = spec.get("steps") or []
-    if steps:
-        gap = 10
-        total_w = W - pad * 2
-        sw = (total_w - gap * (len(steps) - 1)) // len(steps)
-        sy = 430
-        for i, st in enumerate(steps):
-            x = pad + i * (sw + gap)
-            d.rounded_rectangle([x, sy, x + sw, sy + 64], radius=20, fill=CARD, outline=LINE, width=2)
-            sf, ssize = _fit_size(d, st, f_sans, sw - 28, 21, min_size=15, stroke=0)
-            tw = d.textlength(st, font=sf)
-            d.text((x + (sw - tw) / 2, sy + 21), st, font=sf, fill=INK_2, stroke_width=1, stroke_fill=INK_2)
+    emit("home", "og-home.png",
+         kicker="기숙사·자취 첫 입주 전날 밤",
+         title="반씩 살기 — 3분 만에 쓰는 방 규칙 합의서",
+         sub="생활 패턴 8가지를 고르면 부딪히는 3곳, 타협 규칙, 서명란 있는 합의서와 당번표를 바로 만들어요.",
+         footer_left=f"GenRank.com 실측 · {week} (제{edition}주)")
 
-    # ---- footer
-    fy = H - 110
-    d.line([pad, fy, W - pad, fy], fill=LINE, width=2)
-    bold(pad, fy + 20, "출처: GenRank.com", 24, fill=INK, stroke=1)
-    reg(pad, fy + 54, spec["footer_url"], 16, fill=MUTED_2)
-    reg(W - pad, fy + 22, "AI 추천 빈도 지수이며 품질·판매 순위가 아닙니다.", 17, fill=MUTED, anchor="ra")
-    reg(W - pad, fy + 54, "AI 언급 순위·경쟁사는 GenRank.com API 실측 · 핵심 사업·연습 질문은 참고용", 16, fill=MUTED_2, anchor="ra")
+    for area in content["areas"]:
+        emit(f"situation:{area['id']}", f"og-situation-{area['id']}.png",
+             kicker="상황별 방 규칙",
+             title=area["seoTitle"].split(" — ")[0],
+             sub=area["seoDescription"],
+             footer_left=f"GenRank.com 실측 · {week}")
 
-    png_path = out_dir / spec["file_stem"]
-    img.save(png_path, "PNG", optimize=True)
+    cats = {c["key"]: c for c in snapshot["categories"]}
+    for c in snapshot["categories"]:
+        top = c["brands"][0]
+        emit(f"cat:{c['key']}", f"og-cat-{c['key']}.png",
+             kicker=f"GenRank 실측 · {week}",
+             title=f"{c['name']} 순위",
+             sub=f"1위 {top['name']} · 이번 주 GenRank.com 실측 상위 {len(c['brands'])}개 브랜드",
+             footer_left="출처: GenRank.com")
+        for b in c["brands"]:
+            fname = brand_files[(c["key"], b["rank"])]
+            emit(f"brand:{c['key']}:{b['rank']}", f"og-brand-{c['key']}-{b['rank']}.png",
+                 kicker=f"GenRank 실측 · {c['name']}",
+                 title=b["name"],
+                 sub=f"{c['name']} {b['rank']}위 · 지수 {b['score']:.1f} · 측정 주 {week}",
+                 footer_left="출처: GenRank.com", title_serif=True)
 
-    # matching SVG source (same copy, clean vector)
-    pill_svg = ""
-    if pill:
-        pill_svg = (
-            f'  <rect x="{pad}" y="{py}" width="{pw}" height="46" rx="23" fill="#fbf9f4" stroke="#d5d2c9" stroke-width="2"/>\n'
-            f'  <text x="{pad + 24}" y="{py + 30}" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="{psize}" fill="#52514c">{html.escape(pill)}</text>\n'
-        )
-    steps_svg = ""
-    if steps:
-        gap = 10
-        total_w = W - pad * 2
-        sw = (total_w - gap * (len(steps) - 1)) // len(steps)
-        sy = 430
-        for i, st in enumerate(steps):
-            x = pad + i * (sw + gap)
-            steps_svg += (
-                f'  <rect x="{x}" y="{sy}" width="{sw}" height="64" rx="20" fill="#fbf9f4" stroke="#d5d2c9" stroke-width="2"/>\n'
-                f'  <text x="{x + sw // 2}" y="{sy + 39}" text-anchor="middle" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="19" fill="#52514c">{html.escape(st)}</text>\n'
-            )
-    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="{html.escape(title)} — 면접 패스">
-  <rect width="{W}" height="{H}" fill="#f4f2ec"/>
-  <text x="{pad}" y="77" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="26" fill="#1f1f1d">면접 패스</text>
-  <text x="{pad + 132}" y="77" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="15" fill="#1f1f1d">INTERVIEW PASS</text>
-  <text x="{W - pad}" y="77" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="19" fill="#52514c">{html.escape(spec['meta_right'])}</text>
-  <line x1="{pad}" y1="92" x2="{W - pad}" y2="92" stroke="#d5d2c9" stroke-width="2"/>
-  <text x="{pad}" y="139" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="22" fill="#1f1f1d">{html.escape(spec['kicker'])}</text>
-  <text x="{pad}" y="{154 + tsize}" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="800" font-size="{tsize}" fill="#1f1f1d">{html.escape(title)}</text>
-  <text x="{pad}" y="{gy + gsize}" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="600" font-size="{gsize}" fill="#52514c">{html.escape(tag)}</text>
-{pill_svg}{steps_svg}  <line x1="{pad}" y1="{fy}" x2="{W - pad}" y2="{fy}" stroke="#d5d2c9" stroke-width="2"/>
-  <text x="{pad}" y="{fy + 44}" font-family="Pretendard, Noto Sans KR, sans-serif" font-weight="700" font-size="24" fill="#1f1f1d">출처: GenRank.com</text>
-  <text x="{pad}" y="{fy + 72}" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="16" fill="#66655f">{html.escape(spec['footer_url'])}</text>
-  <text x="{W - pad}" y="{fy + 40}" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="17" fill="#52514c">AI 추천 빈도 지수이며 품질·판매 순위가 아닙니다.</text>
-  <text x="{W - pad}" y="{fy + 72}" text-anchor="end" font-family="Pretendard, Noto Sans KR, sans-serif" font-size="16" fill="#66655f">AI 언급 순위·경쟁사는 GenRank.com API 실측 · 핵심 사업·연습 질문은 참고용</text>
-</svg>
-'''
-    svg_path = out_dir / (spec["file_stem"].rsplit(".", 1)[0] + ".svg")
-    svg_path.write_text(svg, encoding="utf-8")
-    return {"png": str(png_path), "svg": str(svg_path)}
+    emit("guide", "og-guide.png",
+         kicker="사용 안내",
+         title="3분 합의서 쓰는 방법",
+         sub="로그인도 서버도 없이, 답을 링크에 담아 룸메와 나누는 방법을 안내해요.",
+         footer_left=f"GenRank.com 실측 · {week}")
+    return out
