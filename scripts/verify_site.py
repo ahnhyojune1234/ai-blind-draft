@@ -412,19 +412,25 @@ def main() -> int:
           all(k in trouble_txt for k in ["빈 결과", "느린 응답 (1.2초)", "8초 타임아웃", "잘못된·빈 공유 링크", "localStorage 차단"]))
 
     # weekly refresh workflow
+    # The GitHub connection app has no `workflows` write permission, so main keeps
+    # .github/workflows at the e99e49d state and carries the new workflow as the
+    # scripts/refresh-data.workflow.yml copy until it is uploaded through the GitHub web UI.
     wf = ROOT / ".github" / "workflows" / "refresh-data.yml"
-    check(".github/workflows/refresh-data.yml exists", wf.is_file())
-    if wf.is_file():
-        wt = wf.read_text(encoding="utf-8")
+    wf_copy = ROOT / "scripts" / "refresh-data.workflow.yml"
+    wf_src = wf if wf.is_file() else wf_copy
+    check("refresh-data.yml present (.github/workflows/refresh-data.yml, or scripts/refresh-data.workflow.yml copy pending web upload)",
+          wf_src.is_file(), str(wf_src.relative_to(ROOT)))
+    if wf_src.is_file():
+        wt = wf_src.read_text(encoding="utf-8")
         check("refresh-data.yml runs weekly Monday 03:00 KST (cron 0 18 * * 0)", 'cron: "0 18 * * 0"' in wt)
         check("refresh-data.yml runs build_data --refresh → build_site → verify_site",
               "scripts/build_data.py --refresh" in wt and "scripts/build_site.py" in wt and "scripts/verify_site.py" in wt)
         check("refresh-data.yml reads GENRANK_API_KEY only from secrets", "secrets.GENRANK_API_KEY" in wt and "grk_" not in wt)
         check("refresh-data.yml commits data/snapshot.json + dist and pushes (deploy-pages deploys on push)",
               "git add data/snapshot.json dist" in wt and "git push" in wt)
-    check("old stale weekly-snapshot.yml removed from .github/workflows",
+    check("old stale weekly-snapshot.yml removed from .github/workflows (or swap pending web upload of the refresh-data.yml copy)",
           not (ROOT / ".github" / "workflows" / "weekly-snapshot.yml").exists()
-          and (ROOT / "scripts" / "refresh-data.workflow.yml").is_file())
+          or (not wf.is_file() and wf_copy.is_file()))
 
     # phone measurements
     phone = ROOT / "docs" / "phone.md"

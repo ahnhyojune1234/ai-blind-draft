@@ -410,12 +410,12 @@ projects/ban-ssik-v16/            (git worktree, 브랜치 v16-2-target75)
 
 ### 작업 경로·브랜치
 
-- git worktree: `projects/ban-ssik-v16/` — 브랜치 **`v16-2-target75`** (기준 = `main` `e99e49d`, v16.1.1). `main`은 건드리지 않았습니다.
-- v16.2는 아직 `main` 머지·배포·GenRank 재제출 전입니다(로컬 완성 상태).
-- `.github/workflows/refresh-data.yml` 추가·`weekly-snapshot.yml` 삭제는 GitHub 연결 앱에 workflows 쓰기 권한이 없어 웹 UI에서 올려야 합니다(`scripts/refresh-data.workflow.yml`에 같은 내용).
+- git worktree: `projects/ban-ssik-v16/` — 브랜치 **`v16-2-target75`** (기준 = `main` `e99e49d`, v16.1.1). v16.2는 `main`에 머지(머지 커밋 `3076583`)해 GitHub Pages에 배포했습니다.
+- `.github/workflows/refresh-data.yml` 추가·`weekly-snapshot.yml` 삭제는 GitHub 연결 앱에 workflows 쓰기 권한이 없어 `main`에는 아직 반영되지 않았습니다(머지 커밋에서 `.github/workflows/`는 `e99e49d` 상태 유지). 웹 UI에서 `scripts/refresh-data.workflow.yml` 내용을 `refresh-data.yml`로 올리고 `weekly-snapshot.yml`을 지우면 됩니다. 그때까지 `verify_site.py`는 `scripts/refresh-data.workflow.yml` 사본으로 워크플로 검사를 통과합니다.
 
 ## 아직 하지 않은 것
 
-- `main` 머지 · GitHub Pages 배포 · GenRank 개발 트랙 0249 **재제출** (사용자 확인 후)
-- v16.2 새 시연 영상 (YouTube 업로드 후 링크)
+- GenRank 개발 트랙 0249 **재제출** (YouTube 새 영상 업로드 후 링크와 함께)
+- v16.2 새 시연 영상 YouTube 업로드 (`downloads/ban-ssik-v16-2-demo.mp4`)
+- `.github/workflows/refresh-data.yml` 웹 UI 업로드 · `weekly-snapshot.yml` 삭제
 - `GENRANK_API_KEY` GitHub Actions Secret 등록 (주간 자동 갱신을 쓰려면 저장소 설정에서 수동)
