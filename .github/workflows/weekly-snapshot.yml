@@ -1,10 +1,11 @@
-# Weekly GenRank.com snapshot for 「반씩 살기」 v16
+# Weekly GenRank.com snapshot for 「AI 면접 퀴즈」
 #
-# Add the repository secret GENRANK_API_KEY (Settings → Secrets and variables → Actions).
+# Copy this file to .github/workflows/weekly-snapshot.yml when the repository is published,
+# and add the repository secret GENRANK_API_KEY (Settings → Secrets and variables → Actions).
 #
 # Schedule: Monday 03:00 KST = Sunday 18:00 UTC.
 #   * On Sundays (KST) the contest API key falls back to the base limits (10/min, 100/day),
-#     while this job makes 22 calls (4 index calls + 6 life-conflict categories x 3 calls).
+#     while this job makes 94 calls (4 index calls + 18 categories x 5 calls).
 #   * Monday 03:00 KST is after the weekly Korean run completes (around Monday 01:30 KST),
 #     so the snapshot always captures the finished week.
 #
