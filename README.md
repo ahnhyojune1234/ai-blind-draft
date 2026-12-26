@@ -1,7 +1,7 @@
-# 반씩 살기 (v16) — 기숙사·자취 첫 입주 전날 밤, 둘이 3분 만에 쓰는 방 규칙 합의서
+# 반씩 살기 (v16.1) — 기숙사·자취 첫 입주 전날 밤, 둘이 3분 만에 끝내는 방 규칙 합의서
 
 GenRank.com 개발·영상 공모전 2027 · 개발 트랙 참가 번호 **0249** · 제작 안효준
-**v16 전면 피벗 로컬 제작본** — GitHub 푸시·Pages 배포·GenRank 재제출은 사용자 확인 전까지 하지 않았습니다.
+**v16.1 디자인 업그레이드 로컬 제작본** — GenRank 개발 트랙 1·2·3등 작품의 디자인 법칙(첫 화면 인터랙티브 그림, 수평선 차림표 레이아웃, 강렬한 서체 대비)을 반영했습니다. GitHub 푸시·Pages 배포·GenRank 재제출은 사용자 확인 전까지 하지 않았습니다.
 
 ## 1. 서비스 요약표
 
@@ -14,33 +14,35 @@ GenRank.com 개발·영상 공모전 2027 · 개발 트랙 참가 번호 **0249*
 | 여는 순간 | 입주 전날 밤, 서로 생활 패턴이 부딪힐까 걱정될 때 |
 | 8개 생활 갈등 질문 | 수면 시간·조명 / 청소 주기·정리 기준 / 소음·통화·알람·집중 / 야식·배달·요리 / 냉난방 온도 / 손님 초대·귀가 시간 / 공용 물건 예산 감각 / 빨래·쓰레기 당번 |
 | 2인 연동 | 서버 없음. 내 답을 `#me=v1.<base64url>` 링크에 담아 복사 → 룸메가 링크를 열고 자기 답만 고르면 결과 (`#me=..&b=..`) |
-| 혼자 체험 | 샘플 룸메 3종 버튼: **야행성 룸메**(44점) · **깔끔주의 룸메**(29점) · **배달파 룸메**(41점) → 10초 만에 결과까지 |
+| 첫 화면 체험 | 2단 인터랙티브 히어로 — 오른쪽 **직접 그린 방 평면도 SVG**(8개 구역)에서 **샘플 룸메 3종 버튼: 야행성 룸메(44점) · 깔끔주의 룸메(29점) · 배달파 룸메(41점)** 중 하나를 누르면 부딪히는 3곳이 붉은 도장색(`#B03A2E`)으로 켜지고 점수와 3줄 요약이 즉시 바뀌며, `[이 룸메와 합의서 열기]` 한 번으로 결과 화면 직행 |
 | 결과 화면 | 충돌 점수(0~100) + 3줄 충돌 요약 + 부딪히는 3개 영역의 타협 규칙 선택(영역마다 3개) + GenRank 실측 공용 후보 3개 + 반반 분담 예산 계산 + 서명란 합의서 PNG + 당번·재점검 `.ics` + 이번 달 체크판 |
 | GenRank 연결 | GenRank.com API v2 실측 6개 생활 카테고리 · 측정 주 **2026-12-20** (제2026-52주, 측정 방법 v7.2) · 상위 8개 브랜드 × 6 = 48개 |
 | 정적 페이지 | **65개 HTML** = 홈 1 + 상황별 8 + 카테고리 6 + 브랜드 48 + 사용 안내 1 + 404 1, OG 이미지 64장, `sitemap.xml`, `robots.txt` |
-| 디자인 | E-ink 종이 계약서 미학: `#F4F2EC` 배경 · `#FFFFFF`/`#EAE7DE` 카드 · `#1F1F1D` 잉크 · `#D5D2C9` 헤어라인. 장식용 이모지 0, 그라데이션 0, 숫자 타일 격자 0 |
-| 검증 | `verify_site.py` **87/87** · `test_playwright.py` **156/156** · `grk_` 0건 · 이모지 0건 · 금지 문구 0건 |
+| 디자인 | 인쇄 차림표·종이 합의서 미학 — `#FAF9F6` 종이 · `#181816` 먹색 · `#DDDAD2` 헤어라인 · `#B03A2E` 붉은 도장(충돌 구역·딱지) · `#1F5C58` 청록(합의 완료·GenRank 연결에만 소량). 카드 테두리·그림자·둥근 모서리 0, 이모지 0, 그라데이션 0, 숫자 타일 격자 0. 제목 Hahmlet 900(한국어 세리프 폴백), 본문 산세리프 |
+| 검증 | `verify_site.py` **107/107** · `test_playwright.py` **174/174** · `grk_` 0건 · 이모지 0건 · 그라데이션 0건 · 그림자 0건 · 금지 문구 0건 |
 | 작업 위치 | `projects/ban-ssik-v16/` (git worktree) · 브랜치 `v16-ban-ssik` (기준 `main` = `e4bef03`, 무변경) |
 
-### 실제 화면 스크린샷 5장
+### 실제 화면 스크린샷 5장 (v16.1 디자인)
 
 | 첫 화면 (데스크톱 1280×800) | 첫 화면 (모바일 390×844) |
 |---|---|
-| ![v16 첫 화면 데스크톱](docs/screenshots/v16-home-desktop.png) | ![v16 첫 화면 모바일](docs/screenshots/v16-home-mobile.png) |
+| ![v16.1 첫 화면 데스크톱](docs/screenshots/v16-1-home-desktop.png) | ![v16.1 첫 화면 모바일](docs/screenshots/v16-1-home-mobile.png) |
 
-![2인 충돌 진단 + GenRank 공용 타협안 + 규칙 선택](docs/screenshots/v16-result-agreement.png)
+*위: 첫 화면 — 왼쪽 큰 타이포 제목과 `[내 답 고르기 시작 · 3분]` · `[이번 달 체크판]`, 오른쪽 직접 그린 방 평면도 SVG와 샘플 룸메 3종 전환 버튼(기본 「야행성 룸메」 — 44/100, 부딪히는 수면·소음·손님·귀가 3곳이 붉은 도장색으로 강조).*
 
-*위: 샘플 룸메 「야행성 룸메」 결과 — 충돌 점수 44/100, 3줄 요약, 수면 영역 타협 규칙 선택기, GenRank 실측 수면 용품 1~3위 후보(측정 주 2026-12-20 + `GenRank.com 원본 ↗`), 반반 분담 예산 계산(30,000원 → 각 15,000원).*
+![v16.1 2인 충돌 진단 + 방 평면도 요약 + GenRank 공용 타협안 + 규칙 선택](docs/screenshots/v16-1-result-agreement.png)
 
-![내보낸 방 규칙 합의서 PNG (서명란 포함)](docs/screenshots/v16-exported-contract.png)
+*위: 샘플 룸메 「야행성 룸메」 결과 — 충돌 점수 44/100(큰 Hahmlet 숫자) + 부딪히는 3곳을 표시한 방 평면도 요약 + 붉은 「반씩」 도장 + 충돌 포인트 3줄 요약(굵은 글씨 + 붉은 딱지) + 수면 영역 타협 규칙 선택기(밑줄 라디오) + GenRank 실측 수면 용품 1~3위 후보(측정 주 2026-12-20 + `GenRank.com 원본 ↗`).*
 
-*위: 결과 화면의 `[합의서 PNG 저장]` 버튼으로 실제 다운로드된 1080px 합의서 PNG — 생활 패턴 차이, 충돌 포인트, 8개 영역 합의 규칙, 두 사람의 서명란(이름 + 점선 서명 + 「반씩」 도장) 포함.*
+![내보낸 방 규칙 합의서 PNG (서명란 + 붉은 반씩 도장)](docs/screenshots/v16-1-exported-contract.png)
 
-![잘못된 공유 링크 안내 화면](docs/screenshots/v16-error-fallback.png)
+*위: 결과 화면의 `[합의서 PNG 저장]` 버튼으로 실제 다운로드된 1080px 합의서 PNG — 굵은 상단 선, Hahmlet 제목, 붉은 「반씩」 도장, 충돌 포인트 번호 딱지, 8개 영역 합의 규칙, 두 사람의 서명란(이름 + 점선 서명 + 붉은 원형 「반씩」 도장).*
+
+![잘못된 공유 링크 안내 화면](docs/screenshots/v16-1-error-fallback.png)
 
 *위: `#me=v1.broken` 같은 잘못된 공유 링크를 열었을 때의 한국어 안내 화면. `[내 답 고르기 시작]` · `[샘플 룸메로 체험하기]` · `[첫 화면으로]` 버튼으로 안전하게 복귀합니다.*
 
-추가 캡처(같은 폴더): `v16-network-fallback.png`(GenRank 실측 후보 네트워크 실패 배너), `v16-board-desktop.png`(이번 달 체크판), `v16-situation-sleep.png`(상황 페이지), `v16-category-sleep.png`(GenRank 카테고리 페이지).
+추가 캡처(같은 폴더): `v16-network-fallback.png`(GenRank 실측 후보 네트워크 실패 배너), `v16-board-desktop.png`(이번 달 체크판), `v16-situation-sleep.png`(상황 페이지), `v16-category-sleep.png`(GenRank 카테고리 페이지). 위 표시 이름의 미러도 새 디자인으로 함께 갱신했습니다: `docs/screenshots/v16-home-desktop.png`, `docs/screenshots/v16-home-mobile.png`, `docs/screenshots/v16-result-agreement.png`, `docs/screenshots/v16-exported-contract.png`, `docs/screenshots/v16-error-fallback.png`.
 
 ---
 
@@ -91,11 +93,11 @@ GenRank.com 개발·영상 공모전 2027 · 개발 트랙 참가 번호 **0249*
 
 ## 4. 오류 처리 코드 스니펫 (파일·라인 번호 포함)
 
-> 라인 번호는 이 커밋의 파일 기준입니다(`src/app.js` 1,196줄).
+> 라인 번호는 이 커밋의 파일 기준입니다(`src/app.js` 1,277줄).
 
 ### 4-1. 잘못된 공유 링크 → 한국어 안내 + 기본 체험으로 복귀
 
-`src/app.js:132-170` (발췌: 134-142)
+`src/app.js:133-174` (발췌: 136-146)
 
 ```js
 if (h.hasB) {
@@ -114,13 +116,13 @@ if (!meAns) {
 }
 ```
 
-- 토큰 검증: `decToken()` (`src/app.js:75-87`) — `v1.` 접두사, base64url 디코딩, 길이 8, 값 1~4 정수 여부까지 확인. 하나라도 어긋나면 `link-invalid`.
-- 오류 화면 버튼(`src/app.js:561-573`): `[내 답 고르기 시작]`(`#start`) · `[샘플 룸메로 체험하기]`(`#demo=owl`) · `[첫 화면으로]`(`#home`).
-- 같은 유형의 복귀 처리: 알 수 없는 샘플 프리셋 `src/app.js:125-130` (`demo-unknown`), 내 답이 사라진 `#share` `src/app.js:113-119` (`share-missing`).
+- 토큰 검증: `decToken()` (`src/app.js:77-90`) — `v1.` 접두사, base64url 디코딩, 길이 8, 값 1~4 정수 여부까지 확인. 하나라도 어긋나면 `link-invalid`.
+- 오류 화면 버튼(`src/app.js:626-638`): `[내 답 고르기 시작]`(`#start`) · `[샘플 룸메로 체험하기]`(`#demo=owl`) · `[첫 화면으로]`(`#home`).
+- 같은 유형의 복귀 처리: 알 수 없는 샘플 프리셋 `src/app.js:126-132` (`demo-unknown`), 내 답이 사라진 `#share` `src/app.js:113-119` (`share-missing`).
 
 ### 4-2. 빈 결과(답이 없을 때)
 
-`src/app.js:516-523`
+`src/app.js:578-586`
 
 ```js
 function renderResult() {
@@ -135,7 +137,7 @@ function renderResult() {
 
 ### 4-3. 느린 응답 · 네트워크 실패 · 8초 타임아웃 (GenRank 스냅샷)
 
-`src/app.js:223-259`
+`src/app.js:225-262`
 
 ```js
 function loadSnapshot() {
@@ -164,7 +166,7 @@ function loadSnapshot() {
 }
 ```
 
-`src/app.js:431-447` (상태별 안내 배너)
+`src/app.js:492-509` (상태별 안내 배너)
 
 ```js
 function dataStatusHtml() {
@@ -179,11 +181,11 @@ function dataStatusHtml() {
 }
 ```
 
-- 실패해도 규칙 선택·합의서 PNG·`.ics`·체크판은 그대로 동작하고, 후보 영역에는 “지금은 GenRank 실측 후보 없이 규칙만 보여 드려요.”를 표시합니다 (`src/app.js:456-465`). `[다시 불러오기]` → `loadSnapshot()` 재시도 (`src/app.js:1096`).
+- 실패해도 규칙 선택·합의서 PNG·`.ics`·체크판은 그대로 동작하고, 후보 영역에는 “지금은 GenRank 실측 후보 없이 규칙만 보여 드려요.”를 표시합니다 (`src/app.js:517-532`). `[다시 불러오기]` → `loadSnapshot()` 재시도 (`src/app.js:1175`).
 
 ### 4-4. localStorage 손상 · 사용 불가
 
-`src/app.js:582-600`
+`src/app.js:647-656`
 
 ```js
 function readBoard() {
@@ -207,7 +209,7 @@ function openBoard() {
   } else if (!b) { app.board = null; app.boardEmpty = 'empty'; }
 ```
 
-`src/app.js:623-633` (체크판 빈 화면 안내)
+`src/app.js:688-700` (체크판 빈 화면 안내)
 
 ```js
 if (app.boardEmpty === 'unavailable') msg = '이 브라우저에서는 기기 저장소를 쓸 수 없어요. 합의서 PNG와 .ics 파일은 그대로 저장할 수 있어요.';
@@ -215,7 +217,7 @@ else if (app.boardEmpty === 'corrupt') msg = '저장된 체크판을 읽을 수 
 else msg = '먼저 3분 합의서를 만들고 [이번 달 체크판에 저장]을 누르면, 이번 달 주차별 청소·쓰레기·빨래·환기 체크판이 여기에 채워져요.';
 ```
 
-`src/app.js:1078-1083` (저장 실패 시)
+`src/app.js:1155-1161` (저장 실패 시)
 
 ```js
 try {
@@ -229,7 +231,7 @@ try {
 
 ### 4-5. 렌더링 예외 안전망
 
-`src/app.js:334-369` — `render()` 전체가 `try/catch`로 감싸져 있어, 예기치 못한 예외가 나도 “화면을 그리는 중 문제가 생겼어요” 카드와 `[첫 화면으로]` 버튼을 보여 줍니다.
+`src/app.js:391-430` — `render()` 전체가 `try/catch`로 감싸져 있어, 예기치 못한 예외가 나도 “화면을 그리는 중 문제가 생겼어요” 카드와 `[첫 화면으로]` 버튼을 보여 줍니다.
 
 ---
 
@@ -261,14 +263,14 @@ try {
 
 | 산출물 | 구현 |
 |---|---|
-| **방 규칙 합의서 PNG** | `<canvas id="contract-canvas">` 1080px 폭, 내용 높이 자동. 종이 배경·헤어라인 테두리·제목 “방 규칙 합의서”·날짜·생활 패턴 차이·충돌 3줄·8개 합의 규칙·**서명란 2칸**(이름 + 점선 서명 + “반씩” 도장) → `canvas.toBlob` → `방규칙-합의서.png` 다운로드 (`src/app.js:746-900`) |
-| **청소·쓰레기 당번 `.ics`** | 다음 주 월요일부터 8주: 월요일 20:00 청소 당번, 목요일 20:00 쓰레기 당번, 두 사람이 주마다 교대 → VEVENT 16개, `TZID=Asia/Seoul` + VTIMEZONE, RFC 5545 75옥텟 폴딩·CRLF → `반씩살기-청소-쓰레기-당번.ics` (`src/app.js:962-1012`) |
-| **1개월 뒤 재점검 `.ics`** | 한 달 뒤 같은 날 20:00 “반씩 살기 — 1개월 뒤 방 규칙 재점검” 1개 이벤트, 설명에 합의서 다시 열기 링크(`#me=..&b=..`) 포함 → `반씩살기-1개월-재점검.ics` (`src/app.js:1014-1048`) |
-| **이번 달 당번·규칙 체크판** | `localStorage['banssik.v16.board']` — 이번 달 규칙 8개 체크 + 월~일 기준 주차별(4~6주) 청소·쓰레기·빨래·환기 체크(담당자 교대 표시). `[합의서 다시 보기]`로 돌아오면 저장된 이름·규칙 선택 복원, `[체크판 지우기]`는 두 번 눌러야 지워짐 (`src/app.js:582-745, 1062-1086`) |
+| **방 규칙 합의서 PNG** | `<canvas id="contract-canvas">` 1080px 폭, 내용 높이 자동. 종이 배경·굵은 상단 선·Hahmlet 제목·붉은 「반씩」 도장·생활 패턴 차이·충돌 3줄(번호 딱지)·8개 합의 규칙·**서명란 2칸**(이름 + 점선 서명 + 붉은 원형 「반씩」 도장) → `canvas.toBlob` → `방규칙-합의서.png` 다운로드 (`src/app.js:811-966`) |
+| **청소·쓰레기 당번 `.ics`** | 다음 주 월요일부터 8주: 월요일 20:00 청소 당번, 목요일 20:00 쓰레기 당번, 두 사람이 주마다 교대 → VEVENT 16개, `TZID=Asia/Seoul` + VTIMEZONE, RFC 5545 75옥텟 폴딩·CRLF → `반씩살기-청소-쓰레기-당번.ics` (`src/app.js:1041-1091`) |
+| **1개월 뒤 재점검 `.ics`** | 한 달 뒤 같은 날 20:00 “반씩 살기 — 1개월 뒤 방 규칙 재점검” 1개 이벤트, 설명에 합의서 다시 열기 링크(`#me=..&b=..`) 포함 → `반씩살기-1개월-재점검.ics` (`src/app.js:1093-1127`) |
+| **이번 달 당번·규칙 체크판** | `localStorage['banssik.v16.board']` — 이번 달 규칙 8개 체크 + 월~일 기준 주차별(4~6주) 청소·쓰레기·빨래·환기 체크(담당자 교대 표시). `[합의서 다시 보기]`로 돌아오면 저장된 이름·규칙 선택 복원, `[체크판 지우기]`는 두 번 눌러야 지워짐 (`src/app.js:647-772, 1141-1161`) |
 
 ### 5-4. 정적 SEO 구조
 
-- `index.html`: 히어로·샘플 프리셋 3종·3단계 설명·상황 8·GenRank 카테고리 6이 **첫 HTML에 그대로** 들어 있음(JS 없이도 본문 읽힘). 앱 상태는 `<script id="bs-state" type="application/json">` 인라인 주입.
+- `index.html`: 2단 인터랙티브 히어로(방 평면도 SVG + 샘플 룸메 3종 전환 버튼 + 점수/요약)와 3단계 설명·상황 8·GenRank 카테고리 6이 **첫 HTML에 그대로** 들어 있음(JS 없이도 본문과 기본 「야행성 룸메」 44/100 평면도가 읽힘). 앱 상태는 `<script id="bs-state" type="application/json">` 인라인 주입(평면도 템플릿 `planSvg` 포함).
 - `situations/{sleep,clean,noise,food,temp,guest,budget,chores}.html` (8): 흔한 갈등 3 · 타협 규칙 3 · GenRank 실측 상위 3(측정 주 + 원본 링크) · FAQ 3(FAQPage + BreadcrumbList JSON-LD) · 다른 상황 링크.
 - `c/{key}.html` (6): 이번 주 상위 8개 · 5주 순위 표 · 질문 3 · 연결된 상황 · 출처/측정 방법.
 - `c/{key}/{brand}.html` (48): 순위·지수·지난주 대비·5주 추이·GenRank 원본 링크·타협 후보 활용법·이웃 순위 이동.
@@ -276,12 +278,18 @@ try {
 - `404.html` · `sitemap.xml`(64 URL, lastmod) · `robots.txt`(Allow / + Sitemap) · `og/*.png` 64장(홈 1 + 상황 8 + 카테고리 6 + 브랜드 48 + 안내 1) · `favicon.svg` · `.nojekyll`.
 - 모든 페이지: 고유 `<title>`·`<meta description>`·`canonical`·`og:title/description/url/image`·`twitter:card=summary_large_image`, `noindex` 없음. 링크는 전부 상대 경로라 하위 경로(`/ai-blind-draft/`)에서도 동작.
 
-### 5-5. 디자인
+### 5-5. 디자인 (v16.1 — GenRank 개발 트랙 1·2·3등 디자인 법칙 반영)
 
-- 색: `#F4F2EC`(종이) · `#FFFFFF`/`#EAE7DE`(카드) · `#1F1F1D`(잉크) · `#5C5A53`(보조글) · `#D5D2C9`(헤어라인) · `#9C4433`(도장·경고에만 소량).
-- 서체: 제목 Noto Serif KR 계열, 본문 Pretendard/Noto Sans KR 계열 (시스템 폰트 폴백).
-- 0 이모지, 0 그라데이션, 숫자 타일 격자 없음. 리스트·헤어라인·여백 중심의 편집 디자인.
-- 모바일 390×844: 모든 버튼 44px 이상, 가로 넘침 0, 규칙·후보·표가 1열로 정리. 데스크톱 1280×800: 본문 760~900px 중앙 단일 칼럼.
+참고한 상위 3작품: 1등 `0463` 맛집옆집(78.7/80, 디자인 10/10) · 2등 `0469` 들어 보고 사세요(77.3/80) · 3등 `0357` 안 나온 말(77.1/80).
+
+- **색은 딱 종이·먹·도장 3계열**: `#FAF9F6`(오프화이트 종이) · `#181816`(먹색 텍스트·선·주 버튼) · `#B03A2E`(붉은 도장색 — 부딪히는 구역·충돌 딱지·반씩 도장) · `#1F5C58`(청록 — 합의 완료·GenRank 연결에만 소량). 카드 배경 `#FFFFFF`·둥근 모서리·그림자 없음.
+- **차림표·인쇄지 레이아웃(1등)**: 박스/테두리 카드 대신 `2px solid #181816` 굵은 수평선과 `1px solid #DDDAD2` 얕은 구분선으로 섹션·목록을 나누고, 상황 8·GenRank 카테고리 6은 데스크톱 2컬럼 수평선 목록으로 배치(모바일 1열).
+- **첫 화면 2단 인터랙티브 히어로(1·2등)**: 데스크톱 900px 이상 2단(왼쪽 큰 타이포 + 액션 버튼, 오른쪽 직접 그린 방 평면도 SVG). 평면도의 8개 구역(`data-zone`)은 샘플 룸메 3종 버튼(야행성 44 / 깔끔주의 29 / 배달파 41)에 따라 부딪히는 3곳이 붉은 도장색으로 즉시 켜지고 점수·3줄 요약·`[이 룸메와 합의서 열기]` 링크가 바로 바뀝니다. 1280×800 첫 화면 안에 평면도·전환 버튼·`[이 룸메와 합의서 열기]`까지 모두 들어옵니다.
+- **강렬한 서체 대비(3등)**: 제목·점수·평면도 라벨은 Google Fonts **Hahmlet 600~900**(한국어 세리프 `Noto Serif KR`/`Noto Serif CJK KR` 폴백, 실패 시에도 레이아웃 유지), 본문은 산세리프. 히어로 제목 `clamp(60px, 7.2vw, 100px)` 900 굵기 vs 12.5px 키커, 충돌 점수 92px vs 15px 밴드.
+- **부딪히는 정도에 따른 강약**: 충돌 거리 `dist ≥ 50`은 붉은 딱지 + 굵은 18px 요약 행(`is-strong`), 그 미만은 회색 테두리 딱지 + 보조 글씨(`is-mild`). 결과 화면 상단에도 2인 점수와 함께 부딪히는 3곳을 표시한 평면도 요약 SVG를 배치.
+- **결과 화면·합의서 PNG도 같은 미학**: 카드 박스 대신 굵은 수평선 섹션, 밑줄/연한 음영 라디오 규칙 선택기, 붉은 「반씩」 도장 마크, 캔버스 합의서 PNG도 굵은 상단 선·Hahmlet 제목·붉은 사각/원형 도장으로 다듬음.
+- 0 이모지, 0 그라데이션, 0 그림자, 0 둥근 카드 모서리, 숫자 타일 격자 없음.
+- 모바일 390×844: 히어로 1단(제목·버튼 → 평면도 → 샘플 버튼 → 점수), 모든 버튼 44px 이상, 가로 넘침 0. 데스크톱 1280×800: 최대 폭 1080px, 히어로 2단.
 
 ---
 
@@ -289,24 +297,25 @@ try {
 
 | 검사 | 결과 |
 |---|---|
-| `python3 scripts/verify_site.py` | **87 / 87 통과** — 65 HTML 메타 고유성, canonical/og, 내부 링크 전수, `noindex` 0, 이모지 0, 금지 문구 0, 그라데이션 0, `grk_` 0, `Bearer` 토큰 0, sitemap 64 URL, robots, 스냅샷 구조(6 카테고리 × 8 브랜드 × 3 질문, 2026-12-20), README 스크린샷 5장·섹션 확인 |
-| `python3 scripts/test_playwright.py` | **156 / 156 통과** — 데스크톱 1280×800 · 모바일 390×844 |
+| `python3 scripts/verify_site.py` | **107 / 107 통과** — 65 HTML 메타 고유성, canonical/og, 내부 링크 전수, `noindex` 0, 이모지 0, 금지 문구 0, 그라데이션 0, 그림자 0, 둥근 모서리 0, `grk_` 0, `Bearer` 토큰 0, sitemap 64 URL, robots, 스냅샷 구조(6 카테고리 × 8 브랜드 × 3 질문, 2026-12-20), 히어로 평면도 8구역·기본 강조 3구역·샘플 전환 버튼 3개·점수 44·Hahmlet 링크(전 페이지), README 스크린샷 10장·섹션 확인 |
+| `python3 scripts/test_playwright.py` | **174 / 174 통과** — 데스크톱 1280×800 · 모바일 390×844 |
 | API 키 노출 | dist·src·data·scripts·README 전체에서 `grk_` 접두사 + 토큰 형태 **0건**, `data/snapshot.json`에 `Bearer` 0건 |
 | 금지 문구 | AI 서비스 간 비교·지표 격자 표현 **0건** (verifier의 19개 패턴 검사) |
 | 이모지 | HTML·JS·CSS·JSON·XML·SVG·txt **0건** (단, 본문 링크의 `↗` U+2197은 글리프 화살표로만 사용) |
 
 Playwright 테스트가 실제로 확인한 것 (요약):
 
-1. **2인 플로우**: 내 답 8개 → `#share` → 링크 복사(클립보드 값 일치) → 새 컨텍스트(룸메)가 `#me=` 링크 열기 → 인트로 → 룸메 답 8개 → `#me=..&b=..` 결과 — 점수 44, 3줄 요약, 부딪히는 3곳(수면·소음·손님), 후보 9개·측정 주·`GenRank.com 원본 ↗`, 브랜드 페이지 링크, 예산 30,000 → 각 15,000원, 40,000 → 20,000원, `-5` → 한국어 안내.
+1. **첫 화면 인터랙티브 히어로**: 데스크톱 2단 배치, 평면도 SVG 8구역, 기본 「야행성 룸메」 44/100 · 수면·소음·손님·귀가 3곳 강조, `#agree-open`이 800px 첫 화면 안에 위치, 깔끔주의 → 29/수면·청소·소음, 배달파 → 41/예산·야식·손님·귀가, 요약·`#demo=` 링크·`aria-pressed` 즉시 변경, `[이 룸메와 합의서 열기]` → 해당 결과(44) + 결과 평면도 강조 3곳 일치. 모바일에서는 1단 전환·탭 전환·44px 이상.
+2. **2인 플로우**: 내 답 8개 → `#share` → 링크 복사(클립보드 값 일치) → 새 컨텍스트(룸메)가 `#me=` 링크 열기 → 인트로 → 룸메 답 8개 → `#me=..&b=..` 결과 — 점수 44, 결과 평면도 강조 3곳(수면·소음·손님·귀가), 붉은 딱지 3개, 반씩 도장 마크, 3줄 요약, 후보 9개·측정 주·`GenRank.com 원본 ↗`, 브랜드 페이지 링크, 예산 30,000 → 각 15,000원, 40,000 → 20,000원, `-5` → 한국어 안내.
 2. **내보내기**: 합의서 PNG(다운로드 파일명 `방규칙-합의서.png`, 1080×≥1400, 60KB↑), 당번 `.ics`(CRLF·VEVENT 16개·이름별 4회씩·Asia/Seoul·20:00), 재점검 `.ics`(VEVENT 1개·`#me=` 링크 포함).
 3. **체크판**: 저장 → 열기 → 규칙 체크·주차 체크 localStorage 반영 → 새로고침 후 유지 → `[합의서 다시 보기]`가 이름·규칙 선택까지 복원 → `[체크판 지우기]` 2단계 확인.
-4. **샘플 프리셋**: 3종 점수·상위 3곳·후보 수(9 / 9 / 6) 일치, 예산 영역은 후보 없이 규칙·계산만.
+4. **샘플 프리셋**: 3종 점수·상위 3곳·후보 수(9 / 9 / 6) 일치, 깔끔주의(29)는 약한 충돌(회색 딱지 `is-mild`)로 표시, 예산 영역은 후보 없이 규칙·계산만.
 5. **오류**: 잘못된 `#me=`, 빈 토큰, 잘못된 `b=`, 알 수 없는 `#demo=`, 빈 체크판, 손상된 localStorage(키 정리), localStorage 차단(경고 + 빈 상태), 답이 모두 같은 0점 결과는 정상 결과로 표시.
 6. **느린 응답/네트워크 실패**: 1.6초 지연 서버에서 “불러오는 중이에요” → “시간이 걸리고 있어요” → 후보 9개 표시. `data/snapshot.json` 요청을 abort 하면 실패 배너 + 규칙 선택·PNG 저장은 계속 동작 → `[다시 불러오기]` 후 후보 9개·배너 제거.
 7. **하위 경로**: `/ai-blind-draft/` 아래에서 홈·데모·후보 링크·브랜드 페이지·복사 링크 경로 확인.
-8. **모바일 390×844**: 가로 넘침 0, 터치 대상 ≥44px, 설문→같이 하기→결과→더보기→PNG·ICS 다운로드→체크판→오류 화면→상황/카테고리 페이지까지 전체 흐름.
+8. **모바일 390×844**: 가로 넘침 0, 터치 대상 ≥44px, 히어로 1단·평면도·탭 전환(29점), 설문→같이 하기→결과→더보기→PNG·ICS 다운로드→체크판→오류 화면→상황/카테고리 페이지까지 전체 흐름.
 
-스크린샷 재생성: `python3 scripts/screenshots_v16.py` (→ `docs/screenshots/v16-*.png`).
+스크린샷 재생성: `python3 scripts/screenshots_v16.py` (→ `docs/screenshots/v16-*.png` + `v16-1-*.png`, `/workspace/downloads/v16-1-*.png`에 미러).
 
 ---
 
@@ -317,15 +326,15 @@ projects/ban-ssik-v16/            (git worktree, 브랜치 v16-ban-ssik)
   data/snapshot.json              GenRank.com API v2 실측 6 카테고리 (33 KB)
   data/raw/                       API 원본 캐시 (git-ignore)
   src/content.json                8 질문·옵션·규칙 3개·샘플 프리셋 3종·가중치 (사용자 입력 정의)
-  src/app.js                      클라이언트 앱 (해시 라우터, 충돌 계산, 캔버스 합의서, ICS, 체크판)
-  src/styles.css                  E-ink 종이 스타일
+  src/app.js                      클라이언트 앱 (해시 라우터, 충돌 계산, 히어로 평면도 전환, 캔버스 합의서, ICS, 체크판)
+  src/styles.css                  인쇄 차림표·종이 합의서 스타일 (v16.1)
   scripts/build_data.py           GenRank API v2 → data/snapshot.json (환경변수 키 전용)
-  scripts/build_site.py           dist/ 정적 사이트 빌더 (65 HTML)
+  scripts/build_site.py           dist/ 정적 사이트 빌더 (65 HTML, 히어로 평면도 SVG, Hahmlet 링크)
   scripts/og_images.py            OG 이미지 1200×630 생성
-  scripts/verify_site.py          정적 검증 87항목
-  scripts/test_playwright.py      E2E 156항목
-  scripts/screenshots_v16.py      실제 화면 캡처 9장
-  docs/screenshots/v16-*.png      스크린샷
+  scripts/verify_site.py          정적 검증 107항목
+  scripts/test_playwright.py      E2E 174항목
+  scripts/screenshots_v16.py      실제 화면 캡처 9장 + v16-1 미러 5장 (downloads/ 미러)
+  docs/screenshots/v16*-*.png     스크린샷 (v16-1-* 포함)
   dist/                           빌드 결과물 (배포 보류 — 커밋만, 푸시 안 함)
   site.config.json                사이트 메타 (base_url 등)
 ```
@@ -336,9 +345,9 @@ GENRANK_API_KEY="$GENRANK_API_KEY" python3 scripts/build_data.py
 # 2) 정적 사이트 + OG
 python3 scripts/build_site.py
 # 3) 검증
-python3 scripts/verify_site.py          # 87/87
-python3 scripts/test_playwright.py      # 156/156
-python3 scripts/screenshots_v16.py      # docs/screenshots/v16-*.png
+python3 scripts/verify_site.py          # 107/107
+python3 scripts/test_playwright.py      # 174/174
+python3 scripts/screenshots_v16.py      # docs/screenshots/v16-*.png + v16-1-*.png (+ downloads/ 미러)
 # 4) 로컬 미리보기
 python3 -m http.server 8000 --directory dist
 ```

@@ -14,6 +14,7 @@
   var WEIGHTS = STATE.weights || {};
   var META = STATE.meta || {};
   var SNAP_URL = META.snapshotUrl || 'data/snapshot.json';
+  var PLAN_SVG = STATE.planSvg || '';
 
   var LS_BOARD = 'banssik.v16.board';
   var SS_ME = 'banssik.v16.me';
@@ -21,6 +22,7 @@
   var app = {
     stage: 'home',
     role: 'A',
+    heroPreset: 'owl',
     step: 0,
     answers: [],
     me: null,
@@ -311,6 +313,61 @@
     return computePair(app.me, app.you);
   }
 
+  /* ------------------------------------------------------------ home hero floor plan */
+  function setHotZones(container, topItems) {
+    if (!container) return;
+    var hot = {};
+    for (var i = 0; i < topItems.length; i++) hot[topItems[i].area.id] = true;
+    var zones = container.querySelectorAll('[data-zone]');
+    for (var z = 0; z < zones.length; z++) {
+      var id = zones[z].getAttribute('data-zone');
+      if (hot[id]) zones[z].classList.add('is-hot');
+      else zones[z].classList.remove('is-hot');
+    }
+  }
+
+  function heroPresetById(id) {
+    for (var i = 0; i < PRESETS.length; i++) if (PRESETS[i].id === id) return PRESETS[i];
+    return null;
+  }
+
+  function summaryHtml(pair) {
+    return pair.top.map(function (it) {
+      var strong = it.dist >= 50;
+      return '<li class="' + (strong ? 'is-strong' : 'is-mild') + '">' +
+        '<span class="tag ' + (strong ? 'tag-hot' : 'tag-mute') + '">' + esc(it.area.nav) + '</span>' +
+        '<span class="sum-line">' + esc(it.line) + '</span></li>';
+    }).join('');
+  }
+
+  function applyHeroPreset(id) {
+    var preset = heroPresetById(id);
+    if (!preset) return;
+    app.heroPreset = id;
+    var pair = computePair(BASELINE.answers, preset.answers);
+    var scoreEl = document.getElementById('hero-score');
+    var bandEl = document.getElementById('hero-band');
+    var sumEl = document.getElementById('hero-summary');
+    var openEl = document.getElementById('agree-open');
+    if (scoreEl) scoreEl.textContent = String(pair.score);
+    if (bandEl) bandEl.textContent = pair.band;
+    if (sumEl) sumEl.innerHTML = summaryHtml(pair);
+    if (openEl) openEl.setAttribute('href', '#demo=' + id);
+    setHotZones(document.getElementById('hero-plan'), pair.top);
+    var btns = document.querySelectorAll('[data-preset]');
+    for (var b = 0; b < btns.length; b++) {
+      var on = btns[b].getAttribute('data-preset') === id;
+      btns[b].classList.toggle('is-active', on);
+      btns[b].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+
+  function onHomeClick(e) {
+    var t = e.target.closest ? e.target.closest('[data-preset]') : null;
+    if (!t) return;
+    applyHeroPreset(t.getAttribute('data-preset'));
+  }
+
   function changeShort(b) {
     if (b.is_new || b.previous_rank == null) return '새 진입';
     var ch = b.rank_change || 0;
@@ -357,7 +414,11 @@
         app._lastStage = app.stage;
         try { window.scrollTo(0, 0); } catch (e) { /* ignore */ }
       }
-      if (app.stage === 'result') drawContract();
+      if (app.stage === 'result') {
+        var rpair = currentPair();
+        if (rpair) setHotZones(document.getElementById('result-plan'), rpair.top);
+        drawContract();
+      }
     } catch (err) {
       try {
         appEl.hidden = false;
@@ -500,8 +561,9 @@
 
   function areaCardHtml(item, rankNo, isTop) {
     var area = item.area;
+    var rankCls = 'area-rank tag ' + (item.dist >= 50 ? 'tag-hot' : 'tag-mute');
     var head = '<div class="area-head"><h3 class="area-title">' + esc(area.title) + '</h3>' +
-      (rankNo ? '<span class="area-rank">부딪히는 곳 ' + rankNo + '</span>' : '<span class="area-rank">' + esc(area.nav) + '</span>') + '</div>';
+      (rankNo ? '<span class="' + rankCls + '">부딪히는 곳 ' + rankNo + ' · ' + item.dist + '</span>' : '<span class="' + rankCls + '">' + esc(area.nav) + '</span>') + '</div>';
     var candBlock = isTop
       ? '<p class="area-sub">우리 방 공용 구매·서비스 후보</p><div class="candidates">' + candidatesHtml(area) + '</div>'
       : '';
@@ -523,7 +585,7 @@
     }
     var topHtml = pair.top.map(function (it, i) { return areaCardHtml(it, i + 1, true); }).join('');
     var restHtml = pair.rest.map(function (it) { return areaCardHtml(it, null, false); }).join('');
-    var summary = pair.top.map(function (it) { return '<li><strong>' + esc(it.area.nav) + '</strong> · ' + esc(it.line) + '</li>'; }).join('');
+    var summary = summaryHtml(pair);
     var verdictLine;
     if (pair.score === 0) verdictLine = '8가지가 모두 같아요. 그래도 규칙을 적어 두면 나중에 덜 부딪혀요.';
     else verdictLine = '가장 크게 부딪히는 곳은 ' + pair.top.map(function (it) { return it.area.nav; }).join(', ') + ' 3곳이에요. 아래에서 규칙을 골라 보세요.';
@@ -531,16 +593,19 @@
     return '<div class="result" id="result-view">' +
       '<div class="result-head">' +
       '<p class="kicker">2인 충돌 진단 · 방 규칙 합의서</p>' +
-      '<h2>우리 방 규칙 합의서가 나왔어요</h2>' +
-      '<div class="verdict"><div class="verdict-score"><span class="num" id="verdict-score">' + pair.score + '</span> / 100</div>' +
+      '<div class="result-title-row"><h2>우리 방 규칙 합의서가 나왔어요</h2><span class="stamp-mark" aria-hidden="true">반씩</span></div>' +
+      '<div class="result-top">' +
+      '<div class="verdict"><div class="verdict-score"><span class="num" id="verdict-score">' + pair.score + '</span><span class="den"> / 100</span></div>' +
       '<div class="verdict-band" id="verdict-band">' + esc(pair.band) + '</div>' +
       '<p class="verdict-line">' + esc(verdictLine) + '</p></div>' +
+      '<div class="result-plan" id="result-plan" aria-label="부딪히는 3곳을 표시한 방 평면도">' + PLAN_SVG + '</div>' +
+      '</div>' +
       '<div class="names">' +
       '<label class="name-field" for="name-1">첫 번째 사람 (서명 1)<input id="name-1" type="text" maxlength="14" data-name="a" value="' + esc(app.names.a) + '"></label>' +
       '<label class="name-field" for="name-2">두 번째 사람 (서명 2)<input id="name-2" type="text" maxlength="14" data-name="b" value="' + esc(app.names.b) + '"></label>' +
       '</div>' +
       '</div>' +
-      '<h3 class="area-sub" style="margin-top:18px">충돌 포인트 3줄 요약</h3>' +
+      '<h3 class="summary-head">충돌 포인트 3줄 요약</h3>' +
       '<ol class="summary-list" id="conflict-summary">' + summary + '</ol>' +
       dataStatusHtml() +
       topHtml +
@@ -714,8 +779,8 @@
   }
 
   /* ------------------------------------------------------------ contract PNG (canvas) */
-  var PAPER = '#F4F2EC', INK = '#1F1F1D', MUTED = '#5C5A53', HAIR = '#D5D2C9', STAMP = '#9C4433';
-  var FONT_SERIF = '"Noto Serif KR", "Noto Serif CJK KR", "Nanum Myeongjo", "AppleMyungjo", Georgia, serif';
+  var PAPER = '#FAF9F6', PAPER2 = '#F1EFE8', INK = '#181816', MUTED = '#5F5C55', HAIR = '#DDDAD2', STAMP = '#B03A2E', TEAL = '#1F5C58';
+  var FONT_SERIF = '"Hahmlet", "Noto Serif KR", "Noto Serif CJK KR", "Nanum Myeongjo", "AppleMyungjo", Georgia, serif';
   var FONT_SANS = '"Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif';
 
   function wrapCanvas(ctx, text, maxWidth) {
@@ -746,7 +811,6 @@
   function paintContract(ctx, H) {
     var W = 1080, pad = 84;
     ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, H);
-    ctx.strokeStyle = HAIR; ctx.lineWidth = 2; ctx.strokeRect(36, 36, W - 72, H - 72);
 
     var pair = currentPair();
     var score = pair ? pair.score : 0;
@@ -755,57 +819,69 @@
     var n1 = (app.names.a || '룸메').trim() || '룸메';
     var n2 = (app.names.b || '나').trim() || '나';
     var week = (app.snapshot && app.snapshot.week_start) || META.week || '';
-    var y = 104;
+    var y = 64;
 
-    // header row
+    // top header row + thick ink rule
     ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = MUTED; ctx.font = '26px ' + FONT_SANS; ctx.textAlign = 'left';
-    ctx.fillText('반씩 살기 · ' + dateKo(today), pad, y);
-    ctx.textAlign = 'right';
-    ctx.fillText('GenRank 실측 ' + week + ' 기준', W - pad, y);
+    ctx.fillStyle = INK; ctx.font = '700 27px ' + FONT_SANS; ctx.textAlign = 'left';
+    ctx.fillText('반씩 살기', pad, y);
+    ctx.fillStyle = MUTED; ctx.font = '23px ' + FONT_SANS; ctx.textAlign = 'right';
+    ctx.fillText(dateKo(today) + ' · GenRank 실측 ' + week + ' 기준', W - pad, y);
     ctx.textAlign = 'left';
-    y += 34;
-    ctx.strokeStyle = HAIR; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke();
-    y += 86;
+    ctx.strokeStyle = INK; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(pad, 86); ctx.lineTo(W - pad, 86); ctx.stroke();
+    y = 190;
 
-    // title
-    ctx.fillStyle = INK; ctx.font = '600 68px ' + FONT_SERIF; ctx.textAlign = 'left';
+    // title + red 반씩 stamp (rotated square seal)
+    ctx.fillStyle = INK; ctx.font = '900 84px ' + FONT_SERIF; ctx.textAlign = 'left';
     ctx.fillText('방 규칙 합의서', pad, y);
-    // half mark at right
-    var hx = W - pad - 30, hy = y - 44, hr = 24;
-    ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.strokeRect(hx - hr, hy - hr, hr * 2, hr * 2);
-    ctx.beginPath(); ctx.arc(hx, hy, hr, Math.PI / 2, Math.PI * 1.5); ctx.closePath(); ctx.fillStyle = INK; ctx.fill();
-    y += 54;
-    ctx.fillStyle = MUTED; ctx.font = '28px ' + FONT_SANS;
-    ctx.fillText('기숙사·자취 첫 입주 전날 밤, 둘이 3분 만에 쓰는 방 규칙 합의서', pad, y);
-    y += 50;
+    ctx.save();
+    ctx.translate(W - pad - 56, y - 34);
+    ctx.rotate(-0.09);
+    ctx.strokeStyle = STAMP; ctx.lineWidth = 4; ctx.strokeRect(-42, -42, 84, 84);
+    ctx.fillStyle = STAMP; ctx.font = '900 32px ' + FONT_SERIF; ctx.textAlign = 'center';
+    ctx.fillText('반씩', 0, 11);
+    ctx.restore();
+    ctx.textAlign = 'left';
+    y += 48;
+    ctx.fillStyle = MUTED; ctx.font = '600 29px ' + FONT_SERIF;
+    ctx.fillText('입주 전날 밤, 둘이 3분 만에 끝내는 방 규칙 합의서', pad, y);
+    y += 56;
 
     // intro paragraph
-    ctx.fillStyle = INK; ctx.font = '28px ' + FONT_SANS;
+    ctx.fillStyle = INK; ctx.font = '27px ' + FONT_SANS;
     var intro = '아래 두 사람은 함께 사는 방에서 지킬 규칙을 다음과 같이 정하고, 서로 존중하며 지키기로 한다.';
     var introLines = wrapCanvas(ctx, intro, W - pad * 2);
-    for (var i = 0; i < introLines.length; i++) { ctx.fillText(introLines[i], pad, y); y += 40; }
-    y += 18;
+    for (var i = 0; i < introLines.length; i++) { ctx.fillText(introLines[i], pad, y); y += 39; }
+    y += 22;
 
-    // verdict block
-    ctx.fillStyle = PAPER; ctx.fillRect(pad, y - 30, W - pad * 2, 122);
+    // verdict block — thick top rule, big Hahmlet score
     ctx.strokeStyle = INK; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(pad, y - 30); ctx.lineTo(W - pad, y - 30); ctx.stroke();
-    ctx.fillStyle = INK; ctx.font = '600 40px ' + FONT_SERIF;
-    ctx.fillText('생활 패턴 차이 ' + score + ' / 100 · ' + band, pad, y + 30);
-    ctx.fillStyle = MUTED; ctx.font = '26px ' + FONT_SANS;
-    ctx.fillText('가장 크게 부딪히는 곳: ' + (pair ? pair.top.map(function (t) { return t.area.nav; }).join(', ') : ''), pad, y + 74);
-    y += 130;
+    ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke();
+    y += 54;
+    ctx.fillStyle = INK; ctx.font = '800 43px ' + FONT_SERIF;
+    ctx.fillText('생활 패턴 차이 ' + score + ' / 100 · ' + band, pad, y);
+    y += 44;
+    ctx.fillStyle = MUTED; ctx.font = '25px ' + FONT_SANS;
+    ctx.fillText('가장 크게 부딪히는 곳: ' + (pair ? pair.top.map(function (t) { return t.area.nav; }).join(', ') : ''), pad, y);
+    y += 58;
 
-    // conflict summary 3 lines
-    ctx.fillStyle = MUTED; ctx.font = '24px ' + FONT_SANS;
-    ctx.fillText('충돌 포인트', pad, y); y += 40;
-    ctx.fillStyle = INK; ctx.font = '28px ' + FONT_SANS;
+    // conflict summary 3 lines — stamp-red numbered badges, weight by distance
+    ctx.fillStyle = MUTED; ctx.font = '700 23px ' + FONT_SANS;
+    ctx.fillText('충돌 포인트', pad, y); y += 42;
     if (pair) {
       for (var t = 0; t < pair.top.length; t++) {
-        var lines = wrapCanvas(ctx, (t + 1) + '. ' + pair.top[t].line, W - pad * 2 - 20);
-        for (var l = 0; l < lines.length; l++) { ctx.fillText(lines[l], pad + 14, y); y += 38; }
+        var hot = pair.top[t].dist >= 50;
+        ctx.fillStyle = hot ? STAMP : PAPER2;
+        ctx.fillRect(pad, y - 29, 30, 30);
+        ctx.fillStyle = hot ? PAPER : MUTED;
+        ctx.font = '700 20px ' + FONT_SANS; ctx.textAlign = 'center';
+        ctx.fillText(String(t + 1), pad + 15, y - 8);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = INK; ctx.font = (hot ? '700 ' : '') + '28px ' + FONT_SANS;
+        var lines = wrapCanvas(ctx, pair.top[t].line, W - pad * 2 - 46);
+        for (var l = 0; l < lines.length; l++) { ctx.fillText(lines[l], pad + 46, y); y += 39; }
+        y += 10;
       }
     }
     y += 22;
@@ -813,9 +889,9 @@
     // agreed rules (all 8)
     ctx.strokeStyle = HAIR; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke();
-    y += 46;
-    ctx.fillStyle = MUTED; ctx.font = '24px ' + FONT_SANS;
-    ctx.fillText('합의한 규칙', pad, y); y += 42;
+    y += 48;
+    ctx.fillStyle = MUTED; ctx.font = '700 23px ' + FONT_SANS;
+    ctx.fillText('합의한 규칙', pad, y); y += 44;
     ctx.fillStyle = INK; ctx.font = '28px ' + FONT_SANS;
     for (var a = 0; a < AREAS.length; a++) {
       var area = AREAS[a];
@@ -831,44 +907,47 @@
     y += 16;
 
     // signatures
-    ctx.strokeStyle = HAIR; ctx.lineWidth = 2;
+    ctx.strokeStyle = INK; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke();
-    y += 44;
-    ctx.fillStyle = MUTED; ctx.font = '24px ' + FONT_SANS;
-    ctx.fillText('서명 — 위 내용을 함께 지키기로 한다.', pad, y); y += 26;
-    var boxW = Math.floor((W - pad * 2 - 36) / 2), boxH = 168, by = y + 6;
+    y += 46;
+    ctx.fillStyle = MUTED; ctx.font = '700 23px ' + FONT_SANS;
+    ctx.fillText('서명 — 위 내용을 함께 지키기로 한다.', pad, y); y += 28;
+    var boxW = Math.floor((W - pad * 2 - 36) / 2), boxH = 176, by = y + 6;
     var names = [n1, n2];
     for (var s = 0; s < 2; s++) {
       var bx = pad + s * (boxW + 36);
-      ctx.strokeStyle = INK; ctx.lineWidth = 2;
+      ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
       ctx.strokeRect(bx, by, boxW, boxH);
-      ctx.fillStyle = MUTED; ctx.font = '22px ' + FONT_SANS;
-      ctx.fillText('서명자 ' + (s + 1), bx + 22, by + 38);
-      ctx.fillStyle = INK; ctx.font = '600 40px ' + FONT_SERIF;
-      ctx.fillText(names[s], bx + 22, by + 92);
+      ctx.fillStyle = MUTED; ctx.font = '21px ' + FONT_SANS;
+      ctx.fillText('서명자 ' + (s + 1), bx + 24, by + 40);
+      ctx.fillStyle = INK; ctx.font = '800 42px ' + FONT_SERIF;
+      ctx.fillText(names[s], bx + 24, by + 98);
       ctx.strokeStyle = MUTED; ctx.lineWidth = 2;
       ctx.setLineDash([6, 6]);
-      ctx.beginPath(); ctx.moveTo(bx + 22, by + 138); ctx.lineTo(bx + boxW - 24, by + 138); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(bx + 24, by + 144); ctx.lineTo(bx + boxW - 24, by + 144); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = MUTED; ctx.font = '22px ' + FONT_SANS;
+      ctx.fillStyle = MUTED; ctx.font = '21px ' + FONT_SANS;
       ctx.textAlign = 'right';
-      ctx.fillText('서명', bx + boxW - 26, by + 128);
-      ctx.textAlign = 'left';
-      // stamp circle
-      ctx.strokeStyle = STAMP; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(bx + boxW - 58, by + 62, 30, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = STAMP; ctx.font = '600 22px ' + FONT_SERIF; ctx.textAlign = 'center';
-      ctx.fillText('반씩', bx + boxW - 58, by + 70);
+      ctx.fillText('서명', bx + boxW - 28, by + 134);
+      // red circular stamp, slightly rotated
+      ctx.save();
+      ctx.translate(bx + boxW - 62, by + 62);
+      ctx.rotate(-0.14);
+      ctx.strokeStyle = STAMP; ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.arc(0, 0, 31, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = STAMP; ctx.font = '900 23px ' + FONT_SERIF; ctx.textAlign = 'center';
+      ctx.fillText('반씩', 0, 8);
+      ctx.restore();
       ctx.textAlign = 'left';
     }
     by += boxH;
-    y = by + 36;
+    y = by + 40;
 
     // footer
-    ctx.fillStyle = MUTED; ctx.font = '22px ' + FONT_SANS;
+    ctx.fillStyle = MUTED; ctx.font = '21px ' + FONT_SANS;
     ctx.fillText('반씩 살기 · 이 합의서는 이 기기에서만 만들어졌어요. 출처: GenRank.com (' + week + ' 측정 주)', pad, y);
     y += 30;
-    return y + 54;
+    return y + 56;
   }
 
   function drawContract() {
@@ -1190,7 +1269,9 @@
     appEl.addEventListener('change', onChange);
     appEl.addEventListener('input', onInput);
   }
+  if (homeEl) homeEl.addEventListener('click', onHomeClick);
   window.addEventListener('hashchange', route);
   route();
+  applyHeroPreset(app.heroPreset);
   loadSnapshot();
 })();

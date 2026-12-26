@@ -116,6 +116,152 @@ def fmt_score(x) -> str:
     return f"{x:.1f}"
 
 
+# ---------------------------------------------------------------- conflict math (mirrors src/app.js)
+def _round_half_up(x: float) -> int:
+    return int(x + 0.5)
+
+
+def _fmt_hours(d: float) -> str:
+    h = int(d + 1e-9)
+    m = int(round((d - h) * 60))
+    return f"{h}시간 {m}분" if m else f"{h}시간"
+
+
+def pair_line(area: dict, ia: int, ib: int) -> str:
+    sa = area["options"][ia]["short"]
+    sb = area["options"][ib]["short"]
+    if ia == ib:
+        return f"{area['title']} — 둘 다 '{sa}'로 같아요"
+    if area["id"] == "sleep":
+        d = abs(area["options"][ia]["axis"] - area["options"][ib]["axis"])
+        return f"취침 시간 {_fmt_hours(d)} 차 — '{sa}' vs '{sb}'"
+    if area["id"] == "temp":
+        dt = _round_half_up(abs(area["options"][ia]["axis"] - area["options"][ib]["axis"]))
+        return f"희망 온도 {dt}°C 차 — {sa} vs {sb}"
+    return f"{area['title']} — '{sa}' vs '{sb}'"
+
+
+def compute_pair(content: dict, a_arr: list, b_arr: list) -> dict:
+    areas = content["areas"]
+    weights = content["weights"]
+    items = []
+    for k, area in enumerate(areas):
+        ia = (a_arr[k] or 1) - 1
+        ib = (b_arr[k] or 1) - 1
+        axes = [o["axis"] for o in area["options"]]
+        mn, mx = min(axes), max(axes)
+        dist = 0 if mx == mn else _round_half_up(abs(axes[ia] - axes[ib]) / (mx - mn) * 100)
+        w = weights.get(area["id"], 1)
+        items.append({"area": area, "idx": k, "dist": dist, "ia": ia, "ib": ib,
+                      "line": pair_line(area, ia, ib), "weighted": dist * w})
+    wsum = sum(weights.get(it["area"]["id"], 1) for it in items)
+    score = _round_half_up(sum(it["weighted"] for it in items) / wsum)
+    ordered = sorted(items, key=lambda it: (-it["weighted"], it["idx"]))
+    if score <= 15:
+        band = "거의 똑같아요 — 규칙 없이도 잘 맞는 사이"
+    elif score <= 35:
+        band = "조금만 맞추면 편한 사이"
+    elif score <= 60:
+        band = "규칙이 필요한 사이"
+    else:
+        band = "합의서가 꼭 필요한 사이"
+    return {"score": score, "band": band, "items": items, "top": ordered[:3]}
+
+
+def summary_li(it: dict) -> str:
+    strong = it["dist"] >= 50
+    cls = "is-strong" if strong else "is-mild"
+    tag = "tag tag-hot" if strong else "tag tag-mute"
+    return (f'<li class="{cls}"><span class="{tag}">{esc(it["area"]["nav"])}</span>'
+            f'<span class="sum-line">{esc(it["line"])}</span></li>')
+
+
+def floor_plan_svg(hot_ids=None) -> str:
+    """Hand-drawn SVG floor plan of a two-person room. Each conflict area is a <g data-zone>
+    group that app.js toggles with .is-hot (stamp red #B03A2E). hot_ids bakes the initial
+    highlighted zones into the static HTML (for the default sample roommate)."""
+    svg = """<svg class="plan" viewBox="0 0 440 330" role="img" aria-label="우리 방 평면도 — 부딪히는 구역 3곳을 붉은색으로 표시">
+<title>우리 방 평면도</title>
+<path class="plan-wall" d="M100 306 H24 V24 H416 V306 H54"/>
+<line class="plan-wall" x1="54" y1="306" x2="54" y2="264"/>
+<path class="plan-door" d="M54 264 A42 42 0 0 1 96 306"/>
+<g class="zone" data-zone="temp">
+  <rect class="zone-bg" x="96" y="24" width="316" height="46"/>
+  <rect class="plan-obj" x="112" y="18" width="80" height="10"/>
+  <line class="plan-thin" x1="112" y1="23" x2="192" y2="23"/>
+  <text class="plan-caption" x="152" y="46" text-anchor="middle">창문</text>
+  <rect class="plan-obj" x="308" y="30" width="84" height="22"/>
+  <path class="plan-thin" d="M318 58 q6 -4 12 0 t12 0 M344 58 q6 -4 12 0 t12 0 M370 58 q6 -4 12 0 t12 0"/>
+  <text class="plan-caption" x="350" y="45" text-anchor="middle">에어컨</text>
+  <g class="zone-tag"><rect x="204" y="36" width="58" height="18"/><text x="233" y="49.5">냉난방</text></g>
+</g>
+<g class="zone" data-zone="sleep">
+  <rect class="zone-bg" x="30" y="72" width="104" height="126"/>
+  <rect class="zone-bg" x="306" y="72" width="104" height="126"/>
+  <rect class="plan-obj" x="34" y="96" width="72" height="96"/>
+  <rect class="plan-obj" x="38" y="100" width="64" height="22"/>
+  <line class="plan-thin" x1="34" y1="130" x2="106" y2="130"/>
+  <text class="plan-caption" x="70" y="172" text-anchor="middle">침대 1</text>
+  <circle class="plan-obj" cx="122" cy="108" r="7"/>
+  <line class="plan-thin" x1="114" y1="122" x2="130" y2="122"/>
+  <rect class="plan-obj" x="334" y="96" width="72" height="96"/>
+  <rect class="plan-obj" x="338" y="100" width="64" height="22"/>
+  <line class="plan-thin" x1="334" y1="130" x2="406" y2="130"/>
+  <text class="plan-caption" x="370" y="172" text-anchor="middle">침대 2</text>
+  <circle class="plan-obj" cx="318" cy="108" r="7"/>
+  <line class="plan-thin" x1="310" y1="122" x2="326" y2="122"/>
+  <g class="zone-tag"><rect x="34" y="76" width="68" height="18"/><text x="68" y="89.5">수면·조명</text></g>
+</g>
+<g class="zone" data-zone="budget">
+  <rect class="zone-bg" x="170" y="72" width="100" height="60"/>
+  <rect class="plan-obj" x="178" y="98" width="84" height="26"/>
+  <line class="plan-thin" x1="178" y1="111" x2="262" y2="111"/>
+  <text class="plan-caption" x="220" y="115" text-anchor="middle">공용 선반</text>
+  <g class="zone-tag"><rect x="178" y="76" width="44" height="18"/><text x="200" y="89.5">예산</text></g>
+</g>
+<g class="zone" data-zone="clean">
+  <rect class="zone-bg" x="138" y="134" width="164" height="64"/>
+  <text class="plan-ghost" x="220" y="172" text-anchor="middle">공용 바닥</text>
+  <g class="zone-tag"><rect x="142" y="137" width="44" height="18"/><text x="164" y="150.5">청소</text></g>
+</g>
+<g class="zone" data-zone="noise">
+  <rect class="zone-bg" x="30" y="204" width="104" height="48"/>
+  <rect class="plan-obj" x="38" y="228" width="80" height="18"/>
+  <rect class="plan-obj" x="46" y="230" width="14" height="14"/>
+  <circle class="plan-thin" cx="53" cy="237" r="4"/>
+  <path class="plan-thin" d="M66 232 q5 5 0 10 M71 229 q8 8 0 16"/>
+  <g class="zone-tag"><rect x="34" y="207" width="44" height="18"/><text x="56" y="220.5">소음</text></g>
+</g>
+<g class="zone" data-zone="chores">
+  <rect class="zone-bg" x="146" y="204" width="164" height="68"/>
+  <rect class="plan-obj" x="168" y="228" width="28" height="20"/>
+  <line class="plan-thin" x1="164" y1="228" x2="200" y2="228"/>
+  <rect class="plan-obj" x="260" y="228" width="28" height="20"/>
+  <line class="plan-thin" x1="261" y1="229" x2="287" y2="247"/>
+  <line class="plan-thin" x1="287" y1="229" x2="261" y2="247"/>
+  <text class="plan-caption" x="182" y="262" text-anchor="middle">쓰레기통</text>
+  <text class="plan-caption" x="274" y="262" text-anchor="middle">빨래 바구니</text>
+  <g class="zone-tag"><rect x="150" y="207" width="80" height="18"/><text x="190" y="220.5">빨래·쓰레기</text></g>
+</g>
+<g class="zone" data-zone="food">
+  <rect class="zone-bg" x="322" y="204" width="88" height="68"/>
+  <rect class="plan-obj" x="334" y="228" width="64" height="20"/>
+  <rect class="plan-obj" x="356" y="214" width="16" height="12"/>
+  <path class="plan-thin" d="M359 214 q5 -6 10 0"/>
+  <text class="plan-caption" x="366" y="262" text-anchor="middle">배달 탁자</text>
+  <g class="zone-tag"><rect x="326" y="207" width="44" height="18"/><text x="348" y="220.5">야식</text></g>
+</g>
+<g class="zone" data-zone="guest">
+  <rect class="zone-bg" x="30" y="256" width="104" height="46"/>
+  <rect class="plan-obj plan-mat" x="44" y="282" width="76" height="14"/>
+  <g class="zone-tag"><rect x="34" y="259" width="66" height="18"/><text x="67" y="272.5">손님·귀가</text></g>
+</g>
+</svg>"""
+    for zid in (hot_ids or []):
+        svg = svg.replace(f'<g class="zone" data-zone="{zid}">', f'<g class="zone is-hot" data-zone="{zid}">')
+    return svg
+
+
 class Site:
     def __init__(self, snapshot: dict, content: dict):
         self.snapshot = snapshot
@@ -165,6 +311,9 @@ class Site:
 <meta name="twitter:description" content="{esc(desc)}">
 <meta name="twitter:image" content="{esc(og_url)}">
 <link rel="icon" href="{prefix}favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@600;700;800;900&amp;display=swap">
 <link rel="stylesheet" href="{prefix}assets/styles.css">
 {extra}"""
 
@@ -219,15 +368,20 @@ class Site:
     def home_body(self) -> str:
         c = self.content
         brand = c["brand"]
-        presets_html = []
-        for p in c["presets"]:
-            presets_html.append(
-                f'<a class="preset" id="preset-{esc(p["id"])}" href="#demo={esc(p["id"])}">'
+        presets = c["presets"]
+        hero_preset = next((p for p in presets if p["id"] == "owl"), presets[0])
+        hero_pair = compute_pair(c, c["baseline"]["answers"], hero_preset["answers"])
+        preset_buttons = []
+        for p in presets:
+            on = p["id"] == hero_preset["id"]
+            preset_buttons.append(
+                f'<button type="button" class="preset{" is-active" if on else ""}" id="preset-{esc(p["id"])}" '
+                f'data-preset="{esc(p["id"])}" aria-pressed="{"true" if on else "false"}">'
                 f'<span class="preset-tag">{esc(p["tag"])}</span>'
-                f'<span class="preset-name">{esc(p["name"])}</span>'
-                f'<span class="preset-desc">{esc(p["desc"])}</span>'
-                f'<span class="preset-go">10초 결과 보기</span></a>'
+                f'<span class="preset-name">{esc(p["name"])}</span></button>'
             )
+        hero_summary = "".join(summary_li(it) for it in hero_pair["top"])
+        plan = floor_plan_svg([it["area"]["id"] for it in hero_pair["top"]])
         sit_html = []
         for a in self.areas:
             sit_html.append(
@@ -255,30 +409,35 @@ class Site:
             ],
             "presets": c["presets"],
             "baseline": c["baseline"],
+            "planSvg": floor_plan_svg(),
             "meta": {"week": self.week, "edition": self.edition, "methodology": self.method,
                      "snapshotUrl": "data/snapshot.json", "basePath": self.base_path},
         }
         inline = json.dumps(app_state, ensure_ascii=False).replace("</", "<\\/")
         return f"""<div id="home-view">
 <section class="hero">
-  <div class="wrap hero-in">
-    <p class="kicker">기숙사 · 자취 첫 입주 전날 밤</p>
-    <h1 class="hero-title">반씩 살기</h1>
-    <p class="hero-sub">둘이 3분 만에 쓰는 방 규칙 합의서</p>
-    <p class="hero-line">{esc(brand["oneLiner"])}</p>
-    <div class="hero-actions">
-      <a class="btn btn-primary" id="start-btn" href="#start">내 답 고르기 시작 · 3분</a>
-      <a class="btn" href="#board">이번 달 체크판</a>
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <p class="kicker">기숙사 · 자취 첫 입주 전날 밤</p>
+      <h1 class="hero-title">반씩 살기</h1>
+      <p class="hero-sub">입주 전날 밤, 둘이 3분 만에 끝내는 방 규칙 합의서</p>
+      <p class="hero-line">{esc(brand["oneLiner"])}</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" id="start-btn" href="#start">내 답 고르기 시작 · 3분</a>
+        <a class="btn" href="#board">이번 달 체크판</a>
+      </div>
+      <p class="hero-note">로그인 없이, 답은 링크에만 담겨요.</p>
     </div>
-    <p class="hero-note">로그인 없이, 답은 링크에만 담겨요.</p>
-  </div>
-</section>
-
-<section class="block" id="demo">
-  <div class="wrap">
-    <h2>혼자 10초 만에 체험하기</h2>
-    <p class="lead">질문에 답하지 않아도 돼요. 샘플 룸메 3명 중 하나를 고르면 내 기본 답과 비교한 결과 화면으로 바로 넘어가요.</p>
-    <div class="presets">{''.join(presets_html)}</div>
+    <div class="hero-demo" id="hero-demo">
+      <p class="kicker hero-demo-kicker">혼자 10초 만에 체험하기 — 샘플 룸메를 눌러 보세요</p>
+      <div class="hero-plan" id="hero-plan">{plan}</div>
+      <div class="hero-presets" role="group" aria-label="샘플 룸메 고르기">{''.join(preset_buttons)}</div>
+      <div class="hero-readout" aria-live="polite">
+        <p class="hero-score-row"><span class="hero-score" id="hero-score">{hero_pair["score"]}</span><span class="hero-score-den"> / 100</span><span class="hero-band" id="hero-band">{esc(hero_pair["band"])}</span></p>
+        <ol class="hero-summary" id="hero-summary">{hero_summary}</ol>
+        <p class="hero-open"><a class="btn btn-primary" id="agree-open" href="#demo={esc(hero_preset["id"])}">이 룸메와 합의서 열기</a></p>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -684,9 +843,9 @@ class Site:
         # favicon
         (DIST / "favicon.svg").write_text(
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
-            '<rect width="64" height="64" rx="12" fill="#F4F2EC"/>'
-            '<rect x="12" y="12" width="40" height="40" rx="3" fill="none" stroke="#1F1F1D" stroke-width="3"/>'
-            '<path d="M32 12 A20 20 0 0 0 32 52 Z" fill="#1F1F1D"/>'
+            '<rect width="64" height="64" fill="#FAF9F6"/>'
+            '<rect x="12" y="12" width="40" height="40" fill="none" stroke="#181816" stroke-width="3"/>'
+            '<path d="M32 12 A20 20 0 0 0 32 52 Z" fill="#181816"/>'
             '</svg>\n', encoding="utf-8")
         # .nojekyll
         (DIST / ".nojekyll").write_text("", encoding="utf-8")

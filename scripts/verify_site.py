@@ -10,6 +10,8 @@ Checks
   * zero emoji, zero CSS gradients
   * sitemap.xml completeness + robots.txt
   * snapshot structure (GenRank.com API v2, 2026-12-20 week, 6 categories x 8 brands x 3 questions)
+  * v16.1 design: 2-column interactive hero + floor plan SVG (8 zones, 3 stamp-red hot zones), 3 sample
+    roommate switcher buttons, print-menu CSS (paper/ink/stamp/teal, 0 shadow, 0 rounded card, Hahmlet)
 """
 from __future__ import annotations
 
@@ -220,6 +222,19 @@ def main() -> int:
 
     css = (DIST / "assets" / "styles.css").read_text(encoding="utf-8")
     check("zero gradients in CSS", "gradient" not in css.lower())
+    check("zero box-shadow in CSS", "box-shadow" not in css.lower())
+    radii = re.findall(r"border-radius:\s*([^;]+);", css)
+    check("no rounded card corners (border-radius 0 only)",
+          len(radii) > 0 and all(v.strip() in ("0", "0px") for v in radii), radii[:5])
+    check("v16.1 palette tokens (paper/ink/stamp/teal)",
+          all(tok in css for tok in ["--paper: #FAF9F6", "--ink: #181816", "--stamp: #B03A2E", "--teal: #1F5C58"]))
+    check("display font Hahmlet with Korean serif fallback",
+          '"Hahmlet", "Noto Serif KR"' in css and '"Noto Serif CJK KR"' in css)
+    check("every page links Google Fonts Hahmlet (display=swap)",
+          all("fonts.googleapis.com/css2?family=Hahmlet" in p.read_text(encoding="utf-8")
+              and "display=swap" in p.read_text(encoding="utf-8") for p in html_files))
+    check("floor plan zone styling: stamp-red .zone.is-hot states",
+          ".zone.is-hot .zone-bg" in css and ".zone.is-hot .zone-tag rect" in css)
     app_js = (DIST / "assets" / "app.js").read_text(encoding="utf-8")
     check("zero emoji in app.js", not EMOJI_RE.search(app_js))
     check("app.js has no network call other than data/snapshot.json fetch",
@@ -268,6 +283,25 @@ def main() -> int:
     check("home is static content (no JS required): hero + 8 situations + 6 categories in HTML",
           home.count("sit-link") == 8 and home.count("cat-link") == 6)
     check("home has inline app state JSON (bs-state)", 'id="bs-state"' in home)
+    check("home has inline app state with planSvg template", '"planSvg"' in home.split('<script id="bs-state"')[1])
+
+    # ---------- v16.1 interactive hero (static HTML, before the bs-state JSON)
+    hero = home.split('<script id="bs-state"')[0]
+    check("hero subtitle v16.1 copy", "입주 전날 밤, 둘이 3분 만에 끝내는 방 규칙 합의서" in hero)
+    check("hero floor plan SVG with 8 conflict zones", 'id="hero-plan"' in hero and hero.count("data-zone=") == 8)
+    hero_hot = re.findall(r'class="zone is-hot" data-zone="([a-z]+)"', hero)
+    check("hero plan statically highlights the default sample (sleep, noise, guest)",
+          hero_hot == ["sleep", "noise", "guest"], hero_hot)
+    check("hero has 3 sample roommate switcher buttons",
+          hero.count("data-preset=") == 3 and all(f'id="preset-{pid}"' in hero for pid in ("owl", "clean", "delivery")))
+    check("hero readout shows default score 44 / 100 + band + 3-line summary",
+          'id="hero-score">44<' in hero and 'id="hero-band"' in hero
+          and hero.count('<li class=') == 3 and 'id="hero-summary"' in hero)
+    check("hero has one-tap 합의서 열기 link to #demo=owl", 'id="agree-open"' in hero and 'href="#demo=owl"' in hero)
+    check("hero keeps both primary actions (내 답 고르기 시작 / 이번 달 체크판)",
+          'id="start-btn"' in hero and 'href="#board"' in hero)
+    check("hero plan contains all 8 area zone labels",
+          all(lbl in hero for lbl in ["냉난방", "수면·조명", "예산", "청소", "소음", "빨래·쓰레기", "야식", "손님·귀가"]))
 
     sit = (DIST / "situations" / "sleep.html").read_text(encoding="utf-8")
     check("situation page has FAQ JSON-LD", '"@type": "FAQPage"' in sit and "application/ld+json" in sit)
@@ -295,9 +329,11 @@ def main() -> int:
         check("README: zero emoji", not EMOJI_RE.search(rt), EMOJI_RE.findall(rt)[:3])
         check("README: no API key token", re.search(r"grk_[A-Za-z0-9_\-]{8,}", rt) is None)
         for needle in ["서비스 요약표", "`GenRank 실측` vs `사용자 입력`", "호출한 GenRank API", "오류 처리 코드 스니펫",
-                       "verify_site.py` **87/87", "test_playwright.py` **156/156"]:
+                       "verify_site.py` **107/107", "test_playwright.py` **174/174"]:
             check(f"README contains: {needle}", needle in rt)
-        for shot in ["v16-home-desktop.png", "v16-home-mobile.png", "v16-result-agreement.png",
+        for shot in ["v16-1-home-desktop.png", "v16-1-home-mobile.png", "v16-1-result-agreement.png",
+                     "v16-1-exported-contract.png", "v16-1-error-fallback.png",
+                     "v16-home-desktop.png", "v16-home-mobile.png", "v16-result-agreement.png",
                      "v16-exported-contract.png", "v16-error-fallback.png"]:
             check(f"README embeds docs/screenshots/{shot}",
                   f"docs/screenshots/{shot}" in rt and (ROOT / "docs" / "screenshots" / shot).is_file())

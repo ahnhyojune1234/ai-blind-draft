@@ -5,7 +5,8 @@ Run (needs playwright + chromium):
     python3 scripts/test_playwright.py
 
 Covers:
-  * desktop home: title/hero/one-liner, 3 sample roommate presets, 8 situations, 6 GenRank categories,
+  * desktop home: title/hero/one-liner, v16.1 2-column interactive hero (floor plan SVG + 3 sample
+    roommate switchers updating score/summary/hot zones + 합의서 열기), 8 situations, 6 GenRank categories,
     first-viewport layout, zero JS errors, no horizontal overflow
   * full 2-person flow over URL hash: my answers → #share → copy link (clipboard) → roommate opens
     #me= link → their 8 answers → result: conflict score, 3-line summary, top-3 area cards,
@@ -144,8 +145,10 @@ def main() -> int:
         check("desktop home: zero JS errors on load", not errs, errs)
         check("desktop home: title", "반씩 살기" in page.title() and "방 규칙 합의서" in page.title(), page.title())
         check("desktop home: h1 = 반씩 살기", page.inner_text(".hero-title").strip() == "반씩 살기")
-        check("desktop home: subtitle 3분 방 규칙 합의서",
-              "둘이 3분 만에 쓰는 방 규칙 합의서" in page.inner_text(".hero-sub"), page.inner_text(".hero-sub"))
+        check("desktop home: subtitle v16.1 copy",
+              "입주 전날 밤, 둘이 3분 만에 끝내는 방 규칙 합의서" in page.inner_text(".hero-sub"), page.inner_text(".hero-sub"))
+        check("desktop home: footer keeps tagline 둘이 3분 만에 쓰는 방 규칙 합의서",
+              "둘이 3분 만에 쓰는 방 규칙 합의서" in page.inner_text(".site-foot"))
         check("desktop home: one-line explainer visible",
               "생활 패턴 8가지" in page.inner_text(".hero-line") and "서명란 있는 방 규칙 합의서" in page.inner_text(".hero-line"))
         check("desktop home: start button in first viewport",
@@ -159,6 +162,50 @@ def main() -> int:
         check("desktop home: 6 GenRank category links", page.locator(".cat-link").count() == 6)
         check("desktop home: static content shows GenRank week 2026-12-20", "2026-12-20" in page.inner_text("#data"))
         no_overflow(page, "desktop home")
+
+        # ---- v16.1 interactive hero: floor plan + sample roommate switcher
+        copy_box = page.locator(".hero-copy").bounding_box()
+        demo_box = page.locator(".hero-demo").bounding_box()
+        check("hero: 2-column layout on desktop (copy left, interactive demo right)",
+              demo_box["x"] >= copy_box["x"] + copy_box["width"] - 1 and abs(demo_box["y"] - copy_box["y"]) < 60,
+              (copy_box, demo_box))
+        check("hero: floor plan SVG visible with 8 zones and 3 hot zones (sleep, noise, guest)",
+              page.locator("#hero-plan svg").is_visible() and page.locator("#hero-plan .zone").count() == 8
+              and page.eval_on_selector_all("#hero-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["sleep", "noise", "guest"])
+        check("hero: default score 44 / 100 + band + 3-line summary",
+              page.inner_text("#hero-score").strip() == "44" and "규칙이 필요한 사이" in page.inner_text("#hero-band")
+              and page.locator("#hero-summary li").count() == 3)
+        open_box = page.locator("#agree-open").bounding_box()
+        check("hero: agree CTA points to #demo=owl and sits inside the first 800px viewport",
+              page.get_attribute("#agree-open", "href") == "#demo=owl" and open_box["y"] + open_box["height"] <= 800,
+              open_box)
+        first_summary = page.inner_text("#hero-summary")
+        page.click("#preset-clean")
+        page.wait_for_timeout(80)
+        check("hero: 깔끔주의 switch → score 29, hot zones sleep/clean/noise, band 조금만 맞추면 편한 사이",
+              page.inner_text("#hero-score").strip() == "29"
+              and page.eval_on_selector_all("#hero-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["sleep", "clean", "noise"]
+              and "조금만 맞추면 편한 사이" in page.inner_text("#hero-band"))
+        check("hero: summary lines update, agree CTA → #demo=clean, aria-pressed moves",
+              page.inner_text("#hero-summary") != first_summary and page.get_attribute("#agree-open", "href") == "#demo=clean"
+              and page.get_attribute("#preset-clean", "aria-pressed") == "true"
+              and page.get_attribute("#preset-owl", "aria-pressed") == "false")
+        page.click("#preset-delivery")
+        page.wait_for_timeout(80)
+        check("hero: 배달파 switch → score 41, hot zones budget/food/guest",
+              page.inner_text("#hero-score").strip() == "41"
+              and page.eval_on_selector_all("#hero-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["budget", "food", "guest"]
+              and page.get_attribute("#agree-open", "href") == "#demo=delivery")
+        page.click("#preset-owl")
+        page.wait_for_timeout(80)
+        page.click("#agree-open")
+        page.wait_for_selector("#result-view", timeout=5000)
+        page.wait_for_selector(".cand", timeout=6000)
+        check("hero: [이 룸메와 합의서 열기] opens that roommate's result (44, plan hot zones sleep/noise/guest)",
+              page.inner_text("#verdict-score").strip() == "44"
+              and page.eval_on_selector_all("#result-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["sleep", "noise", "guest"])
+        load(page, base + "/index.html")
+        page.wait_for_timeout(150)
 
         # ---- start quiz A
         page.click("#start-btn")
@@ -221,6 +268,15 @@ def main() -> int:
         check("roommate result: zero JS errors", not rerrs, rerrs)
         check("result: conflict score 44 / 100 for 야행성 answers vs baseline",
               rpage.inner_text("#verdict-score").strip() == "44", rpage.inner_text("#verdict-score"))
+        check("result: floor plan summary highlights top-3 zones (sleep, noise, guest)",
+              rpage.locator("#result-plan svg").is_visible()
+              and rpage.eval_on_selector_all("#result-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["sleep", "noise", "guest"])
+        check("result: 3 strong conflicts (dist ≥ 50) get stamp-red tags + bold summary rows",
+              rpage.locator("#conflict-summary li.is-strong").count() == 3
+              and rpage.locator("#conflict-summary .tag-hot").count() == 3
+              and rpage.locator(".area-card.is-top .area-rank.tag-hot").count() == 3)
+        check("result: red 반씩 stamp mark on the agreement heading",
+              rpage.locator(".result-title-row .stamp-mark").inner_text().strip() == "반씩")
         check("result: band text 규칙이 필요한 사이",
               "규칙이 필요한 사이" in rpage.inner_text("#verdict-band"), rpage.inner_text("#verdict-band"))
         summary_items = rpage.locator("#conflict-summary li")
@@ -384,6 +440,11 @@ def main() -> int:
         check("demo 깔끔주의 룸메: score 29, band 조금만 맞추면 편한 사이",
               page.inner_text("#verdict-score").strip() == "29" and "조금만 맞추면 편한 사이" in page.inner_text("#verdict-band"),
               (page.inner_text("#verdict-score"), page.inner_text("#verdict-band")))
+        check("demo 깔끔주의 룸메: mild conflicts (dist < 50) get grey tags + muted summary rows",
+              page.locator("#conflict-summary li.is-mild").count() == 3
+              and page.locator("#conflict-summary .tag-mute").count() == 3)
+        check("demo 깔끔주의 룸메: result plan hot zones sleep/clean/noise",
+              page.eval_on_selector_all("#result-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["sleep", "clean", "noise"])
         check("demo 깔끔주의 룸메: names 나 / 깔끔주의 룸메",
               page.input_value("#name-1") == "나" and page.input_value("#name-2") == "깔끔주의 룸메")
         check("demo 깔끔주의 룸메: top3 = 수면/청소/소음",
@@ -630,6 +691,22 @@ def main() -> int:
               all(btns.nth(i).bounding_box()["height"] >= 44 for i in range(btns.count())))
         check("mobile home: 3 preset cards stacked and visible",
               mp.locator(".preset").count() == 3 and mp.locator("#preset-owl").is_visible())
+        mc = mp.locator(".hero-copy").bounding_box()
+        md = mp.locator(".hero-demo").bounding_box()
+        check("mobile home: hero stacks to 1 column (copy above floor plan)", md["y"] >= mc["y"] + mc["height"] - 1, (mc, md))
+        check("mobile home: floor plan SVG visible + preset buttons ≥ 44px",
+              mp.locator("#hero-plan svg").is_visible()
+              and all(mp.locator(".preset").nth(i).bounding_box()["height"] >= 44 for i in range(3)))
+        mp.locator("#preset-clean").tap()
+        mp.wait_for_timeout(120)
+        check("mobile home: tapping 깔끔주의 updates score to 29 with hot zones sleep/clean/noise",
+              mp.inner_text("#hero-score").strip() == "29"
+              and mp.eval_on_selector_all("#hero-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["sleep", "clean", "noise"])
+        no_overflow(mp, "mobile home after preset switch")
+        mp.locator("#preset-owl").tap()
+        mp.wait_for_timeout(100)
+        mp.evaluate("window.scrollTo(0, 0)")
+        mp.wait_for_timeout(100)
 
         mp.click("#start-btn")
         mp.wait_for_selector(".quiz")

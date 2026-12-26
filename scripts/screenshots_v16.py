@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
-"""Real screen captures for 「반씩 살기」 v16 into docs/screenshots/v16-*.png.
+"""Real screen captures for 「반씩 살기」 v16.1 into docs/screenshots/v16-*.png (+ v16-1-*.png mirrors).
 
 Usage:
-    python3 scripts/screenshots_v16.py [--out docs/screenshots]
+    python3 scripts/screenshots_v16.py [--out docs/screenshots] [--downloads ../../downloads]
 
 Captures (viewport screenshots unless noted):
-  v16-home-desktop.png        1280x800  first screen
+  v16-home-desktop.png        1280x800  first screen — 2-column interactive hero with floor plan (default 야행성 룸메, 44/100)
   v16-home-mobile.png         390x844   first screen
-  v16-result-agreement.png    1280x1020 2-person conflict diagnosis + GenRank candidates + rule picker (demo: 야행성 룸메)
-  v16-exported-contract.png   the downloaded room agreement PNG (canvas export, 1080px wide, signature boxes)
+  v16-result-agreement.png    1280x1330 2-person conflict diagnosis + result floor plan + GenRank candidates + rule picker
+  v16-exported-contract.png   the downloaded room agreement PNG (canvas export, 1080px wide, red 반씩 stamp + signature boxes)
   v16-error-fallback.png      1280x800  invalid share link guidance
   v16-network-fallback.png    1280x800  GenRank snapshot fetch failure (route aborted) guidance
-  v16-board-desktop.png       1280x800  this-month duty & rule checklist (localStorage)
+  v16-board-desktop.png       1280x1180 this-month duty & rule checklist (localStorage)
   v16-situation-sleep.png     1280x800  situation page (static SEO page)
   v16-category-sleep.png      1280x800  GenRank measured category page
+  v16-1-*.png                 copies of the five key v16.1 shots (also mirrored to downloads/ when present)
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ import argparse
 import functools
 import http.server
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -90,6 +92,13 @@ def capture(out_dir: Path) -> list[Path]:
         saved.append(p)
         return p
 
+    def settle_fonts(page):
+        try:
+            page.evaluate("document.fonts && document.fonts.ready ? document.fonts.ready.then(() => true) : true")
+        except Exception:
+            pass
+        page.wait_for_timeout(200)
+
     with sync_playwright() as pw:
         browser = pw.chromium.launch(args=["--no-sandbox"], env=browser_env())
 
@@ -98,16 +107,16 @@ def capture(out_dir: Path) -> list[Path]:
                                   permissions=["clipboard-read", "clipboard-write"], locale="ko-KR")
         page = ctx.new_page()
         page.goto(base + "/index.html", wait_until="networkidle")
-        page.wait_for_timeout(250)
+        settle_fonts(page)
         shot(page, "v16-home-desktop.png")
 
         # ---------- demo result (야행성 룸메) — wait for GenRank candidates
         page.goto(base + "/index.html#demo=owl", wait_until="networkidle")
         page.wait_for_selector(".cand", timeout=8000)
-        page.wait_for_timeout(200)
+        settle_fonts(page)
         page.set_viewport_size({"width": 1280, "height": 1330})
         page.evaluate("window.scrollTo(0, 0)")
-        page.wait_for_timeout(150)
+        page.wait_for_timeout(250)
         shot(page, "v16-result-agreement.png")
 
         # names + rule picker (2번 규칙) then export the contract PNG through the real download
@@ -163,24 +172,48 @@ def capture(out_dir: Path) -> list[Path]:
                                    is_mobile=True, has_touch=True, locale="ko-KR")
         mp = mctx.new_page()
         mp.goto(base + "/index.html", wait_until="networkidle")
-        mp.wait_for_timeout(250)
+        settle_fonts(mp)
         shot(mp, "v16-home-mobile.png")
         mctx.close()
         ctx.close()
         browser.close()
 
     httpd.shutdown()
+
+    # v16.1 mirrors of the five key shots
+    mirrors = {
+        "v16-home-desktop.png": "v16-1-home-desktop.png",
+        "v16-home-mobile.png": "v16-1-home-mobile.png",
+        "v16-result-agreement.png": "v16-1-result-agreement.png",
+        "v16-exported-contract.png": "v16-1-exported-contract.png",
+        "v16-error-fallback.png": "v16-1-error-fallback.png",
+    }
+    for src_name, dst_name in mirrors.items():
+        src = out_dir / src_name
+        if src.is_file():
+            dst = out_dir / dst_name
+            shutil.copyfile(src, dst)
+            saved.append(dst)
     return saved
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "docs" / "screenshots"))
+    ap.add_argument("--downloads", default=str(ROOT.parents[1] / "downloads"),
+                    help="workspace downloads/ folder to mirror v16-1-*.png into (skipped if missing)")
     args = ap.parse_args()
     out = Path(args.out)
     paths = capture(out)
     for p in paths:
         print("saved", p.relative_to(ROOT) if p.is_relative_to(ROOT) else p)
+    dl = Path(args.downloads)
+    if dl.is_dir():
+        for p in paths:
+            if p.name.startswith("v16-1-"):
+                target = dl / p.name
+                shutil.copyfile(p, target)
+                print("mirrored", target)
     return 0
 
 

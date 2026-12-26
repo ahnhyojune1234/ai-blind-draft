@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OG share images (1200x630) for 「반씩 살기」 v16 (E-ink paper style).
+"""OG share images (1200x630) for 「반씩 살기」 v16.1 (paper / print-menu style).
 
 Writes dist/og/*.png with Pillow. Needs Pillow and a Korean font (Noto Sans/Serif CJK KR).
 """
@@ -8,13 +8,13 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-BG = (244, 242, 236)       # #F4F2EC
+BG = (250, 249, 246)       # #FAF9F6
 CARD = (255, 255, 255)
-INK = (31, 31, 29)         # #1F1F1D
-MUTED = (107, 106, 100)
-HAIR = (213, 210, 201)     # #D5D2C9
-SOFT = (234, 231, 222)     # #EAE7DE
-STAMP = (160, 67, 47)
+INK = (24, 24, 22)         # #181816
+MUTED = (95, 92, 85)
+HAIR = (221, 218, 210)     # #DDDAD2
+SOFT = (241, 239, 232)     # #F1EFE8
+STAMP = (176, 58, 46)      # #B03A2E
 
 W, H = 1200, 630
 
@@ -99,10 +99,9 @@ def render_og(out_path: Path, *, kicker: str, title: str, sub: str, footer_left:
     d = ImageDraw.Draw(img)
 
     pad = 72
-    # outer hairline frame
-    d.rectangle([40, 40, W - 40, H - 40], outline=HAIR, width=2)
-    # top rule
-    d.line([pad, 126, W - pad, 126], fill=HAIR, width=2)
+    # thick ink top rule (print-menu style)
+    d.rectangle([pad, 120, W - pad, 123], fill=INK)
+    d.rectangle([pad, 548, W - pad, 549], fill=HAIR)
 
     f_small = ImageFont.truetype(fonts["sans"], 26)
     f_kick = ImageFont.truetype(fonts["sans"], 28)
@@ -128,10 +127,16 @@ def render_og(out_path: Path, *, kicker: str, title: str, sub: str, footer_left:
     d.text((pad, 544), footer_left, font=f_foot, fill=MUTED)
     d.text((W - pad, 544), footer_right, font=f_foot, fill=MUTED, anchor="ra")
 
-    # small half-filled mark (반씩) bottom-right inside frame
+    # small half-filled mark (반씩) top-right, above the rule
     cx, cy, r = W - pad - 16, 96, 13
     d.rectangle([cx - r, cy - r, cx + r, cy + r], outline=INK, width=2)
     d.pieslice([cx - r, cy - r, cx + r, cy + r], start=90, end=270, fill=INK)
+
+    # red square 반씩 stamp bottom-right
+    sx, sy, sr = W - pad - 20, 566, 22
+    d.rectangle([sx - sr, sy - sr, sx + sr, sy + sr], outline=STAMP, width=3)
+    f_stamp = ImageFont.truetype(fonts["serif"], 22)
+    d.text((sx, sy), "반씩", font=f_stamp, fill=STAMP, anchor="mm")
 
     img.save(out_path, "PNG", optimize=True)
 

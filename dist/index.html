@@ -18,6 +18,9 @@
 <meta name="twitter:description" content="서로 다른 생활 패턴 8가지를 고르면 부딪히는 3곳, 타협 규칙, 서명란 있는 방 규칙 합의서 PNG, 청소·쓰레기 당번 캘린더(.ics), 이번 달 체크판까지 3분 만에 만들어 드려요. GenRank.com 실측 생활 카테고리 후보 포함.">
 <meta name="twitter:image" content="https://ahnhyojune1234.github.io/ai-blind-draft/og/og-home.png">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@600;700;800;900&amp;display=swap">
 <link rel="stylesheet" href="assets/styles.css">
 
 </head>
@@ -37,24 +40,104 @@
 <main id="main">
 <div id="home-view">
 <section class="hero">
-  <div class="wrap hero-in">
-    <p class="kicker">기숙사 · 자취 첫 입주 전날 밤</p>
-    <h1 class="hero-title">반씩 살기</h1>
-    <p class="hero-sub">둘이 3분 만에 쓰는 방 규칙 합의서</p>
-    <p class="hero-line">서로 다른 생활 패턴 8가지를 고르면, 부딪히는 3곳과 타협 규칙, 서명란 있는 방 규칙 합의서를 바로 만들어 드려요.</p>
-    <div class="hero-actions">
-      <a class="btn btn-primary" id="start-btn" href="#start">내 답 고르기 시작 · 3분</a>
-      <a class="btn" href="#board">이번 달 체크판</a>
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <p class="kicker">기숙사 · 자취 첫 입주 전날 밤</p>
+      <h1 class="hero-title">반씩 살기</h1>
+      <p class="hero-sub">입주 전날 밤, 둘이 3분 만에 끝내는 방 규칙 합의서</p>
+      <p class="hero-line">서로 다른 생활 패턴 8가지를 고르면, 부딪히는 3곳과 타협 규칙, 서명란 있는 방 규칙 합의서를 바로 만들어 드려요.</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" id="start-btn" href="#start">내 답 고르기 시작 · 3분</a>
+        <a class="btn" href="#board">이번 달 체크판</a>
+      </div>
+      <p class="hero-note">로그인 없이, 답은 링크에만 담겨요.</p>
     </div>
-    <p class="hero-note">로그인 없이, 답은 링크에만 담겨요.</p>
-  </div>
-</section>
-
-<section class="block" id="demo">
-  <div class="wrap">
-    <h2>혼자 10초 만에 체험하기</h2>
-    <p class="lead">질문에 답하지 않아도 돼요. 샘플 룸메 3명 중 하나를 고르면 내 기본 답과 비교한 결과 화면으로 바로 넘어가요.</p>
-    <div class="presets"><a class="preset" id="preset-owl" href="#demo=owl"><span class="preset-tag">밤형</span><span class="preset-name">야행성 룸메</span><span class="preset-desc">새벽 2시까지 게임하고 아침 10시에 일어나요. 야식도 자주 시켜요.</span><span class="preset-go">10초 결과 보기</span></a><a class="preset" id="preset-clean" href="#demo=clean"><span class="preset-tag">청결</span><span class="preset-name">깔끔주의 룸메</span><span class="preset-desc">먼지가 보이면 못 참아요. 매일 정리하고 알람은 진동만 켜요.</span><span class="preset-go">10초 결과 보기</span></a><a class="preset" id="preset-delivery" href="#demo=delivery"><span class="preset-tag">배달</span><span class="preset-name">배달파 룸메</span><span class="preset-desc">야식 배달은 기본이고, 친구를 데려와 같이 놀아요.</span><span class="preset-go">10초 결과 보기</span></a></div>
+    <div class="hero-demo" id="hero-demo">
+      <p class="kicker hero-demo-kicker">혼자 10초 만에 체험하기 — 샘플 룸메를 눌러 보세요</p>
+      <div class="hero-plan" id="hero-plan"><svg class="plan" viewBox="0 0 440 330" role="img" aria-label="우리 방 평면도 — 부딪히는 구역 3곳을 붉은색으로 표시">
+<title>우리 방 평면도</title>
+<path class="plan-wall" d="M100 306 H24 V24 H416 V306 H54"/>
+<line class="plan-wall" x1="54" y1="306" x2="54" y2="264"/>
+<path class="plan-door" d="M54 264 A42 42 0 0 1 96 306"/>
+<g class="zone" data-zone="temp">
+  <rect class="zone-bg" x="96" y="24" width="316" height="46"/>
+  <rect class="plan-obj" x="112" y="18" width="80" height="10"/>
+  <line class="plan-thin" x1="112" y1="23" x2="192" y2="23"/>
+  <text class="plan-caption" x="152" y="46" text-anchor="middle">창문</text>
+  <rect class="plan-obj" x="308" y="30" width="84" height="22"/>
+  <path class="plan-thin" d="M318 58 q6 -4 12 0 t12 0 M344 58 q6 -4 12 0 t12 0 M370 58 q6 -4 12 0 t12 0"/>
+  <text class="plan-caption" x="350" y="45" text-anchor="middle">에어컨</text>
+  <g class="zone-tag"><rect x="204" y="36" width="58" height="18"/><text x="233" y="49.5">냉난방</text></g>
+</g>
+<g class="zone is-hot" data-zone="sleep">
+  <rect class="zone-bg" x="30" y="72" width="104" height="126"/>
+  <rect class="zone-bg" x="306" y="72" width="104" height="126"/>
+  <rect class="plan-obj" x="34" y="96" width="72" height="96"/>
+  <rect class="plan-obj" x="38" y="100" width="64" height="22"/>
+  <line class="plan-thin" x1="34" y1="130" x2="106" y2="130"/>
+  <text class="plan-caption" x="70" y="172" text-anchor="middle">침대 1</text>
+  <circle class="plan-obj" cx="122" cy="108" r="7"/>
+  <line class="plan-thin" x1="114" y1="122" x2="130" y2="122"/>
+  <rect class="plan-obj" x="334" y="96" width="72" height="96"/>
+  <rect class="plan-obj" x="338" y="100" width="64" height="22"/>
+  <line class="plan-thin" x1="334" y1="130" x2="406" y2="130"/>
+  <text class="plan-caption" x="370" y="172" text-anchor="middle">침대 2</text>
+  <circle class="plan-obj" cx="318" cy="108" r="7"/>
+  <line class="plan-thin" x1="310" y1="122" x2="326" y2="122"/>
+  <g class="zone-tag"><rect x="34" y="76" width="68" height="18"/><text x="68" y="89.5">수면·조명</text></g>
+</g>
+<g class="zone" data-zone="budget">
+  <rect class="zone-bg" x="170" y="72" width="100" height="60"/>
+  <rect class="plan-obj" x="178" y="98" width="84" height="26"/>
+  <line class="plan-thin" x1="178" y1="111" x2="262" y2="111"/>
+  <text class="plan-caption" x="220" y="115" text-anchor="middle">공용 선반</text>
+  <g class="zone-tag"><rect x="178" y="76" width="44" height="18"/><text x="200" y="89.5">예산</text></g>
+</g>
+<g class="zone" data-zone="clean">
+  <rect class="zone-bg" x="138" y="134" width="164" height="64"/>
+  <text class="plan-ghost" x="220" y="172" text-anchor="middle">공용 바닥</text>
+  <g class="zone-tag"><rect x="142" y="137" width="44" height="18"/><text x="164" y="150.5">청소</text></g>
+</g>
+<g class="zone is-hot" data-zone="noise">
+  <rect class="zone-bg" x="30" y="204" width="104" height="48"/>
+  <rect class="plan-obj" x="38" y="228" width="80" height="18"/>
+  <rect class="plan-obj" x="46" y="230" width="14" height="14"/>
+  <circle class="plan-thin" cx="53" cy="237" r="4"/>
+  <path class="plan-thin" d="M66 232 q5 5 0 10 M71 229 q8 8 0 16"/>
+  <g class="zone-tag"><rect x="34" y="207" width="44" height="18"/><text x="56" y="220.5">소음</text></g>
+</g>
+<g class="zone" data-zone="chores">
+  <rect class="zone-bg" x="146" y="204" width="164" height="68"/>
+  <rect class="plan-obj" x="168" y="228" width="28" height="20"/>
+  <line class="plan-thin" x1="164" y1="228" x2="200" y2="228"/>
+  <rect class="plan-obj" x="260" y="228" width="28" height="20"/>
+  <line class="plan-thin" x1="261" y1="229" x2="287" y2="247"/>
+  <line class="plan-thin" x1="287" y1="229" x2="261" y2="247"/>
+  <text class="plan-caption" x="182" y="262" text-anchor="middle">쓰레기통</text>
+  <text class="plan-caption" x="274" y="262" text-anchor="middle">빨래 바구니</text>
+  <g class="zone-tag"><rect x="150" y="207" width="80" height="18"/><text x="190" y="220.5">빨래·쓰레기</text></g>
+</g>
+<g class="zone" data-zone="food">
+  <rect class="zone-bg" x="322" y="204" width="88" height="68"/>
+  <rect class="plan-obj" x="334" y="228" width="64" height="20"/>
+  <rect class="plan-obj" x="356" y="214" width="16" height="12"/>
+  <path class="plan-thin" d="M359 214 q5 -6 10 0"/>
+  <text class="plan-caption" x="366" y="262" text-anchor="middle">배달 탁자</text>
+  <g class="zone-tag"><rect x="326" y="207" width="44" height="18"/><text x="348" y="220.5">야식</text></g>
+</g>
+<g class="zone is-hot" data-zone="guest">
+  <rect class="zone-bg" x="30" y="256" width="104" height="46"/>
+  <rect class="plan-obj plan-mat" x="44" y="282" width="76" height="14"/>
+  <g class="zone-tag"><rect x="34" y="259" width="66" height="18"/><text x="67" y="272.5">손님·귀가</text></g>
+</g>
+</svg></div>
+      <div class="hero-presets" role="group" aria-label="샘플 룸메 고르기"><button type="button" class="preset is-active" id="preset-owl" data-preset="owl" aria-pressed="true"><span class="preset-tag">밤형</span><span class="preset-name">야행성 룸메</span></button><button type="button" class="preset" id="preset-clean" data-preset="clean" aria-pressed="false"><span class="preset-tag">청결</span><span class="preset-name">깔끔주의 룸메</span></button><button type="button" class="preset" id="preset-delivery" data-preset="delivery" aria-pressed="false"><span class="preset-tag">배달</span><span class="preset-name">배달파 룸메</span></button></div>
+      <div class="hero-readout" aria-live="polite">
+        <p class="hero-score-row"><span class="hero-score" id="hero-score">44</span><span class="hero-score-den"> / 100</span><span class="hero-band" id="hero-band">규칙이 필요한 사이</span></p>
+        <ol class="hero-summary" id="hero-summary"><li class="is-strong"><span class="tag tag-hot">수면</span><span class="sum-line">취침 시간 2시간 30분 차 — &#x27;밤 11시~12시 취침&#x27; vs &#x27;새벽 2시 이후 취침&#x27;</span></li><li class="is-strong"><span class="tag tag-hot">소음</span><span class="sum-line">소음·통화·알람과 집중 — &#x27;낮만 스피커&#x27; vs &#x27;새벽도 자유&#x27;</span></li><li class="is-strong"><span class="tag tag-hot">손님·귀가</span><span class="sum-line">손님 초대와 귀가 시간 — &#x27;친구 한 명·11시 귀가&#x27; vs &#x27;손님 OK·귀가 자유&#x27;</span></li></ol>
+        <p class="hero-open"><a class="btn btn-primary" id="agree-open" href="#demo=owl">이 룸메와 합의서 열기</a></p>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -95,7 +178,7 @@
 </div>
 
 <div id="app" class="app" hidden></div>
-<script id="bs-state" type="application/json">{"brand": {"name": "반씩 살기", "subtitle": "기숙사·자취 첫 입주 전날 밤, 둘이 3분 만에 쓰는 방 규칙 합의서", "oneLiner": "서로 다른 생활 패턴 8가지를 고르면, 부딪히는 3곳과 타협 규칙, 서명란 있는 방 규칙 합의서를 바로 만들어 드려요."}, "weights": {"sleep": 1.2, "clean": 1.0, "noise": 1.0, "food": 0.9, "temp": 0.8, "guest": 0.9, "budget": 0.8, "chores": 0.9}, "areas": [{"id": "sleep", "title": "수면 시간과 조명", "nav": "수면", "question": "보통 몇 시에 자고, 잘 때 불은 어느 정도가 좋아요?", "hint": "입주 첫날 밤에 가장 먼저 부딪히는 부분이에요.", "category": "products-health-sleep", "options": [{"label": "밤 10~11시에 불 끄고 자요", "short": "밤 10~11시 취침", "axis": 22.5}, {"label": "밤 11시~12시, 불 끄고 자요", "short": "밤 11시~12시 취침", "axis": 23.5}, {"label": "자정~새벽 1시, 스탠드 정도는 켜둬요", "short": "자정~1시 취침", "axis": 24.5}, {"label": "새벽 2시 이후, 불 켜둔 채 자도 괜찮아요", "short": "새벽 2시 이후 취침", "axis": 26}], "rules": ["평일 취침은 12시 전, 12시 이후에는 불을 끄고 스탠드만 켜요.", "늦게 자는 사람은 스탠드·이어폰만 쓰고, 먼저 자는 사람은 수면안대를 써요.", "평일과 주말 취침 시간을 따로 정하고, 시험 기간엔 조용 시간을 미리 공유해요."], "budgetDefault": 30000, "demoPreset": "owl"}, {"id": "clean", "title": "청소 주기와 정리 기준", "nav": "청소", "question": "방 정리와 청소, 어느 정도가 편해요?", "hint": "청소 주기와 '어디까지 치워야 깨끗한지' 기준을 함께 골라요.", "category": "products-home-cleaning", "options": [{"label": "매일 정리하고, 먼지가 보이면 바로 치워요", "short": "매일 정리", "axis": 0}, {"label": "2~3일에 한 번, 주말엔 함께 대청소해요", "short": "2~3일마다", "axis": 1}, {"label": "주 1회면 충분하고, 평소엔 조금 어질러도 괜찮아요", "short": "주 1회면 충분", "axis": 2}, {"label": "내 자리는 자유, 공용 공간만 주 1회 치워요", "short": "공용만 주 1회", "axis": 3}], "rules": ["공용 공간은 매주 월요일 저녁, 둘이 15분 함께 치워요.", "내 책상·침대는 각자, 바닥·싱크대는 둘이 번갈아 주 2회 치워요.", "먼지·설거지는 보이면 바로, 주 1회 함께 정리 점검을 해요."], "budgetDefault": 25000, "demoPreset": "clean"}, {"id": "noise", "title": "소음·통화·알람과 집중", "nav": "소음", "question": "소음·통화·알람, 어디까지 괜찮아요?", "hint": "방에서 공부하거나 잘 때, 어느 정도까지 소리가 괜찮은지 골라요.", "category": "places-study-cafes", "options": [{"label": "이어폰 필수, 통화는 밖에서, 알람은 진동만", "short": "이어폰 필수", "axis": 0}, {"label": "낮에는 스피커 괜찮고, 밤에는 이어폰을 써요", "short": "낮만 스피커", "axis": 1}, {"label": "게임·통화 소리 어느 정도 괜찮고, 알람 소리도 들어요", "short": "소리 어느 정도 OK", "axis": 2}, {"label": "새벽 게임·통화도 각자 자유예요", "short": "새벽도 자유", "axis": 3}], "rules": ["밤 11시 이후 통화·게임은 이어폰, 알람은 진동만 켜요.", "조용 시간은 밤 11시~아침 7시, 낮에는 스피커를 써도 괜찮아요.", "집중이 필요할 땐 서로 말로 미리 알리고, 긴 통화는 방 밖에서 해요."], "budgetDefault": 20000, "demoPreset": "owl"}, {"id": "food", "title": "야식·배달·요리", "nav": "야식·배달", "question": "야식·배달·요리, 어떤 편이에요?", "hint": "방 안 냄새와 설거지까지 이어지는 질문이에요.", "category": "services-food", "options": [{"label": "방에서 야식·배달은 거의 안 해요", "short": "야식·배달 안 함", "axis": 0}, {"label": "배달은 시키지만 냄새 강한 건 피해요", "short": "가끔 배달", "axis": 1}, {"label": "야식·배달 자주, 치킨·족발도 괜찮아요", "short": "야식·배달 자주", "axis": 2}, {"label": "직접 요리해서 같이 먹는 게 좋아요", "short": "직접 요리", "axis": 3}], "rules": ["냄새 강한 야식은 방에서 먹지 않고, 배달은 공용 테이블에서 먹어요.", "야식·배달은 주 2회까지, 먹은 뒤 바로 환기하고 정리해요.", "같이 해 먹는 날은 하루 전에 말하고, 식비는 반반으로 나눠요."], "budgetDefault": 40000, "demoPreset": "delivery"}, {"id": "temp", "title": "냉난방 온도", "nav": "냉난방", "question": "냉난방 온도, 어느 쪽이 편해요?", "hint": "여름 냉방과 겨울 난방에서 가장 자주 부딪혀요.", "category": "products-home-air", "options": [{"label": "추위를 많이 타서 난방 24°C 이상, 여름에도 선풍기 위주", "short": "24°C 이상 따뜻하게", "axis": 25}, {"label": "약간 따뜻하게 22~24°C", "short": "22~24°C", "axis": 23}, {"label": "약간 서늘하게 20~22°C", "short": "20~22°C", "axis": 21}, {"label": "더위를 많이 타서 냉방 18~20°C, 겨울에도 환기 위주", "short": "18~20°C 서늘하게", "axis": 19}], "rules": ["에어컨·난방은 23°C 기준으로 맞추고, 2주마다 다시 정해요.", "더운 사람은 선풍기, 추운 사람은 담요 — 온도는 23°C로 맞춰요.", "여름 냉방 24°C·겨울 난방 22°C, 전기요금은 반반으로 내요."], "budgetDefault": 30000, "demoPreset": "owl"}, {"id": "guest", "title": "손님 초대와 귀가 시간", "nav": "손님·귀가", "question": "손님 초대와 귀가 시간, 어느 쪽이 좋아요?", "hint": "같이 노는 시간도 이 질문 하나로 정해요.", "category": "software-entertainment-videostreaming", "options": [{"label": "방에 손님은 반대, 조용히 밤 10시 전 귀가", "short": "손님 반대·10시 귀가", "axis": 0}, {"label": "가끔 친구 한 명까지 OK, 밤 11시 전 귀가", "short": "친구 한 명·11시 귀가", "axis": 1}, {"label": "같이 놀 수 있어요, 자정 전후 귀가", "short": "같이 놀기·12시 귀가", "axis": 2}, {"label": "친구들을 데려와 같이 놀아도 OK, 귀가 시간 자유", "short": "손님 OK·귀가 자유", "axis": 3}], "rules": ["손님은 주 1회·한 명까지, 하루 전에 미리 말해요.", "같이 노는 날은 주말 저녁으로 정하고, 평일 밤엔 각자 방에서 쉬어요.", "손님 초대는 24시간 전에 공유하고, 밤 11시 전에 정리해요."], "budgetDefault": 15000, "demoPreset": "delivery"}, {"id": "budget", "title": "공용 물건 예산 감각", "nav": "예산", "question": "공용 물건 예산, 어떤 감각이에요?", "hint": "휴지·세제처럼 같이 쓰는 물건의 예산 기준이에요.", "category": null, "options": [{"label": "필요한 것만 최저가로, 공용 지출은 최소로", "short": "최저가·최소 지출", "axis": 0}, {"label": "1인당 월 1~2만원, 가성비 위주로 사요", "short": "월 1~2만원 가성비", "axis": 1}, {"label": "1인당 월 3만원까지, 괜찮은 걸로 사요", "short": "월 3만원까지", "axis": 2}, {"label": "공용 물건엔 아끼지 않아요, 브랜드·품질 우선", "short": "품질 우선", "axis": 3}], "rules": ["공용 물건은 1인당 월 2만원 한도, 그 이상은 함께 정해요.", "필요한 물건은 온라인 장바구니에 함께 담고, 최저가로 사요.", "공용 지출은 한 명이 기록하고 월말에 반반 정산해요."], "budgetDefault": 20000, "demoPreset": "delivery", "noCategoryNote": "예산 항목은 실측 카테고리 대신 규칙과 반반 분담 계산으로 정리해요."}, {"id": "chores", "title": "빨래·쓰레기 당번", "nav": "빨래·쓰레기", "question": "빨래·쓰레기 당번, 어떻게 돌아가는 게 좋아요?", "hint": "요일과 담당자를 정해 두면 매주 묻지 않아도 돼요.", "category": "products-home-cleaning", "options": [{"label": "그날 나온 사람이 바로바로 처리해요", "short": "그날그날 바로", "axis": 0}, {"label": "요일 고정, 주 1회 번갈아 해요", "short": "요일 고정 주 1회", "axis": 1}, {"label": "주 2회(월·목) 번갈아 해요", "short": "주 2회 번갈아", "axis": 2}, {"label": "한 번에 몰아서 주말에 같이 해요", "short": "주말에 몰아서", "axis": 3}], "rules": ["빨래는 토요일 각자, 공용 세탁은 주 1회 번갈아 해요.", "쓰레기는 월·목, 빨래는 주 1회 — 요일을 고정하고 번갈아 해요.", "그날 나온 사람이 처리하고, 일요일 저녁에 함께 점검해요."], "budgetDefault": 15000, "demoPreset": "clean"}], "presets": [{"id": "owl", "name": "야행성 룸메", "tag": "밤형", "desc": "새벽 2시까지 게임하고 아침 10시에 일어나요. 야식도 자주 시켜요.", "answers": [4, 2, 4, 3, 3, 4, 2, 4]}, {"id": "clean", "name": "깔끔주의 룸메", "tag": "청결", "desc": "먼지가 보이면 못 참아요. 매일 정리하고 알람은 진동만 켜요.", "answers": [1, 1, 1, 1, 2, 1, 1, 1]}, {"id": "delivery", "name": "배달파 룸메", "tag": "배달", "desc": "야식 배달은 기본이고, 친구를 데려와 같이 놀아요.", "answers": [3, 3, 3, 4, 2, 4, 4, 3]}], "baseline": {"name": "나", "answers": [2, 2, 2, 2, 2, 2, 2, 2]}, "meta": {"week": "2026-12-20", "edition": "2026-52", "methodology": "7.2", "snapshotUrl": "data/snapshot.json", "basePath": "/ai-blind-draft/"}}</script>
+<script id="bs-state" type="application/json">{"brand": {"name": "반씩 살기", "subtitle": "기숙사·자취 첫 입주 전날 밤, 둘이 3분 만에 쓰는 방 규칙 합의서", "oneLiner": "서로 다른 생활 패턴 8가지를 고르면, 부딪히는 3곳과 타협 규칙, 서명란 있는 방 규칙 합의서를 바로 만들어 드려요."}, "weights": {"sleep": 1.2, "clean": 1.0, "noise": 1.0, "food": 0.9, "temp": 0.8, "guest": 0.9, "budget": 0.8, "chores": 0.9}, "areas": [{"id": "sleep", "title": "수면 시간과 조명", "nav": "수면", "question": "보통 몇 시에 자고, 잘 때 불은 어느 정도가 좋아요?", "hint": "입주 첫날 밤에 가장 먼저 부딪히는 부분이에요.", "category": "products-health-sleep", "options": [{"label": "밤 10~11시에 불 끄고 자요", "short": "밤 10~11시 취침", "axis": 22.5}, {"label": "밤 11시~12시, 불 끄고 자요", "short": "밤 11시~12시 취침", "axis": 23.5}, {"label": "자정~새벽 1시, 스탠드 정도는 켜둬요", "short": "자정~1시 취침", "axis": 24.5}, {"label": "새벽 2시 이후, 불 켜둔 채 자도 괜찮아요", "short": "새벽 2시 이후 취침", "axis": 26}], "rules": ["평일 취침은 12시 전, 12시 이후에는 불을 끄고 스탠드만 켜요.", "늦게 자는 사람은 스탠드·이어폰만 쓰고, 먼저 자는 사람은 수면안대를 써요.", "평일과 주말 취침 시간을 따로 정하고, 시험 기간엔 조용 시간을 미리 공유해요."], "budgetDefault": 30000, "demoPreset": "owl"}, {"id": "clean", "title": "청소 주기와 정리 기준", "nav": "청소", "question": "방 정리와 청소, 어느 정도가 편해요?", "hint": "청소 주기와 '어디까지 치워야 깨끗한지' 기준을 함께 골라요.", "category": "products-home-cleaning", "options": [{"label": "매일 정리하고, 먼지가 보이면 바로 치워요", "short": "매일 정리", "axis": 0}, {"label": "2~3일에 한 번, 주말엔 함께 대청소해요", "short": "2~3일마다", "axis": 1}, {"label": "주 1회면 충분하고, 평소엔 조금 어질러도 괜찮아요", "short": "주 1회면 충분", "axis": 2}, {"label": "내 자리는 자유, 공용 공간만 주 1회 치워요", "short": "공용만 주 1회", "axis": 3}], "rules": ["공용 공간은 매주 월요일 저녁, 둘이 15분 함께 치워요.", "내 책상·침대는 각자, 바닥·싱크대는 둘이 번갈아 주 2회 치워요.", "먼지·설거지는 보이면 바로, 주 1회 함께 정리 점검을 해요."], "budgetDefault": 25000, "demoPreset": "clean"}, {"id": "noise", "title": "소음·통화·알람과 집중", "nav": "소음", "question": "소음·통화·알람, 어디까지 괜찮아요?", "hint": "방에서 공부하거나 잘 때, 어느 정도까지 소리가 괜찮은지 골라요.", "category": "places-study-cafes", "options": [{"label": "이어폰 필수, 통화는 밖에서, 알람은 진동만", "short": "이어폰 필수", "axis": 0}, {"label": "낮에는 스피커 괜찮고, 밤에는 이어폰을 써요", "short": "낮만 스피커", "axis": 1}, {"label": "게임·통화 소리 어느 정도 괜찮고, 알람 소리도 들어요", "short": "소리 어느 정도 OK", "axis": 2}, {"label": "새벽 게임·통화도 각자 자유예요", "short": "새벽도 자유", "axis": 3}], "rules": ["밤 11시 이후 통화·게임은 이어폰, 알람은 진동만 켜요.", "조용 시간은 밤 11시~아침 7시, 낮에는 스피커를 써도 괜찮아요.", "집중이 필요할 땐 서로 말로 미리 알리고, 긴 통화는 방 밖에서 해요."], "budgetDefault": 20000, "demoPreset": "owl"}, {"id": "food", "title": "야식·배달·요리", "nav": "야식·배달", "question": "야식·배달·요리, 어떤 편이에요?", "hint": "방 안 냄새와 설거지까지 이어지는 질문이에요.", "category": "services-food", "options": [{"label": "방에서 야식·배달은 거의 안 해요", "short": "야식·배달 안 함", "axis": 0}, {"label": "배달은 시키지만 냄새 강한 건 피해요", "short": "가끔 배달", "axis": 1}, {"label": "야식·배달 자주, 치킨·족발도 괜찮아요", "short": "야식·배달 자주", "axis": 2}, {"label": "직접 요리해서 같이 먹는 게 좋아요", "short": "직접 요리", "axis": 3}], "rules": ["냄새 강한 야식은 방에서 먹지 않고, 배달은 공용 테이블에서 먹어요.", "야식·배달은 주 2회까지, 먹은 뒤 바로 환기하고 정리해요.", "같이 해 먹는 날은 하루 전에 말하고, 식비는 반반으로 나눠요."], "budgetDefault": 40000, "demoPreset": "delivery"}, {"id": "temp", "title": "냉난방 온도", "nav": "냉난방", "question": "냉난방 온도, 어느 쪽이 편해요?", "hint": "여름 냉방과 겨울 난방에서 가장 자주 부딪혀요.", "category": "products-home-air", "options": [{"label": "추위를 많이 타서 난방 24°C 이상, 여름에도 선풍기 위주", "short": "24°C 이상 따뜻하게", "axis": 25}, {"label": "약간 따뜻하게 22~24°C", "short": "22~24°C", "axis": 23}, {"label": "약간 서늘하게 20~22°C", "short": "20~22°C", "axis": 21}, {"label": "더위를 많이 타서 냉방 18~20°C, 겨울에도 환기 위주", "short": "18~20°C 서늘하게", "axis": 19}], "rules": ["에어컨·난방은 23°C 기준으로 맞추고, 2주마다 다시 정해요.", "더운 사람은 선풍기, 추운 사람은 담요 — 온도는 23°C로 맞춰요.", "여름 냉방 24°C·겨울 난방 22°C, 전기요금은 반반으로 내요."], "budgetDefault": 30000, "demoPreset": "owl"}, {"id": "guest", "title": "손님 초대와 귀가 시간", "nav": "손님·귀가", "question": "손님 초대와 귀가 시간, 어느 쪽이 좋아요?", "hint": "같이 노는 시간도 이 질문 하나로 정해요.", "category": "software-entertainment-videostreaming", "options": [{"label": "방에 손님은 반대, 조용히 밤 10시 전 귀가", "short": "손님 반대·10시 귀가", "axis": 0}, {"label": "가끔 친구 한 명까지 OK, 밤 11시 전 귀가", "short": "친구 한 명·11시 귀가", "axis": 1}, {"label": "같이 놀 수 있어요, 자정 전후 귀가", "short": "같이 놀기·12시 귀가", "axis": 2}, {"label": "친구들을 데려와 같이 놀아도 OK, 귀가 시간 자유", "short": "손님 OK·귀가 자유", "axis": 3}], "rules": ["손님은 주 1회·한 명까지, 하루 전에 미리 말해요.", "같이 노는 날은 주말 저녁으로 정하고, 평일 밤엔 각자 방에서 쉬어요.", "손님 초대는 24시간 전에 공유하고, 밤 11시 전에 정리해요."], "budgetDefault": 15000, "demoPreset": "delivery"}, {"id": "budget", "title": "공용 물건 예산 감각", "nav": "예산", "question": "공용 물건 예산, 어떤 감각이에요?", "hint": "휴지·세제처럼 같이 쓰는 물건의 예산 기준이에요.", "category": null, "options": [{"label": "필요한 것만 최저가로, 공용 지출은 최소로", "short": "최저가·최소 지출", "axis": 0}, {"label": "1인당 월 1~2만원, 가성비 위주로 사요", "short": "월 1~2만원 가성비", "axis": 1}, {"label": "1인당 월 3만원까지, 괜찮은 걸로 사요", "short": "월 3만원까지", "axis": 2}, {"label": "공용 물건엔 아끼지 않아요, 브랜드·품질 우선", "short": "품질 우선", "axis": 3}], "rules": ["공용 물건은 1인당 월 2만원 한도, 그 이상은 함께 정해요.", "필요한 물건은 온라인 장바구니에 함께 담고, 최저가로 사요.", "공용 지출은 한 명이 기록하고 월말에 반반 정산해요."], "budgetDefault": 20000, "demoPreset": "delivery", "noCategoryNote": "예산 항목은 실측 카테고리 대신 규칙과 반반 분담 계산으로 정리해요."}, {"id": "chores", "title": "빨래·쓰레기 당번", "nav": "빨래·쓰레기", "question": "빨래·쓰레기 당번, 어떻게 돌아가는 게 좋아요?", "hint": "요일과 담당자를 정해 두면 매주 묻지 않아도 돼요.", "category": "products-home-cleaning", "options": [{"label": "그날 나온 사람이 바로바로 처리해요", "short": "그날그날 바로", "axis": 0}, {"label": "요일 고정, 주 1회 번갈아 해요", "short": "요일 고정 주 1회", "axis": 1}, {"label": "주 2회(월·목) 번갈아 해요", "short": "주 2회 번갈아", "axis": 2}, {"label": "한 번에 몰아서 주말에 같이 해요", "short": "주말에 몰아서", "axis": 3}], "rules": ["빨래는 토요일 각자, 공용 세탁은 주 1회 번갈아 해요.", "쓰레기는 월·목, 빨래는 주 1회 — 요일을 고정하고 번갈아 해요.", "그날 나온 사람이 처리하고, 일요일 저녁에 함께 점검해요."], "budgetDefault": 15000, "demoPreset": "clean"}], "presets": [{"id": "owl", "name": "야행성 룸메", "tag": "밤형", "desc": "새벽 2시까지 게임하고 아침 10시에 일어나요. 야식도 자주 시켜요.", "answers": [4, 2, 4, 3, 3, 4, 2, 4]}, {"id": "clean", "name": "깔끔주의 룸메", "tag": "청결", "desc": "먼지가 보이면 못 참아요. 매일 정리하고 알람은 진동만 켜요.", "answers": [1, 1, 1, 1, 2, 1, 1, 1]}, {"id": "delivery", "name": "배달파 룸메", "tag": "배달", "desc": "야식 배달은 기본이고, 친구를 데려와 같이 놀아요.", "answers": [3, 3, 3, 4, 2, 4, 4, 3]}], "baseline": {"name": "나", "answers": [2, 2, 2, 2, 2, 2, 2, 2]}, "planSvg": "<svg class=\"plan\" viewBox=\"0 0 440 330\" role=\"img\" aria-label=\"우리 방 평면도 — 부딪히는 구역 3곳을 붉은색으로 표시\">\n<title>우리 방 평면도<\/title>\n<path class=\"plan-wall\" d=\"M100 306 H24 V24 H416 V306 H54\"/>\n<line class=\"plan-wall\" x1=\"54\" y1=\"306\" x2=\"54\" y2=\"264\"/>\n<path class=\"plan-door\" d=\"M54 264 A42 42 0 0 1 96 306\"/>\n<g class=\"zone\" data-zone=\"temp\">\n  <rect class=\"zone-bg\" x=\"96\" y=\"24\" width=\"316\" height=\"46\"/>\n  <rect class=\"plan-obj\" x=\"112\" y=\"18\" width=\"80\" height=\"10\"/>\n  <line class=\"plan-thin\" x1=\"112\" y1=\"23\" x2=\"192\" y2=\"23\"/>\n  <text class=\"plan-caption\" x=\"152\" y=\"46\" text-anchor=\"middle\">창문<\/text>\n  <rect class=\"plan-obj\" x=\"308\" y=\"30\" width=\"84\" height=\"22\"/>\n  <path class=\"plan-thin\" d=\"M318 58 q6 -4 12 0 t12 0 M344 58 q6 -4 12 0 t12 0 M370 58 q6 -4 12 0 t12 0\"/>\n  <text class=\"plan-caption\" x=\"350\" y=\"45\" text-anchor=\"middle\">에어컨<\/text>\n  <g class=\"zone-tag\"><rect x=\"204\" y=\"36\" width=\"58\" height=\"18\"/><text x=\"233\" y=\"49.5\">냉난방<\/text><\/g>\n<\/g>\n<g class=\"zone\" data-zone=\"sleep\">\n  <rect class=\"zone-bg\" x=\"30\" y=\"72\" width=\"104\" height=\"126\"/>\n  <rect class=\"zone-bg\" x=\"306\" y=\"72\" width=\"104\" height=\"126\"/>\n  <rect class=\"plan-obj\" x=\"34\" y=\"96\" width=\"72\" height=\"96\"/>\n  <rect class=\"plan-obj\" x=\"38\" y=\"100\" width=\"64\" height=\"22\"/>\n  <line class=\"plan-thin\" x1=\"34\" y1=\"130\" x2=\"106\" y2=\"130\"/>\n  <text class=\"plan-caption\" x=\"70\" y=\"172\" text-anchor=\"middle\">침대 1<\/text>\n  <circle class=\"plan-obj\" cx=\"122\" cy=\"108\" r=\"7\"/>\n  <line class=\"plan-thin\" x1=\"114\" y1=\"122\" x2=\"130\" y2=\"122\"/>\n  <rect class=\"plan-obj\" x=\"334\" y=\"96\" width=\"72\" height=\"96\"/>\n  <rect class=\"plan-obj\" x=\"338\" y=\"100\" width=\"64\" height=\"22\"/>\n  <line class=\"plan-thin\" x1=\"334\" y1=\"130\" x2=\"406\" y2=\"130\"/>\n  <text class=\"plan-caption\" x=\"370\" y=\"172\" text-anchor=\"middle\">침대 2<\/text>\n  <circle class=\"plan-obj\" cx=\"318\" cy=\"108\" r=\"7\"/>\n  <line class=\"plan-thin\" x1=\"310\" y1=\"122\" x2=\"326\" y2=\"122\"/>\n  <g class=\"zone-tag\"><rect x=\"34\" y=\"76\" width=\"68\" height=\"18\"/><text x=\"68\" y=\"89.5\">수면·조명<\/text><\/g>\n<\/g>\n<g class=\"zone\" data-zone=\"budget\">\n  <rect class=\"zone-bg\" x=\"170\" y=\"72\" width=\"100\" height=\"60\"/>\n  <rect class=\"plan-obj\" x=\"178\" y=\"98\" width=\"84\" height=\"26\"/>\n  <line class=\"plan-thin\" x1=\"178\" y1=\"111\" x2=\"262\" y2=\"111\"/>\n  <text class=\"plan-caption\" x=\"220\" y=\"115\" text-anchor=\"middle\">공용 선반<\/text>\n  <g class=\"zone-tag\"><rect x=\"178\" y=\"76\" width=\"44\" height=\"18\"/><text x=\"200\" y=\"89.5\">예산<\/text><\/g>\n<\/g>\n<g class=\"zone\" data-zone=\"clean\">\n  <rect class=\"zone-bg\" x=\"138\" y=\"134\" width=\"164\" height=\"64\"/>\n  <text class=\"plan-ghost\" x=\"220\" y=\"172\" text-anchor=\"middle\">공용 바닥<\/text>\n  <g class=\"zone-tag\"><rect x=\"142\" y=\"137\" width=\"44\" height=\"18\"/><text x=\"164\" y=\"150.5\">청소<\/text><\/g>\n<\/g>\n<g class=\"zone\" data-zone=\"noise\">\n  <rect class=\"zone-bg\" x=\"30\" y=\"204\" width=\"104\" height=\"48\"/>\n  <rect class=\"plan-obj\" x=\"38\" y=\"228\" width=\"80\" height=\"18\"/>\n  <rect class=\"plan-obj\" x=\"46\" y=\"230\" width=\"14\" height=\"14\"/>\n  <circle class=\"plan-thin\" cx=\"53\" cy=\"237\" r=\"4\"/>\n  <path class=\"plan-thin\" d=\"M66 232 q5 5 0 10 M71 229 q8 8 0 16\"/>\n  <g class=\"zone-tag\"><rect x=\"34\" y=\"207\" width=\"44\" height=\"18\"/><text x=\"56\" y=\"220.5\">소음<\/text><\/g>\n<\/g>\n<g class=\"zone\" data-zone=\"chores\">\n  <rect class=\"zone-bg\" x=\"146\" y=\"204\" width=\"164\" height=\"68\"/>\n  <rect class=\"plan-obj\" x=\"168\" y=\"228\" width=\"28\" height=\"20\"/>\n  <line class=\"plan-thin\" x1=\"164\" y1=\"228\" x2=\"200\" y2=\"228\"/>\n  <rect class=\"plan-obj\" x=\"260\" y=\"228\" width=\"28\" height=\"20\"/>\n  <line class=\"plan-thin\" x1=\"261\" y1=\"229\" x2=\"287\" y2=\"247\"/>\n  <line class=\"plan-thin\" x1=\"287\" y1=\"229\" x2=\"261\" y2=\"247\"/>\n  <text class=\"plan-caption\" x=\"182\" y=\"262\" text-anchor=\"middle\">쓰레기통<\/text>\n  <text class=\"plan-caption\" x=\"274\" y=\"262\" text-anchor=\"middle\">빨래 바구니<\/text>\n  <g class=\"zone-tag\"><rect x=\"150\" y=\"207\" width=\"80\" height=\"18\"/><text x=\"190\" y=\"220.5\">빨래·쓰레기<\/text><\/g>\n<\/g>\n<g class=\"zone\" data-zone=\"food\">\n  <rect class=\"zone-bg\" x=\"322\" y=\"204\" width=\"88\" height=\"68\"/>\n  <rect class=\"plan-obj\" x=\"334\" y=\"228\" width=\"64\" height=\"20\"/>\n  <rect class=\"plan-obj\" x=\"356\" y=\"214\" width=\"16\" height=\"12\"/>\n  <path class=\"plan-thin\" d=\"M359 214 q5 -6 10 0\"/>\n  <text class=\"plan-caption\" x=\"366\" y=\"262\" text-anchor=\"middle\">배달 탁자<\/text>\n  <g class=\"zone-tag\"><rect x=\"326\" y=\"207\" width=\"44\" height=\"18\"/><text x=\"348\" y=\"220.5\">야식<\/text><\/g>\n<\/g>\n<g class=\"zone\" data-zone=\"guest\">\n  <rect class=\"zone-bg\" x=\"30\" y=\"256\" width=\"104\" height=\"46\"/>\n  <rect class=\"plan-obj plan-mat\" x=\"44\" y=\"282\" width=\"76\" height=\"14\"/>\n  <g class=\"zone-tag\"><rect x=\"34\" y=\"259\" width=\"66\" height=\"18\"/><text x=\"67\" y=\"272.5\">손님·귀가<\/text><\/g>\n<\/g>\n<\/svg>", "meta": {"week": "2026-12-20", "edition": "2026-52", "methodology": "7.2", "snapshotUrl": "data/snapshot.json", "basePath": "/ai-blind-draft/"}}</script>
 <script src="assets/app.js" defer></script>
 
 </main>
