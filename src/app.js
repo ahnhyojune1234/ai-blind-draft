@@ -17,12 +17,14 @@
   var PLAN_SVG = STATE.planSvg || '';
   var INTRUSIONS = STATE.intrusions || [];
   var DEFAULT_FX = STATE.defaultFx || [];
+  var QUICK = STATE.quickChoices || [];
   var COURT = STATE.court || { cases: [], situations: [], sides: [], week: '', avgR: 0, avgW: 0 };
   var COURT_CASE = {};
   for (var cci = 0; cci < COURT.cases.length; cci++) COURT_CASE[COURT.cases[cci].id] = COURT.cases[cci];
 
   var LS_BOARD = 'banssik.v16.board';
   var LS_COURT = 'banssik.v16.court';
+  var LS_SIM = 'banssik.v16.sim';
   var SS_ME = 'banssik.v16.me';
 
   var app = {
@@ -46,6 +48,10 @@
     boardEmpty: null,
     resetArmed: false,
     fx: {},
+    quick: {},
+    quickIdx: 0,
+    simRestored: false,
+    knockOpen: false,
     court: {
       caseId: (COURT.cases[0] || {}).id || 'food',
       side: 'A',
@@ -367,9 +373,9 @@
     if (!container) return;
     var hot = {};
     for (var i = 0; i < topItems.length; i++) hot[topItems[i].area.id] = true;
-    var zones = container.querySelectorAll('[data-zone]');
+    var zones = container.querySelectorAll('[data-zone], [data-lzone]');
     for (var z = 0; z < zones.length; z++) {
-      var id = zones[z].getAttribute('data-zone');
+      var id = zones[z].getAttribute('data-zone') || zones[z].getAttribute('data-lzone');
       if (hot[id]) zones[z].classList.add('is-hot');
       else zones[z].classList.remove('is-hot');
     }
@@ -408,6 +414,18 @@
     return '합의서가 꼭 필요한 사이';
   }
 
+  function simChipText(chips, w) {
+    var asum = 0, allOne = true, csum = 0, parts = [];
+    for (var i = 0; i < chips.length; i++) {
+      var m = chips[i].mult || 1;
+      asum += chips[i].add; csum += chips[i].c;
+      if (m !== 1) allOne = false;
+      parts.push(chips[i].c + (m !== 1 ? '×' + m : ''));
+    }
+    if (allOne) return '침범 강도 ' + csum + ' × w ' + w.toFixed(3) + ' = ' + asum.toFixed(1);
+    return '침범 강도 ' + parts.join(' + ') + ' × w ' + w.toFixed(3) + ' = ' + asum.toFixed(1);
+  }
+
   function computeSim(pair) {
     var rows = [];
     var byId = {};
@@ -424,9 +442,10 @@
       var row = byId[ch.area];
       if (!row) continue;
       var w = riskOf(ch.area).w;
-      var add = ch.c * w;
+      var mult = Number(app.fx[ch.id]) || 1;
+      var add = ch.c * mult * w;
       row.hazard += add;
-      row.chips.push({ id: ch.id, label: ch.label, c: ch.c, add: add, line: ch.line, tape: ch.tape || '' });
+      row.chips.push({ id: ch.id, label: ch.label, c: ch.c, mult: mult, add: add, line: ch.line, tape: ch.tape || '' });
       extraW += w; extraNum += add;
     }
     var wsum = 0, num = 0;
@@ -437,9 +456,9 @@
       var rr = rows[m];
       rr.strong = rr.chips.length > 0 || rr.dist >= 50;
       if (rr.chips.length) {
-        var csum = 0, asum = 0, parts = [];
-        for (var q = 0; q < rr.chips.length; q++) { csum += rr.chips[q].c; asum += rr.chips[q].add; parts.push(rr.chips[q].line); }
-        rr.summary = parts.join(' / ') + ' · 침범 강도 ' + csum + ' × w ' + rr.w.toFixed(3) + ' = ' + asum.toFixed(1);
+        var parts = [];
+        for (var q = 0; q < rr.chips.length; q++) parts.push(rr.chips[q].line);
+        rr.summary = parts.join(' / ') + ' · ' + simChipText(rr.chips, rr.w);
       }
     }
     var sorted = rows.slice().sort(function (x, y) { return (y.hazard - x.hazard) || (x.idx - y.idx); });
@@ -467,7 +486,8 @@
       return '<p class="small hero-clause-empty" id="hero-clause-empty">침범 칩을 누르면 그 상황에 맞는 추천 합의 조항이 여기에 바로 붙어요.</p>';
     }
     var items = active.map(function (c) {
-      return '<li><strong>' + esc(c.label) + '</strong> ' + esc(c.clause) + '</li>';
+      var mult = Number(app.fx[c.id]) || 1;
+      return '<li><strong>' + esc(c.label) + (mult > 1 ? ' ×' + mult : '') + '</strong> ' + esc(c.clause) + '</li>';
     }).join('');
     return '<p class="hero-clause-kicker">추천 합의 조항 <span id="hero-clause-count">' + active.length + '개</span></p>' +
       '<ul class="hero-clause-list" id="hero-clause-list">' + items + '</ul>';
@@ -506,12 +526,16 @@
       for (var a = 0; a < sim.active.length; a++) onIds[sim.active[a].id] = true;
       var fxs = plan.querySelectorAll('[data-fx]');
       for (var f = 0; f < fxs.length; f++) fxs[f].classList.toggle('is-on', !!onIds[fxs[f].getAttribute('data-fx')]);
+      var ftags = plan.querySelectorAll('[data-fx-tag]');
+      for (var tg = 0; tg < ftags.length; tg++) ftags[tg].classList.toggle('is-on', !!onIds[ftags[tg].getAttribute('data-fx-tag')]);
       var tape = document.getElementById('tape-bed1');
       var tapeText = document.getElementById('tape-bed1-text');
       if (tape) tape.classList.toggle('is-on', sim.hitCount > 0);
       if (tapeText) tapeText.textContent = sim.tapeText || '침대 1 충돌';
       var sleepZone = plan.querySelector('[data-zone="sleep"]');
       if (sleepZone) sleepZone.classList.toggle('is-invaded', sim.hitCount > 0);
+      var bedCap = plan.querySelector('.plan-cap-bed1');
+      if (bedCap) bedCap.classList.toggle('is-off', sim.hitCount > 0);
     }
     var chips = document.querySelectorAll('[data-intrusion]');
     for (var b = 0; b < chips.length; b++) {
@@ -525,6 +549,7 @@
       btns[p].classList.toggle('is-active', pon);
       btns[p].setAttribute('aria-pressed', pon ? 'true' : 'false');
     }
+    renderQuick(sim);
   }
 
   function applyHeroPreset(id) {
@@ -533,17 +558,215 @@
     updateHero();
   }
 
+  /* ------------------------------------------------------------ v16.4 knock door · 4-direction quick select · revisit */
+  function quickChoiceById(id) {
+    for (var i = 0; i < QUICK.length; i++) if (QUICK[i].id === id) return QUICK[i];
+    return null;
+  }
+
+  function currentSim() {
+    var preset = heroPresetById(app.heroPreset) || PRESETS[0];
+    if (!preset) return null;
+    return computeSim(computePair(BASELINE.answers, preset.answers));
+  }
+
+  function simCount() {
+    var n = 0;
+    for (var k in app.fx) if (Object.prototype.hasOwnProperty.call(app.fx, k)) n++;
+    return n;
+  }
+
+  function renderQuick(sim) {
+    var card = document.getElementById('quick-card');
+    if (!card || !INTRUSIONS.length) return;
+    sim = sim || currentSim();
+    if (app.quickIdx < 0 || app.quickIdx >= INTRUSIONS.length) app.quickIdx = 0;
+    var cur = INTRUSIONS[app.quickIdx];
+    var n = INTRUSIONS.length;
+    var noEl = document.getElementById('quick-card-no');
+    var labEl = document.getElementById('quick-card-label');
+    var effEl = document.getElementById('quick-card-effect');
+    var progEl = document.getElementById('quick-progress');
+    if (noEl) noEl.textContent = '상황 ' + (app.quickIdx + 1) + ' / ' + n + ' · 기본 침범 강도 ' + cur.c;
+    if (labEl) labEl.textContent = cur.label;
+    if (effEl) effEl.textContent = cur.effect;
+    if (progEl) progEl.textContent = '상황 ' + (app.quickIdx + 1) + ' / ' + n;
+    var picked = app.quick[cur.id] || null;
+    var dirBtns = document.querySelectorAll('[data-quick-choice]');
+    for (var i = 0; i < dirBtns.length; i++) {
+      var on = picked === dirBtns[i].getAttribute('data-quick-choice');
+      dirBtns[i].classList.toggle('is-active', on);
+      dirBtns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    var order = [];
+    for (var k = 0; k < n; k++) {
+      var q = INTRUSIONS[k];
+      var cid = app.quick[q.id];
+      if (!cid) continue;
+      var cc = quickChoiceById(cid);
+      if (cc) order.push(q.label + ' ' + cc.label);
+    }
+    var logEl = document.getElementById('quick-log');
+    if (logEl) logEl.textContent = '고른 결과: ' + (order.length ? order.join(' · ') : '아직 없음');
+    var stEl = document.getElementById('quick-status');
+    if (stEl) {
+      if (!order.length) stEl.textContent = '아직 고른 상황이 없어요. 위·왼쪽·오른쪽·아래 단추를 누르면 점수·평면도·합의 조항이 바로 바뀌어요.';
+      else stEl.textContent = '지금 싸움 위험 지수 ' + (sim ? sim.score : '-') + ' / 100 · 고른 상황 ' + order.length + '개 · 추천 합의 조항 ' + (sim ? sim.active.length : 0) + '개 · 침대 1 경고 ' + (sim && sim.hitCount > 0 ? '켜짐' : '꺼짐');
+    }
+  }
+
+  function applyQuickChoice(choiceId) {
+    var c = quickChoiceById(choiceId);
+    if (!c || !INTRUSIONS.length) return;
+    var cur = INTRUSIONS[app.quickIdx];
+    app.quick[cur.id] = choiceId;
+    if (c.mult > 0) app.fx[cur.id] = c.mult; else delete app.fx[cur.id];
+    app.simRestored = false;
+    var n = INTRUSIONS.length;
+    var next = -1;
+    for (var step = 1; step <= n; step++) {
+      var idx = (app.quickIdx + step) % n;
+      if (!app.quick[INTRUSIONS[idx].id]) { next = idx; break; }
+    }
+    app.quickIdx = next >= 0 ? next : (app.quickIdx + 1) % n;
+    updateHero();
+    saveSim();
+    renderRevisit();
+  }
+
+  function resetQuick() {
+    app.quick = {};
+    app.fx = {};
+    for (var i = 0; i < DEFAULT_FX.length; i++) app.fx[DEFAULT_FX[i]] = 1;
+    app.quickIdx = 0;
+    app.simRestored = false;
+    updateHero();
+    saveSim();
+    renderRevisit();
+  }
+
+  function saveSim() {
+    try {
+      var keys = [], qkeys = [], k;
+      for (k in app.fx) if (Object.prototype.hasOwnProperty.call(app.fx, k)) keys.push(k);
+      for (k in app.quick) if (Object.prototype.hasOwnProperty.call(app.quick, k)) qkeys.push(k);
+      if (!keys.length && !qkeys.length) { localStorage.removeItem(LS_SIM); return; }
+      localStorage.setItem(LS_SIM, JSON.stringify({ v: 1, fx: app.fx, quick: app.quick, ts: new Date().toISOString() }));
+    } catch (e) { /* storage blocked: the simulator still works */ }
+  }
+
+  function loadSim() {
+    var raw;
+    try { raw = localStorage.getItem(LS_SIM); } catch (e) { return null; }
+    if (!raw) return null;
+    try {
+      var s = JSON.parse(raw);
+      if (!s || typeof s !== 'object' || !s.fx || typeof s.fx !== 'object') throw new Error('bad sim');
+      var fx = {}, quick = {}, k;
+      for (k in s.fx) {
+        if (!Object.prototype.hasOwnProperty.call(s.fx, k) || !intrusionById(k)) continue;
+        var m = Number(s.fx[k]);
+        if (m >= 1 && m <= 3) fx[k] = Math.round(m);
+      }
+      var sq = (s.quick && typeof s.quick === 'object') ? s.quick : {};
+      for (k in sq) {
+        if (!Object.prototype.hasOwnProperty.call(sq, k) || !intrusionById(k)) continue;
+        if (quickChoiceById(sq[k])) quick[k] = sq[k];
+      }
+      return { fx: fx, quick: quick };
+    } catch (e) {
+      try { localStorage.removeItem(LS_SIM); } catch (e2) { /* ignore */ }
+      return null;
+    }
+  }
+
+  function renderRevisit() {
+    var box = document.getElementById('revisit');
+    if (!box) return;
+    var parts = [];
+    if (app.simRestored) {
+      var sim = currentSim();
+      parts.push('<p class="revisit-line" id="revisit-sim"><strong>지난번 방 침범 선택 ' + simCount() + '개</strong>를 이 기기에서 그대로 불러왔어요 — 지금 싸움 위험 지수 <strong>' + (sim ? sim.score : '-') + '</strong>. <button type="button" class="link-btn" data-revisit-clear id="revisit-clear">처음 상태로</button></p>');
+    }
+    var b = readBoard();
+    if (b && !b.__unavailable && b.names) {
+      var saved = '';
+      try { saved = dateKo(new Date(b.savedAt)); } catch (e) { saved = ''; }
+      parts.push('<p class="revisit-line" id="revisit-board"><strong>지난번 합의서</strong> ' + esc(b.week || '') + (b.score != null ? ' 측정 주 · 싸움 위험 지수 ' + b.score : '') + ' · ' + esc((b.names.a || '룸메') + ' · ' + (b.names.b || '나')) + (saved ? ' · ' + esc(saved) + ' 저장' : '') + ' — <a href="#board">이번 달 체크판 열기</a> · <a href="' + esc(resultHashFromBoard(b)) + '">합의서 다시 보기</a></p>');
+    }
+    if (!parts.length) { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    box.innerHTML = parts.join('');
+  }
+
+  function openKnock() {
+    var knock = document.getElementById('knock');
+    if (knock) knock.classList.add('is-open');
+    app.knockOpen = true;
+    var btn = document.getElementById('knock-btn');
+    if (btn) btn.setAttribute('aria-expanded', 'true');
+    var reduce = false;
+    try { reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { reduce = false; }
+    var go = function () {
+      var demo = document.getElementById('hero-demo');
+      if (!demo) return;
+      try { demo.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }); } catch (e) { try { demo.scrollIntoView(); } catch (e2) { /* ignore */ } }
+      try { demo.focus({ preventScroll: true }); } catch (e3) { try { demo.focus(); } catch (e4) { /* ignore */ } }
+    };
+    if (reduce) go(); else setTimeout(go, 360);
+  }
+
+  function initQuickSwipe() {
+    var card = document.getElementById('quick-card');
+    if (!card) return;
+    var sx = 0, sy = 0, active = false;
+    card.addEventListener('touchstart', function (e) {
+      if (!e.touches || e.touches.length !== 1) return;
+      sx = e.touches[0].clientX; sy = e.touches[0].clientY; active = true;
+    }, { passive: true });
+    card.addEventListener('touchend', function (e) {
+      if (!active || !e.changedTouches || !e.changedTouches.length) return;
+      active = false;
+      var dx = e.changedTouches[0].clientX - sx;
+      var dy = e.changedTouches[0].clientY - sy;
+      var ax = Math.abs(dx), ay = Math.abs(dy);
+      if (Math.max(ax, ay) < 36) return;
+      var dir = ax >= ay ? (dx > 0 ? 'right' : 'left') : (dy < 0 ? 'up' : 'down');
+      for (var i = 0; i < QUICK.length; i++) {
+        if (QUICK[i].dir === dir) { applyQuickChoice(QUICK[i].id); return; }
+      }
+    }, { passive: true });
+  }
+
   function onHomeClick(e) {
     var el = e.target;
     if (!el || !el.closest) return;
+    if (el.closest('#knock-btn')) { openKnock(); return; }
+    var qb = el.closest('[data-quick-choice]');
+    if (qb) { applyQuickChoice(qb.getAttribute('data-quick-choice')); return; }
+    if (el.closest('[data-quick-reset]')) { resetQuick(); return; }
+    if (el.closest('[data-revisit-clear]')) {
+      app.fx = {};
+      for (var di = 0; di < DEFAULT_FX.length; di++) app.fx[DEFAULT_FX[di]] = 1;
+      app.quick = {}; app.quickIdx = 0; app.simRestored = false;
+      try { localStorage.removeItem(LS_SIM); } catch (e0) { /* ignore */ }
+      updateHero(); renderRevisit(); return;
+    }
     var chip = el.closest('[data-intrusion]');
     if (chip) {
       var id = chip.getAttribute('data-intrusion');
-      if (app.fx[id]) delete app.fx[id]; else app.fx[id] = true;
+      if (app.fx[id]) delete app.fx[id]; else app.fx[id] = 1;
+      delete app.quick[id];
+      app.simRestored = false;
       updateHero();
+      saveSim();
+      renderRevisit();
       return;
     }
-    if (el.closest('[data-intrusion-reset]')) { app.fx = {}; updateHero(); return; }
+    if (el.closest('[data-intrusion-reset]')) {
+      app.fx = {}; app.quick = {}; app.quickIdx = 0; app.simRestored = false;
+      updateHero(); saveSim(); renderRevisit(); return;
+    }
     var preset = el.closest('[data-preset]');
     if (preset) { applyHeroPreset(preset.getAttribute('data-preset')); return; }
     var cc = el.closest('[data-court-case]');
@@ -869,6 +1092,7 @@
       '<button type="button" class="btn btn-primary" data-action="save-png" id="save-png">합의서 PNG 저장</button>' +
       '<button type="button" class="btn" data-action="save-ics-duty" id="save-ics-duty">당번 캘린더 .ics 저장</button>' +
       '<button type="button" class="btn" data-action="save-ics-review" id="save-ics-review">1개월 뒤 재점검 .ics 저장</button>' +
+      '<button type="button" class="btn" data-action="save-ics-lights" id="save-ics-lights">밤 10시 55분 소등 전 체크 .ics 저장</button>' +
       '<button type="button" class="btn" data-action="save-board" id="save-board">이번 달 체크판에 저장</button>' +
       '</div>' +
       '<p class="save-msg" id="save-msg" role="status" aria-live="polite"></p>' +
@@ -1016,6 +1240,7 @@
       '<div class="board-actions">' +
       '<button type="button" class="btn" data-action="board-ics-duty" id="board-ics-duty">당번 .ics 다시 받기</button>' +
       '<button type="button" class="btn" data-action="board-ics-review" id="board-ics-review">재점검 .ics 받기</button>' +
+      '<button type="button" class="btn" data-action="board-ics-lights" id="board-ics-lights">밤 10시 55분 소등 전 체크 .ics 받기</button>' +
       '<a class="btn btn-primary" id="board-back-result" href="' + esc(resultHashFromBoard(b)) + '">합의서 다시 보기</a>' +
       '<button type="button" class="btn btn-quiet" data-action="board-reset" id="board-reset">' + (app.resetArmed ? '한 번 더 누르면 지워요' : '체크판 지우기') + '</button>' +
       '</div>' +
@@ -1407,6 +1632,52 @@
     var text = buildReviewIcs(names, meArr, youArr);
     downloadBlob(new Blob([text], { type: 'text/calendar;charset=utf-8' }), '반씩살기-1개월-재점검.ics');
     setSaveMsg('1개월 뒤 재점검 알림(.ics)을 저장했어요. 달력에 추가하면 그날 다시 점검하자고 알려 줘요.', false);
+  }
+
+  /* v16.4 — 밤 10시 55분 소등 전 체크: 14일 저녁 22:55 알림 (.ics) */
+  function buildLightsIcs(names) {
+    var now = new Date();
+    var d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 22, 55, 0);
+    if (d.getTime() <= now.getTime()) d = addDays(d, 1);
+    var n1 = (names && names.a) || '룸메', n2 = (names && names.b) || '나';
+    var lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//BanSsik//RoomAgreement//KO',
+      'CALSCALE:GREGORIAN',
+      'METHOD:PUBLISH',
+      'X-WR-CALNAME:반씩 살기 — 밤 10시 55분 소등 전 체크',
+      'X-WR-TIMEZONE:Asia/Seoul',
+      'BEGIN:VTIMEZONE',
+      'TZID:Asia/Seoul',
+      'BEGIN:STANDARD',
+      'DTSTART:19700101T000000',
+      'TZOFFSETFROM:+0900',
+      'TZOFFSETTO:+0900',
+      'TZNAME:KST',
+      'END:STANDARD',
+      'END:VTIMEZONE'
+    ];
+    for (var i = 0; i < 14; i++) {
+      var day = addDays(d, i);
+      var end = new Date(day.getTime() + 5 * 60000);
+      lines.push('BEGIN:VEVENT');
+      lines.push('UID:banssik-v16-lights-' + icsLocal(day).slice(0, 8) + '@ban-ssik');
+      lines.push('DTSTAMP:' + icsStamp(now));
+      lines.push('DTSTART;TZID=Asia/Seoul:' + icsLocal(day));
+      lines.push('DTEND;TZID=Asia/Seoul:' + icsLocal(end));
+      lines.push('SUMMARY:' + icsEsc('반씩 살기 — 밤 10시 55분 소등 전 체크'));
+      lines.push('DESCRIPTION:' + icsEsc('소등 전 5분 체크(' + n1 + ' · ' + n2 + '): 스탠드·충전기 불빛 끄기, 이어폰 끼고 영상·게임 소리 줄이기, 알람은 진동으로. GenRank.com ' + currentWeek() + ' 측정 주 수면 용품 실측 위험 r 23.9(6개 카테고리 중 1위) 기준.'));
+      lines.push('END:VEVENT');
+    }
+    lines.push('END:VCALENDAR');
+    return icsLines(lines);
+  }
+
+  function saveLightsIcs(names) {
+    var text = buildLightsIcs(names);
+    downloadBlob(new Blob([text], { type: 'text/calendar;charset=utf-8' }), '반씩살기-밤-10시55분-소등-전-체크.ics');
+    setSaveMsg('밤 10시 55분 소등 전 체크 캘린더 파일(.ics)을 저장했어요. 내일부터 14일 동안 밤 10시 55분에 알려 줘요.', false);
   }
 
   /* ------------------------------------------------------------ board save */
@@ -1856,9 +2127,11 @@
     if (act === 'save-png') { saveContractPng(); return; }
     if (act === 'save-ics-duty') { saveDutyIcs(app.names, app.me, app.you); return; }
     if (act === 'save-ics-review') { saveReviewIcs(app.names, app.me, app.you); return; }
+    if (act === 'save-ics-lights') { saveLightsIcs(app.names); return; }
     if (act === 'save-board') { saveBoard(); return; }
     if (act === 'board-ics-duty') { if (app.board) saveDutyIcs(app.board.names, app.board.me, app.board.you); return; }
     if (act === 'board-ics-review') { if (app.board) saveReviewIcs(app.board.names, app.board.me, app.board.you); return; }
+    if (act === 'board-ics-lights') { if (app.board) saveLightsIcs(app.board.names); return; }
     if (act === 'board-reset') {
       if (!app.resetArmed) { app.resetArmed = true; render(); return; }
       app.resetArmed = false;
@@ -1951,9 +2224,18 @@
   }
   if (homeEl) homeEl.addEventListener('click', onHomeClick);
   window.addEventListener('hashchange', route);
-  for (var fxi = 0; fxi < DEFAULT_FX.length; fxi++) app.fx[DEFAULT_FX[fxi]] = true;
+  for (var fxi = 0; fxi < DEFAULT_FX.length; fxi++) app.fx[DEFAULT_FX[fxi]] = 1;
+  var restoredSim = loadSim();
+  if (restoredSim) {
+    var rn = 0, rk;
+    for (rk in restoredSim.fx) if (Object.prototype.hasOwnProperty.call(restoredSim.fx, rk)) rn++;
+    for (rk in restoredSim.quick) if (Object.prototype.hasOwnProperty.call(restoredSim.quick, rk)) rn++;
+    if (rn > 0) { app.fx = restoredSim.fx; app.quick = restoredSim.quick; app.simRestored = true; }
+  }
+  initQuickSwipe();
   route();
   applyHeroPreset(app.heroPreset);
   initCourt();
+  renderRevisit();
   loadSnapshot();
 })();

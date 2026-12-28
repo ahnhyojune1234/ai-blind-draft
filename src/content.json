@@ -595,6 +595,40 @@
     "stand",
     "vacuum"
   ],
+  "quickChoices": [
+    {
+      "id": "never",
+      "label": "절대 안 돼 ×3",
+      "mult": 3,
+      "dir": "up",
+      "arrow": "↑",
+      "note": "못 참아요 · 가중치 3배"
+    },
+    {
+      "id": "hard",
+      "label": "곤란 ×2",
+      "mult": 2,
+      "dir": "left",
+      "arrow": "←",
+      "note": "불편해요 · 가중치 2배"
+    },
+    {
+      "id": "ok",
+      "label": "OK ×1",
+      "mult": 1,
+      "dir": "right",
+      "arrow": "→",
+      "note": "괜찮아요 · 기본 강도"
+    },
+    {
+      "id": "none",
+      "label": "상관없음 0×",
+      "mult": 0,
+      "dir": "down",
+      "arrow": "↓",
+      "note": "신경 안 써요 · 칩 꺼짐"
+    }
+  ],
   "presets": [
     {
       "id": "owl",

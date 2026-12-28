@@ -422,18 +422,31 @@ def band_for(score: int) -> str:
     return "합의서가 꼭 필요한 사이"
 
 
-def compute_sim(content: dict, risk: dict, preset_id: str, fx_ids: list[str]) -> dict:
+def sim_chip_text(chips: list[dict], w: float) -> str:
+    """v16.4 — '침범 강도 85 × w 0.739 = 62.8' (mult 1) or '침범 강도 90×3 × w 0.553 = 149.3' (4-direction ×3)."""
+    asum = sum(c["add"] for c in chips)
+    if all(int(c.get("mult", 1)) == 1 for c in chips):
+        csum = sum(c["c"] for c in chips)
+        return f"침범 강도 {csum} × w {w:.3f} = {asum:.1f}"
+    strength = " + ".join(f"{c['c']}×{int(c.get('mult', 1))}" for c in chips)
+    return f"침범 강도 {strength} × w {w:.3f} = {asum:.1f}"
+
+
+def compute_sim(content: dict, risk: dict, preset_id: str, fx_ids, mults: dict | None = None) -> dict:
     """Mirror of src/app.js computeSim(): 8-area conflict items + active intrusion chips.
 
-    Each active chip adds one weighted conflict item (침범 강도 c x measured w of its area):
-      싸움 위험 지수 = round( (Σ d_i·w_i + Σ c_j·w_j) / (Σ w_i + Σ w_j) )
+    Each active chip adds one weighted conflict item (침범 강도 c × mult × measured w of its area):
+      싸움 위험 지수 = round( (Σ d_i·w_i + Σ c_j·mult_j·w_j) / (Σ w_i + Σ w_j) )
     c (0~100) is a user-side rubric like the 8 answers' axes; only w comes from GenRank.
+    mult is the v16.4 4-direction quick answer (절대 안 돼 ×3 → 3, 곤란 ×2 → 2, OK ×1 → 1);
+    the plain chip toggle and the static default use mult 1.
     """
     base = content["baseline"]["answers"]
     preset = next(p for p in content["presets"] if p["id"] == preset_id)
     pair = compute_pair(content, risk, base, preset["answers"])
     intras = {i["id"]: i for i in content["intrusions"]}
-    active = [intras[i] for i in fx_ids if i in intras]
+    mults = mults or {}
+    active = [(intras[i], max(1, int(mults.get(i, 1)))) for i in fx_ids if i in intras]
     rows = []
     for idx, it in enumerate(pair["items"]):
         rows.append({"id": it["area"]["id"], "idx": idx, "area": it["area"], "nav": it["area"]["nav"],
@@ -442,12 +455,12 @@ def compute_sim(content: dict, risk: dict, preset_id: str, fx_ids: list[str]) ->
     by_id = {r["id"]: r for r in rows}
     extra_w = 0.0
     extra_num = 0.0
-    for ch in active:
+    for ch, mult in active:
         r = by_id[ch["area"]]
         w = risk["by_area"][ch["area"]]["w"]
-        add = ch["c"] * w
+        add = ch["c"] * mult * w
         r["hazard"] += add
-        r["chips"].append({"id": ch["id"], "label": ch["label"], "c": ch["c"], "add": add,
+        r["chips"].append({"id": ch["id"], "label": ch["label"], "c": ch["c"], "mult": mult, "add": add,
                             "line": ch["line"], "tape": ch.get("tape", "")})
         extra_w += w
         extra_num += add
@@ -457,25 +470,23 @@ def compute_sim(content: dict, risk: dict, preset_id: str, fx_ids: list[str]) ->
     for r in rows:
         r["strong"] = bool(r["chips"]) or r["dist"] >= 50
         if r["chips"]:
-            csum = sum(c["c"] for c in r["chips"])
-            asum = sum(c["add"] for c in r["chips"])
-            r["summary"] = " / ".join(c["line"] for c in r["chips"]) + f" · 침범 강도 {csum} × w {r['w']:.3f} = {asum:.1f}"
+            r["summary"] = " / ".join(c["line"] for c in r["chips"]) + " · " + sim_chip_text(r["chips"], r["w"])
         else:
             r["summary"] = r["line"]
     top = sorted(rows, key=lambda r: (-r["hazard"], r["idx"]))[:3]
-    hits = [c for c in active if c["hits"]]
+    hits = [c for c, _m in active if c["hits"]]
     if len(hits) == 0:
         tape_text = ""
     elif len(hits) == 1:
         tape_text = hits[0].get("tape") or "침대 1 충돌"
     else:
         tape_text = f"침대 1 충돌 ×{len(hits)}"
-    clauses = [{"id": c["id"], "label": c["label"], "clause": c["clause"]} for c in active]
+    clauses = [{"id": c["id"], "label": c["label"], "clause": c["clause"], "mult": m} for c, m in active]
     return {"score": score, "base_score": pair["score"], "band": band_for(score), "rows": rows, "top": top,
             "hits": hits, "hitCount": len(hits), "tapeText": tape_text, "clauses": clauses,
-            "active": [c["id"] for c in active], "clauseCount": len(clauses),
+            "active": [c["id"] for c, _m in active], "clauseCount": len(clauses),
             "riskNote": " · ".join(f"{t['nav']} w {t['w']:.2f}" for t in top),
-            "panel": [c["id"] for c in active if c["hits"] and c["zone"] == "sleep"]}
+            "panel": [c["id"] for c, _m in active if c["hits"] and c["zone"] == "sleep"]}
 
 
 def sim_summary_li(r: dict) -> str:
@@ -648,25 +659,50 @@ def court_verdict(court: dict, case_id: str, side: str, situation: str) -> dict:
             "decision": f"오늘 양보 · {yielder} / 다음 회차 · {next_person}"}
 
 
-def plan_fx_layer(on_fx=None, tape_text: str = "") -> str:
-    """v16.3 — six intrusion effect groups (pure SVG shapes + Korean labels) and the hand-pasted
-    red caution tape on 침대 1. app.js toggles .is-on on each group (.fx / .fx-tape)."""
+def _fx_text_w(text: str, fs: float = 9.5) -> float:
+    """Rough SVG text width (Hangul = 1em, space 0.3em, middle dot 0.45em, ASCII 0.56em)."""
+    w = 0.0
+    for ch in text:
+        if ch == " ":
+            w += fs * 0.30
+        elif ch == "·":
+            w += fs * 0.45
+        elif ord(ch) < 128:
+            w += fs * 0.56
+        else:
+            w += fs
+    return w
+
+
+def fx_label_tag(fx_id: str, cx: float, baseline: float, text: str, on: bool = False) -> str:
+    """v16.4 — fx labels are paper tags (opaque rect + 1px stamp border) collected in a top
+    .fx-tag-layer that is painted AFTER every fx shape group, so no dashed wave/fan/ray can
+    cross a tag. Positions are offset out of the plan captions and of each other."""
+    w = round(_fx_text_w(text) + 8.0, 1)
+    x = round(cx - w / 2, 1)
+    y = round(baseline - 10.4, 1)
+    return (f'<g class="fx-tag{" is-on" if on else ""}" data-fx-tag="{fx_id}">'
+            f'<rect x="{x}" y="{y}" width="{w}" height="14" />'
+            f'<text class="fx-label" x="{cx}" y="{baseline}" text-anchor="middle">{esc(text)}</text></g>')
+
+
+def plan_fx_layer(on_fx=None) -> str:
+    """v16.4 — six intrusion effect shape groups + a top tag layer.
+    Paint order inside the plan: zone shapes → fx shape groups → fx tag paper pills → plan labels → tape."""
     on = set(on_fx or [])
 
     def cls(i: str) -> str:
         return "fx is-on" if i in on else "fx"
 
-    fx = f'''<defs><clipPath id="fx-room-clip"><rect x="24" y="24" width="392" height="282"/></clipPath></defs>
+    shapes = f'''<defs><clipPath id="fx-room-clip"><rect x="24" y="24" width="392" height="282"/></clipPath></defs>
 <g class="fx-layer" aria-hidden="true">
 <g class="{cls("chicken")}" data-fx="chicken">
-  <rect class="fx-box" x="350" y="204" width="36" height="22"/>
-  <line class="fx-line" x1="350" y1="212" x2="386" y2="212"/>
-  <line class="fx-line" x1="368" y1="204" x2="368" y2="226"/>
-  <text class="fx-ink" x="368" y="222" text-anchor="middle">치킨</text>
+  <rect class="fx-box" x="362" y="229" width="34" height="18"/>
+  <line class="fx-line" x1="362" y1="233" x2="396" y2="233"/>
+  <text class="fx-ink" x="379" y="243" text-anchor="middle">치킨</text>
   <path class="fx-smell" d="M328 226 Q300 234 282 214 T240 190 T198 174 T156 162 T114 152"/>
   <path class="fx-smell" d="M328 234 Q300 242 282 222 T240 198 T198 182 T156 170 T114 160"/>
   <path class="fx-smell" d="M326 242 Q298 250 280 230 T238 206 T196 190 T154 178 T112 168"/>
-  <text class="fx-label" x="236" y="150" text-anchor="middle">냄새 물결</text>
 </g>
 <g class="{cls("vacuum")}" data-fx="vacuum">
   <circle class="fx-wave" cx="196" cy="166" r="16"/>
@@ -678,14 +714,12 @@ def plan_fx_layer(on_fx=None, tape_text: str = "") -> str:
   <circle class="fx-wave" cx="196" cy="166" r="100"/>
   <rect class="fx-box" x="184" y="158" width="24" height="13"/>
   <line class="fx-line" x1="208" y1="164" x2="226" y2="148"/>
-  <text class="fx-label" x="196" y="192" text-anchor="middle">청소기</text>
 </g>
 <g class="{cls("stand")}" data-fx="stand">
   <path class="fx-light" d="M332 152 L60 88 L60 208 Z"/>
   <line class="fx-ray" x1="330" y1="152" x2="70" y2="118"/>
   <line class="fx-ray" x1="330" y1="152" x2="70" y2="178"/>
   <circle class="fx-lamp" cx="330" cy="152" r="6"/>
-  <text class="fx-label" x="150" y="126" text-anchor="middle">스탠드 불빛</text>
 </g>
 <g class="{cls("friends")}" data-fx="friends">
   <g class="fx-person"><circle cx="170" cy="166" r="6"/><path d="M158 186 q12 -14 24 0"/></g>
@@ -693,7 +727,6 @@ def plan_fx_layer(on_fx=None, tape_text: str = "") -> str:
   <g class="fx-person"><circle cx="262" cy="168" r="6"/><path d="M250 188 q12 -14 24 0"/></g>
   <path class="fx-wave" d="M 284 162 q 10 8 0 16 M 292 156 q 14 14 0 28 M 300 150 q 18 20 0 40"/>
   <path class="fx-wave" d="M 148 162 q -8 9 0 18 M 140 156 q -12 15 0 30"/>
-  <text class="fx-label" x="216" y="148" text-anchor="middle">친구 3명</text>
 </g>
 <g class="{cls("ramyeon")}" data-fx="ramyeon">
   <ellipse class="fx-box" cx="278" cy="150" rx="15" ry="6"/>
@@ -704,8 +737,6 @@ def plan_fx_layer(on_fx=None, tape_text: str = "") -> str:
   <circle class="fx-wave" cx="278" cy="146" r="40"/>
   <circle class="fx-wave" cx="278" cy="146" r="54"/>
   <path class="fx-vent" d="M 112 34 H 192 M 120 41 l 6 -7 M 136 41 l 6 -7 M 152 41 l 6 -7 M 168 41 l 6 -7 M 184 41 l 6 -7"/>
-  <text class="fx-label" x="152" y="62" text-anchor="middle">환기 필요</text>
-  <text class="fx-label" x="270" y="170" text-anchor="middle">라면 · 습기</text>
 </g>
 <g class="{cls("video")}" data-fx="video">
   <g clip-path="url(#fx-room-clip)">
@@ -716,37 +747,39 @@ def plan_fx_layer(on_fx=None, tape_text: str = "") -> str:
     <path class="fx-wave" d="M231.1 344.9 A215 215 0 0 1 231.1 -44.9"/>
   </g>
   <rect class="fx-box" x="344" y="148" width="32" height="14"/>
-  <text class="fx-label" x="360" y="186" text-anchor="middle">영상 소리</text>
 </g>
-</g>
-<g class="tape-layer" aria-hidden="true">
+</g>'''
+    tags = f'''<g class="fx-tag-layer" aria-hidden="true">
+{fx_label_tag("chicken", 236, 150, "냄새 물결", "chicken" in on)}
+{fx_label_tag("vacuum", 196, 191, "청소기", "vacuum" in on)}
+{fx_label_tag("stand", 292, 123, "스탠드 불빛", "stand" in on)}
+{fx_label_tag("friends", 288, 170, "친구 3명", "friends" in on)}
+{fx_label_tag("ramyeon", 152, 62, "환기 필요", "ramyeon" in on)}
+{fx_label_tag("ramyeon", 278, 208, "라면 · 습기", "ramyeon" in on)}
+{fx_label_tag("video", 360, 289, "영상 소리", "video" in on)}
+</g>'''
+    return shapes + "\n" + tags
+
+
+def plan_tape_layer(tape_text: str = "") -> str:
+    """v16.4 — hand-pasted red caution tape on 침대 1 (drawn above the label layer)."""
+    return f'''<g class="tape-layer" aria-hidden="true">
 <g class="{"fx-tape is-on" if tape_text else "fx-tape"}" data-tape="sleep" id="tape-bed1" transform="rotate(-7 74 156)">
   <rect x="24" y="142" width="100" height="28"/>
   <text id="tape-bed1-text" x="74" y="161" text-anchor="middle">{esc(tape_text or "침대 1 충돌")}</text>
 </g>
 </g>'''
-    return fx
 
 
-def floor_plan_svg(hot_ids=None, *, with_fx: bool = False, on_fx=None, tape_text: str = "",
-                   invaded: bool = False) -> str:
-    """Hand-drawn SVG floor plan of a two-person room. Each conflict area is a <g data-zone>
-    group that app.js toggles with .is-hot (stamp red #B03A2E). hot_ids bakes the initial
-    highlighted zones into the static HTML (for the default sample roommate)."""
-    svg = """<svg class="plan" viewBox="0 0 440 330" role="img" aria-label="우리 방 평면도 — 부딪히는 구역 3곳을 붉은색으로 표시">
-<title>우리 방 평면도</title>
-<path class="plan-wall" d="M100 306 H24 V24 H416 V306 H54"/>
+PLAN_ZONES = '''<path class="plan-wall" d="M100 306 H24 V24 H416 V306 H54"/>
 <line class="plan-wall" x1="54" y1="306" x2="54" y2="264"/>
 <path class="plan-door" d="M54 264 A42 42 0 0 1 96 306"/>
 <g class="zone" data-zone="temp">
   <rect class="zone-bg" x="96" y="24" width="316" height="46"/>
   <rect class="plan-obj" x="112" y="18" width="80" height="10"/>
   <line class="plan-thin" x1="112" y1="23" x2="192" y2="23"/>
-  <text class="plan-caption" x="152" y="46" text-anchor="middle">창문</text>
   <rect class="plan-obj" x="308" y="30" width="84" height="22"/>
   <path class="plan-thin" d="M318 58 q6 -4 12 0 t12 0 M344 58 q6 -4 12 0 t12 0 M370 58 q6 -4 12 0 t12 0"/>
-  <text class="plan-caption" x="350" y="45" text-anchor="middle">에어컨</text>
-  <g class="zone-tag"><rect x="204" y="36" width="58" height="18"/><text x="233" y="49.5">냉난방</text></g>
 </g>
 <g class="zone" data-zone="sleep">
   <rect class="zone-bg" x="30" y="72" width="104" height="126"/>
@@ -754,28 +787,21 @@ def floor_plan_svg(hot_ids=None, *, with_fx: bool = False, on_fx=None, tape_text
   <rect class="plan-obj" x="34" y="96" width="72" height="96"/>
   <rect class="plan-obj" x="38" y="100" width="64" height="22"/>
   <line class="plan-thin" x1="34" y1="130" x2="106" y2="130"/>
-  <text class="plan-caption" x="70" y="172" text-anchor="middle">침대 1</text>
   <circle class="plan-obj" cx="122" cy="108" r="7"/>
   <line class="plan-thin" x1="114" y1="122" x2="130" y2="122"/>
   <rect class="plan-obj" x="334" y="96" width="72" height="96"/>
   <rect class="plan-obj" x="338" y="100" width="64" height="22"/>
   <line class="plan-thin" x1="334" y1="130" x2="406" y2="130"/>
-  <text class="plan-caption" x="370" y="172" text-anchor="middle">침대 2</text>
   <circle class="plan-obj" cx="318" cy="108" r="7"/>
   <line class="plan-thin" x1="310" y1="122" x2="326" y2="122"/>
-  <g class="zone-tag"><rect x="34" y="76" width="68" height="18"/><text x="68" y="89.5">수면·조명</text></g>
 </g>
 <g class="zone" data-zone="budget">
   <rect class="zone-bg" x="170" y="72" width="100" height="60"/>
   <rect class="plan-obj" x="178" y="98" width="84" height="26"/>
   <line class="plan-thin" x1="178" y1="111" x2="262" y2="111"/>
-  <text class="plan-caption" x="220" y="115" text-anchor="middle">공용 선반</text>
-  <g class="zone-tag"><rect x="178" y="76" width="44" height="18"/><text x="200" y="89.5">예산</text></g>
 </g>
 <g class="zone" data-zone="clean">
   <rect class="zone-bg" x="138" y="134" width="164" height="64"/>
-  <text class="plan-ghost" x="220" y="172" text-anchor="middle">공용 바닥</text>
-  <g class="zone-tag"><rect x="142" y="137" width="44" height="18"/><text x="164" y="150.5">청소</text></g>
 </g>
 <g class="zone" data-zone="noise">
   <rect class="zone-bg" x="30" y="204" width="104" height="48"/>
@@ -783,7 +809,6 @@ def floor_plan_svg(hot_ids=None, *, with_fx: bool = False, on_fx=None, tape_text
   <rect class="plan-obj" x="46" y="230" width="14" height="14"/>
   <circle class="plan-thin" cx="53" cy="237" r="4"/>
   <path class="plan-thin" d="M66 232 q5 5 0 10 M71 229 q8 8 0 16"/>
-  <g class="zone-tag"><rect x="34" y="207" width="44" height="18"/><text x="56" y="220.5">소음</text></g>
 </g>
 <g class="zone" data-zone="chores">
   <rect class="zone-bg" x="146" y="204" width="164" height="68"/>
@@ -792,34 +817,103 @@ def floor_plan_svg(hot_ids=None, *, with_fx: bool = False, on_fx=None, tape_text
   <rect class="plan-obj" x="260" y="228" width="28" height="20"/>
   <line class="plan-thin" x1="261" y1="229" x2="287" y2="247"/>
   <line class="plan-thin" x1="287" y1="229" x2="261" y2="247"/>
-  <text class="plan-caption" x="182" y="262" text-anchor="middle">쓰레기통</text>
-  <text class="plan-caption" x="274" y="262" text-anchor="middle">빨래 바구니</text>
-  <g class="zone-tag"><rect x="150" y="207" width="80" height="18"/><text x="190" y="220.5">빨래·쓰레기</text></g>
 </g>
 <g class="zone" data-zone="food">
   <rect class="zone-bg" x="322" y="204" width="88" height="68"/>
   <rect class="plan-obj" x="334" y="228" width="64" height="20"/>
   <rect class="plan-obj" x="356" y="214" width="16" height="12"/>
   <path class="plan-thin" d="M359 214 q5 -6 10 0"/>
-  <text class="plan-caption" x="366" y="262" text-anchor="middle">배달 탁자</text>
-  <g class="zone-tag"><rect x="326" y="207" width="44" height="18"/><text x="348" y="220.5">야식</text></g>
 </g>
 <g class="zone" data-zone="guest">
   <rect class="zone-bg" x="30" y="256" width="104" height="46"/>
   <rect class="plan-obj plan-mat" x="44" y="282" width="76" height="14"/>
-  <g class="zone-tag"><rect x="34" y="259" width="66" height="18"/><text x="67" y="272.5">손님·귀가</text></g>
+</g>'''
+
+# (zone id, caption entries [text, cx, baseline, css class], zone tag (text, rect x, y, w, h, text x, y))
+PLAN_LABEL_DEFS = [
+    ("temp", [("창문", 152, 46, "plan-caption"), ("에어컨", 350, 45, "plan-caption")],
+     ("냉난방", 204, 36, 58, 18, 233, 49.5)),
+    ("sleep", [("침대 1", 70, 172, "plan-caption"), ("침대 2", 370, 172, "plan-caption")],
+     ("수면·조명", 34, 76, 68, 18, 68, 89.5)),
+    ("budget", [("공용 선반", 220, 115, "plan-caption")],
+     ("예산", 178, 76, 44, 18, 200, 89.5)),
+    ("clean", [("공용 바닥", 220, 172, "plan-ghost")],
+     ("청소", 142, 137, 44, 18, 164, 150.5)),
+    ("noise", [],
+     ("소음", 34, 207, 44, 18, 56, 220.5)),
+    ("chores", [("쓰레기통", 182, 262, "plan-caption"), ("빨래 바구니", 274, 262, "plan-caption")],
+     ("빨래·쓰레기", 150, 207, 80, 18, 190, 220.5)),
+    ("food", [("배달 탁자", 366, 262, "plan-caption")],
+     ("야식", 326, 207, 44, 18, 348, 220.5)),
+    ("guest", [],
+     ("손님·귀가", 34, 259, 66, 18, 67, 272.5)),
+]
+
+
+def plan_labels_svg(pill: bool = False, taped: bool = False) -> str:
+    """Label layer painted above the fx shapes. With pill=True (hero simulator) every caption
+    gets a paper knockout rect underneath, so dashed waves never show through the letters;
+    the zone tags already carry their own rect."""
+    out = ['<g class="plan-labels" aria-hidden="true">']
+    for zid, caps, tag in PLAN_LABEL_DEFS:
+        out.append(f'<g class="zone-labels" data-lzone="{zid}">')
+        for text, cx, baseline, cls_name in caps:
+            if pill:
+                fs = 10.5 if cls_name == "plan-ghost" else 9.5
+                tw = _fx_text_w(text, fs)
+                if cls_name == "plan-ghost":
+                    tw += 0.18 * fs * max(0, len(text) - 1)
+                w = round(tw + 6.0, 1)
+                x = round(cx - w / 2, 1)
+                extra = " plan-cap-bed1 is-off" if (text == "침대 1" and taped) else (" plan-cap-bed1" if text == "침대 1" else "")
+                py = round(baseline - (11.5 if cls_name == "plan-ghost" else 10.0), 1)
+                ph = 14.5 if cls_name == "plan-ghost" else 13.2
+                out.append(f'<g class="plan-pill{extra}"><rect x="{x}" y="{py}" width="{w}" height="{ph}" />'
+                           f'<text class="{cls_name}" x="{cx}" y="{baseline}" text-anchor="middle">{esc(text)}</text></g>')
+            else:
+                out.append(f'<text class="{cls_name}" x="{cx}" y="{baseline}" text-anchor="middle">{esc(text)}</text>')
+        tname, rx, ry, rw, rh, tx, ty = tag
+        out.append(f'<g class="zone-tag"><rect x="{rx}" y="{ry}" width="{rw}" height="{rh}"/><text x="{tx}" y="{ty}">{esc(tname)}</text></g>')
+        out.append('</g>')
+    out.append('</g>')
+    return "\n".join(out)
+
+
+KNOCK_DOOR_SVG = '''<svg class="knock-door-svg" viewBox="0 0 120 160" role="img" aria-label="닫힌 방 문 — 똑똑 누르면 열려요">
+<title>닫힌 방 문</title>
+<rect class="kd-wall" x="4" y="4" width="112" height="152"/>
+<path class="kd-glow" d="M100 12 L116 2 L116 158 L100 150 Z"/>
+<g class="kd-panel" id="knock-door-panel">
+  <rect class="kd-door" x="16" y="10" width="86" height="142"/>
+  <rect class="kd-inset" x="26" y="20" width="66" height="52"/>
+  <rect class="kd-inset" x="26" y="84" width="66" height="58"/>
+  <circle class="kd-knob" cx="92" cy="80" r="4.5"/>
+  <rect class="kd-plate" x="34" y="102" width="50" height="16"/>
+  <text class="kd-no" x="59" y="113.5" text-anchor="middle">0249호</text>
 </g>
-</svg>"""
+</svg>'''
+
+
+def floor_plan_svg(hot_ids=None, *, with_fx: bool = False, on_fx=None, tape_text: str = "",
+                   invaded: bool = False) -> str:
+    """Hand-drawn SVG floor plan of a two-person room. Paint order (bottom → top):
+    zone shapes (.zone, toggled .is-hot by app.js) → fx shape groups → fx tag pills
+    → label layer (.plan-labels: captions with paper knockout + zone tags) → red caution tape.
+    Labels sit above the dashed fx shapes, so nothing crosses the letters."""
+    zones = PLAN_ZONES
     for zid in (hot_ids or []):
-        svg = svg.replace(f'<g class="zone" data-zone="{zid}">', f'<g class="zone is-hot" data-zone="{zid}">')
-    if with_fx:
-        if invaded:
-            svg = svg.replace('<g class="zone is-hot" data-zone="sleep">',
+        zones = zones.replace(f'<g class="zone" data-zone="{zid}">', f'<g class="zone is-hot" data-zone="{zid}">')
+    if with_fx and invaded:
+        zones = zones.replace('<g class="zone is-hot" data-zone="sleep">',
                               '<g class="zone is-hot is-invaded" data-zone="sleep">')
-            svg = svg.replace('<g class="zone" data-zone="sleep">',
+        zones = zones.replace('<g class="zone" data-zone="sleep">',
                               '<g class="zone is-invaded" data-zone="sleep">')
-        svg = svg.replace("</svg>", plan_fx_layer(on_fx=on_fx, tape_text=tape_text) + "</svg>")
-    return svg
+    fx = plan_fx_layer(on_fx=on_fx) if with_fx else ""
+    labels = plan_labels_svg(pill=with_fx, taped=bool(tape_text))
+    tape = plan_tape_layer(tape_text) if with_fx else ""
+    return ('<svg class="plan" viewBox="0 0 440 330" role="img" aria-label="우리 방 평면도 — 부딪히는 구역 3곳을 붉은색으로 표시">'
+            '<title>우리 방 평면도</title>'
+            + zones + fx + labels + tape + '</svg>')
 
 
 class Site:
@@ -1120,11 +1214,77 @@ class Site:
     def _hero_clause_html(self, sim: dict) -> str:
         if not sim["clauses"]:
             return ('<p class="small hero-clause-empty" id="hero-clause-empty">침범 칩을 누르면 그 상황에 맞는 추천 합의 조항이 여기에 바로 붙어요.</p>')
-        items = "".join(
-            f'<li><strong>{esc(c["label"])}</strong> {esc(c["clause"])}</li>' for c in sim["clauses"]
-        )
+        items = []
+        for c in sim["clauses"]:
+            mult = int(c.get("mult", 1))
+            tail = f" ×{mult}" if mult > 1 else ""
+            items.append(f'<li><strong>{esc(c["label"])}{tail}</strong> {esc(c["clause"])}</li>')
         return (f'<p class="hero-clause-kicker">추천 합의 조항 <span id="hero-clause-count">{sim["clauseCount"]}개</span></p>'
-                f'<ul class="hero-clause-list" id="hero-clause-list">{items}</ul>')
+                f'<ul class="hero-clause-list" id="hero-clause-list">{"".join(items)}</ul>')
+
+    # ---------------------------------------------------------------- v16.4 knock door + 4-direction quick select
+    def _knock_html(self) -> str:
+        sleep = self.cats["products-health-sleep"]
+        clean = self.cats["products-home-cleaning"]
+        n_surf = self.risk["n_surfaces"]
+        sleep_rc = self.risk["by_category"]["products-health-sleep"]
+        clean_rc = self.risk["by_category"]["products-home-cleaning"]
+        sleep_full = sum(1 for b in sleep["brands"] if sleep_rc["coverage"].get(b["rank"], 0) == n_surf)
+        clean_full = sum(1 for b in clean["brands"] if clean_rc["coverage"].get(b["rank"], 0) == n_surf)
+        top_cat_key = max(self.risk["by_category"], key=lambda k: self.risk["by_category"][k]["r"])
+        top_cat = self.cats[top_cat_key]
+        top_rc = self.risk["by_category"][top_cat_key]
+        is_top = top_cat_key == "products-health-sleep"
+        assert sleep_full == 0, "v16.4 knock finding expects 0 sleep brands covered by all surfaces"
+        assert is_top, "v16.4 knock finding expects 수면 용품 to carry the highest measured r"
+        n_cats = len(self.risk["by_category"])
+        return f'''<div class="knock" id="knock">
+        <div class="knock-door" id="knock-door">
+          {KNOCK_DOOR_SVG}
+        </div>
+        <div class="knock-copy">
+          <p class="knock-kicker">똑똑 · GenRank 실측 한 줄</p>
+          <p class="knock-finding" id="knock-finding">수면 용품, {n_surf}개 화면 모두가 말한 브랜드 <strong>{sleep_full}개</strong> — 제일 많이 부딪히는 수면(실측 위험 r {top_rc["r"]:.1f}, {n_cats}개 카테고리 중 1위)이 AI 사각지대 1위</p>
+          <p class="knock-foot small" id="knock-foot">GenRank.com {esc(self.week)} 측정 주 · 수면 용품 상위 8개 중 {n_surf}개 화면 모두가 말한 브랜드 {sleep_full}개(세제 및 청소용품 {clean_full}개) · 출처: GenRank.com</p>
+          <button type="button" class="btn btn-primary knock-btn" id="knock-btn" aria-controls="hero-demo" aria-expanded="false">똑똑, 방 침범 바로 보기</button>
+        </div>
+      </div>
+      <div class="revisit" id="revisit" aria-live="polite" hidden></div>'''
+
+    def _quick_html(self) -> str:
+        choices = self.content.get("quickChoices", [])
+        first = self.intrusions[0]
+        n = len(self.intrusions)
+        btns = {}
+        for ch in choices:
+            d = ch["dir"]
+            btns[d] = (
+                f'<button type="button" class="quick-dir quick-{d}" id="quick-{d}" data-quick-choice="{esc(ch["id"])}" '
+                f'data-quick-mult="{ch["mult"]}" aria-pressed="false" '
+                f'aria-label="{esc(ch["arrow"] + " " + ch["label"] + " — " + ch.get("note", ""))}">'
+                f'<span class="qd-arrow" aria-hidden="true">{esc(ch["arrow"])}</span>'
+                f'<span class="qd-label">{esc(ch["label"])}</span></button>'
+            )
+        return f'''<div class="quick" id="quick" aria-label="일상 상황 4방향 빠른 선택">
+      <div class="quick-head">
+        <p class="quick-kicker">일상 상황 4방향 빠른 선택 · 10초</p>
+        <span class="quick-progress" id="quick-progress">상황 1 / {n}</span>
+      </div>
+      <div class="quick-stage" id="quick-stage">
+        {btns.get("up", "")}
+        {btns.get("left", "")}
+        <div class="quick-card" id="quick-card" tabindex="-1">
+          <p class="quick-card-no" id="quick-card-no">상황 1 / {n} · 기본 침범 강도 {first["c"]}</p>
+          <p class="quick-card-label" id="quick-card-label">{esc(first["label"])}</p>
+          <p class="quick-card-effect" id="quick-card-effect">{esc(first["effect"])}</p>
+        </div>
+        {btns.get("right", "")}
+        {btns.get("down", "")}
+      </div>
+      <p class="quick-status" id="quick-status" aria-live="polite">아직 고른 상황이 없어요. 위·왼쪽·오른쪽·아래 단추를 누르면 점수·평면도·합의 조항이 바로 바뀌어요.</p>
+      <p class="quick-log" id="quick-log">고른 결과: 아직 없음</p>
+      <p class="quick-foot"><button type="button" class="link-btn" id="quick-reset" data-quick-reset>4방향 선택 지우기</button><span class="small"> 카드에서 손가락으로 밀어도 돼요(보조).</span></p>
+    </div>'''
 
     def _court_section_html(self) -> str:
         court = self.court
@@ -1227,6 +1387,8 @@ class Site:
         hero_weights = sim["riskNote"]
         chip_buttons = self._chip_buttons_html(sim)
         hero_clause = self._hero_clause_html(sim)
+        knock_html = self._knock_html()
+        quick_html = self._quick_html()
         sit_html = []
         for a in self.areas:
             sit_html.append(
@@ -1246,6 +1408,7 @@ class Site:
             "baseline": c["baseline"],
             "intrusions": c.get("intrusions", []),
             "defaultFx": c.get("defaultFx", []),
+            "quickChoices": c.get("quickChoices", []),
             "court": self.court,
             "planSvg": floor_plan_svg(),
             "risk": {
@@ -1267,6 +1430,7 @@ class Site:
 <section class="hero">
   <div class="wrap hero-grid">
     <div class="hero-copy">
+      {knock_html}
       <p class="kicker">기숙사 · 자취 첫 입주 전날 밤</p>
       <h1 class="hero-title">반씩 살기</h1>
       <p class="hero-sub">입주 전날 밤, 둘이 3분 만에 끝내는 방 규칙 합의서</p>
@@ -1280,7 +1444,7 @@ class Site:
       <p class="hero-note">로그인 없이, 답은 링크에만 담겨요. 침범 강도는 질문 답처럼 우리 방 기준 입력값이고 가중치 w만 GenRank 실측이에요.</p>
       <div class="hero-clause" id="hero-clause">{hero_clause}</div>
     </div>
-    <div class="hero-demo" id="hero-demo">
+    <div class="hero-demo" id="hero-demo" tabindex="-1">
       <p class="kicker hero-demo-kicker">혼자 10초 만에 체험하기 — 10초 방 침범 시뮬레이터 · 생활 침범 칩을 눌러 보세요</p>
       <div class="hero-plan" id="hero-plan">{plan}</div>
       <div class="hero-chips" id="hero-chips">
@@ -1297,6 +1461,7 @@ class Site:
         <ol class="hero-summary" id="hero-summary">{hero_summary}</ol>
         <p class="hero-open"><a class="btn btn-primary" id="agree-open" href="#demo={esc(hero_preset["id"])}">이 룸메와 합의서 열기</a></p>
       </div>
+      {quick_html}
     </div>
   </div>
 </section>
@@ -1345,10 +1510,11 @@ class Site:
 
     def build_home(self) -> None:
         body = self.home_body()
-        title = f"반씩 살기 — 10초 방 침범 시뮬레이터 · 갈등 판결소 · 3분 방 규칙 합의서 ({self.week})"
+        title = f"반씩 살기 — 똑똑, 방 침범 10초 시뮬레이터 · 4방향 빠른 선택 · 갈등 판결소 · 3분 방 규칙 합의서 ({self.week})"
         desc = ("서로 다른 생활 패턴 8가지를 고르면 두 사람의 답 차이에 GenRank.com 실측 위험 가중치(화면 분열·4주 변동·단독 언급)를 곱해 "
                 "싸움 위험 지수와 부딪히는 3곳을 뽑고, 타협 규칙·서명란 있는 합의서 PNG·청소·쓰레기 당번 캘린더(.ics)·이번 달 체크판까지 3분 만에 만들어 드려요. "
-                "첫 화면에서 생활 침범 칩 6개로 방 평면도에 소음·조명·냄새를 겹쳐 보고, 싸울 때마다 10초 갈등 판결소에서 GenRank 실측 근거 판결 영수증 PNG를 받아요. "
+                "첫 화면 닫힌 방 문에서 [똑똑, 방 침범 바로 보기] 한 번을 누르면 문이 열리고, 생활 침범 칩 6개로 방 평면도에 소음·조명·냄새를 겹쳐 보고, "
+                "일상 상황 4방향 빠른 선택(OK·상관없음·곤란·절대 안 돼 ×3)으로 10초 만에 갈등 지수를 바꿔요. 싸울 때마다 10초 갈등 판결소에서 GenRank 실측 근거 판결 영수증 PNG를 받아요. "
                 f"측정 주 {self.week} · 6개 카테고리 48개 브랜드 GenRank.com 원본 링크 포함.")
         out = self.page(rel="index.html", title=title, desc=desc, og_rel=self.og["home"],
                         body=body, prefix="", body_class="page-home")

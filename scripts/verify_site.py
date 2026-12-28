@@ -21,6 +21,7 @@ from __future__ import annotations
 import html as htmlmod
 import json
 import re
+import struct
 import sys
 from pathlib import Path
 from urllib.parse import quote, unquote, urlparse
@@ -558,7 +559,7 @@ def main() -> int:
         check("README: no API key token", re.search(r"grk_[A-Za-z0-9_\-]{8,}", rt) is None)
         head = rt[:18000]
         check("README top: one-line summary + live URL",
-              "라이브: https://ahnhyojune1234.github.io/ai-blind-draft/" in head and "반씩 살기 v16.3" in head[:200])
+              "라이브: https://ahnhyojune1234.github.io/ai-blind-draft/" in head and "반씩 살기 v16.4" in head[:250])
         check("README top: run commands appear near the top (before 18000 chars)",
               all(x in head for x in ["python3 scripts/build_site.py", "python3 scripts/verify_site.py",
                                       "python3 scripts/test_playwright.py", "python3 -m http.server 8000 --directory dist"]))
@@ -596,6 +597,129 @@ def main() -> int:
         for shot in ["v16-2-home-desktop.png", "v16-2-result-agreement.png", "v16-2-findings.png"]:
             check(f"README keeps v16.2 archive screenshot docs/screenshots/{shot}",
                   f"docs/screenshots/{shot}" in rt and (ROOT / "docs" / "screenshots" / shot).is_file())
+
+    # ---------- v16.4: 똑똑 방 문 · 4방향 빠른 선택 · 라벨 겹침 0 · 소등 전 체크 .ics · 재방문
+    check("v16.4 home: closed-door knock block above the title — door SVG, one-line finding, single 똑똑 button, revisit box",
+          'id="knock"' in hero and 'class="knock-door-svg"' in hero and 'id="knock-door-panel"' in hero
+          and 'id="knock-btn"' in hero and "똑똑, 방 침범 바로 보기" in hero
+          and 'id="knock-finding"' in hero and 'id="revisit"' in hero and 'id="hero-demo" tabindex="-1"' in hero
+          and hero.find('id="knock"') < hero.find('class="hero-title"'))
+    sleep_cat = next(c for c in cats if c["key"] == "products-health-sleep")
+    clean_cat = next(c for c in cats if c["key"] == "products-home-cleaning")
+
+    def _full_cov(cat):
+        return sum(1 for r in cat["matrix"]["rows"] if all((cell.get("mentions") or 0) > 0 for cell in r["cells"]))
+
+    sleep_full = _full_cov(sleep_cat)
+    clean_full = _full_cov(clean_cat)
+    d_risk_cat = dist_snap["risk"]["by_category"] if "risk" in dist_snap else {}
+    top_cat_key = max(d_risk_cat, key=lambda k: d_risk_cat[k]["r"]) if d_risk_cat else ""
+    top_r = d_risk_cat[top_cat_key]["r"] if top_cat_key else 0
+    check("v16.4 knock finding matches data/snapshot.json: sleep all-6-surface brands = 0, sleep r 23.9 is the top category",
+          sleep_full == 0 and clean_full == 1 and top_cat_key == "products-health-sleep" and abs(top_r - 23.9) < 0.05,
+          (sleep_full, clean_full, top_cat_key, top_r))
+    check("v16.4 knock finding baked into first HTML with those numbers + 6개 화면 + AI 사각지대 1위",
+          f"브랜드 <strong>{sleep_full}개</strong>" in hero and f"실측 위험 r {top_r:.1f}" in hero
+          and "6개 화면 모두가 말한 브랜드" in hero and "AI 사각지대 1위" in hero and "제일 많이 부딪히는 수면" in hero)
+    check("v16.4 knock foot cites week, clean comparison, source",
+          "GenRank.com 2026-12-20 측정 주" in hero and f"세제 및 청소용품 {clean_full}개" in hero and "출처: GenRank.com" in hero)
+
+    quick_ids = re.findall(r'data-quick-choice="([a-z]+)"', hero)
+    check("v16.4 quick select: 4 direction buttons (never·hard·ok·none) with labels 절대 안 돼 ×3 / 곤란 ×2 / OK ×1 / 상관없음 0×",
+          quick_ids == ["never", "hard", "ok", "none"]
+          and all(lbl in hero for lbl in ["절대 안 돼 ×3", "곤란 ×2", "OK ×1", "상관없음 0×"])
+          and 'id="quick-up"' in hero and 'id="quick-left"' in hero and 'id="quick-right"' in hero and 'id="quick-down"' in hero
+          and 'id="quick-card"' in hero and 'id="quick-progress"' in hero and 'id="quick-reset"' in hero
+          and "일상 상황 4방향 빠른 선택" in hero and "새벽 2시 치킨" in hero, quick_ids)
+    bs16_q = bs16.get("quickChoices", [])
+    check("v16.4 bs-state carries quickChoices with multipliers 3 / 2 / 1 / 0",
+          [q["mult"] for q in bs16_q] == [3, 2, 1, 0] and [q["dir"] for q in bs16_q] == ["up", "left", "right", "down"], bs16_q)
+
+    check("v16.4 plan labels: 7 fx-tag paper tags + 9 plan-pill masks baked in the first HTML",
+          hero.count("data-fx-tag=") == 7 and hero.count('class="fx-tag-layer"') == 1 and hero.count('class="plan-pill') == 9,
+          (hero.count("data-fx-tag="), hero.count('class="plan-pill')))
+    i_fx = hero.find('class="fx-layer"')
+    i_tag = hero.find('class="fx-tag-layer"')
+    i_lab = hero.find('class="plan-labels"')
+    i_tape = hero.find('class="tape-layer"')
+    check("v16.4 plan paint order: fx-layer < fx-tag-layer < plan-labels < tape-layer",
+          0 <= i_fx < i_tag < i_lab < i_tape, (i_fx, i_tag, i_lab, i_tape))
+    check("v16.4 CSS: fx-tag pill + plan-pill paper mask + caption halo + hidden 침대 1 caption under tape + hot label colours",
+          ".fx-tag rect { fill: var(--paper);" in css16 and ".fx-tag.is-on" in css16 and ".plan-pill rect { fill: var(--paper); }" in css16
+          and ".plan-labels .plan-caption, .plan-labels .plan-ghost { paint-order: stroke;" in css16
+          and ".plan-cap-bed1.is-off { display: none; }" in css16 and ".zone-labels.is-hot .zone-tag rect" in css16)
+    check("v16.4 CSS: knock door rotateY transition 0.55s + prefers-reduced-motion rule + 4-direction quick grid",
+          ".kd-panel" in css16 and "transition: transform 0.55s ease" in css16
+          and ".knock.is-open .kd-panel { transform: rotateY(-68deg); }" in css16
+          and "@media (prefers-reduced-motion: reduce)" in css16 and ".quick-stage" in css16
+          and ".quick-dir.is-active { background: var(--stamp);" in css16)
+    check("v16.4 app.js: knock · 4-direction mult · label layer toggle · localStorage sim · lights ICS",
+          all(fn in app_js_src for fn in ["function openKnock", "function applyQuickChoice", "function renderQuick", "function simChipText",
+                                           "function saveSim", "function loadSim", "function renderRevisit", "function buildLightsIcs",
+                                           "function saveLightsIcs", "banssik.v16.sim", "data-fx-tag", "plan-cap-bed1",
+                                           "밤 10시 55분 소등 전 체크", "quickChoices"]))
+    check("v16.4 app.js: mult triples the intrusion weight in the same computeSim engine",
+          "var mult = Number(app.fx[ch.id]) || 1;" in app_js_src and "var add = ch.c * mult * w;" in app_js_src)
+    check("v16.4 app.js: result + board expose the 밤 10시 55분 소등 전 체크 .ics button",
+          'data-action="save-ics-lights" id="save-ics-lights"' in app_js_src
+          and 'data-action="board-ics-lights" id="board-ics-lights"' in app_js_src)
+
+    pj = ROOT / "docs" / "phone-v164.json"
+    check("docs/phone-v164.json exists", pj.is_file())
+    if pj.is_file():
+        pjd = json.loads(pj.read_text(encoding="utf-8"))
+        els = pjd.get("elements", {})
+        need = [".hero-title", "#knock-finding", "#knock-btn", "#hero-plan svg", "#quick-card",
+                "#quick-up", "#quick-left", "#quick-right", "#quick-down"]
+        check("docs/phone-v164.json: 390×844 coords for title, finding, door button, floor plan, 4-direction card and 4 buttons",
+              pjd.get("width") == 390 and pjd.get("height") == 844 and pjd.get("overflow") == 0
+              and all(isinstance(els.get(k), dict) and els[k].get("top") is not None for k in need), list(els))
+        check("docs/phone-v164.json: min tap >= 44px, contrast >= 5.5:1, 4 direction buttons >= 44px high",
+              (pjd.get("minTapHeight") or 0) >= 44 and (pjd.get("minContrast") or 0) >= 5.5
+              and all(els[k]["height"] >= 44 for k in ("#quick-up", "#quick-left", "#quick-right", "#quick-down")))
+        check("docs/phone.md quotes the same 390×844 numbers (finding, button, title, plan, card) + 52px direction button",
+              all(f"**{els[k]['top']:g}px**" in pt for k in (".hero-title", "#knock-finding", "#knock-btn", "#hero-plan svg", "#quick-card"))
+              and "390×844 실측 좌표표" in pt and "**52px**" in pt)
+
+    shots_v164 = {"v16-4-home-desktop.png": (1280, 800), "v16-4-home-mobile.png": (390, 844),
+                  "v16-4-simulator-3chips.png": (390, 844), "v16-4-swipe-mobile.png": (390, 844),
+                  "v16-4-verdict-receipt.png": (1080, 1350)}
+    for name, want in shots_v164.items():
+        sp = ROOT / "docs" / "screenshots" / name
+        ok = sp.is_file()
+        if ok:
+            data = sp.read_bytes()
+            w_, h_ = struct.unpack(">II", data[16:24])
+            ok = (w_, h_) == want and len(data) > 20000
+        check(f"v16.4 screenshot docs/screenshots/{name} at {want[0]}×{want[1]}", ok)
+
+    draft_p = ROOT / "tmp" / "genrank-v16-4-desc-draft.txt"
+    check("tmp/genrank-v16-4-desc-draft.txt exists", draft_p.is_file())
+    if draft_p.is_file():
+        d_txt = draft_p.read_text(encoding="utf-8")
+        check("v16.4 description draft is <= 2,000 chars", len(d_txt) <= 2000, len(d_txt))
+        check("v16.4 description draft: zero forbidden phrases / zero emoji",
+              not any(f in d_txt for f in FORBIDDEN) and not EMOJI_RE.search(d_txt))
+        check("v16.4 description draft: 390px measured numbers, week, API paths, limits, 출처: GenRank.com",
+              "390" in d_txt and "2026-12-20" in d_txt and "출처: GenRank.com" in d_txt and "한계" in d_txt
+              and "/runs" in d_txt and "/categories/{key}/matrix" in d_txt and "top" in d_txt)
+
+    if readme_p.is_file():
+        rt2 = readme_p.read_text(encoding="utf-8")
+        head2 = rt2[:18000]
+        check("README top v16.4: title + 3 mobile 390 captures row (home-mobile · simulator-3chips · verdict-receipt)",
+              "반씩 살기 v16.4" in head2[:250]
+              and "| ![v16.4 홈 모바일](docs/screenshots/v16-4-home-mobile.png) | ![v16.4 시뮬레이터 3칩](docs/screenshots/v16-4-simulator-3chips.png) | ![v16.4 판결 영수증](docs/screenshots/v16-4-verdict-receipt.png) |" in head2)
+        for shot in ["v16-4-home-mobile.png", "v16-4-simulator-3chips.png", "v16-4-verdict-receipt.png",
+                     "v16-4-home-desktop.png", "v16-4-swipe-mobile.png"]:
+            check(f"README top embeds docs/screenshots/{shot}",
+                  f"docs/screenshots/{shot}" in head2 and (ROOT / "docs" / "screenshots" / shot).is_file())
+        check("README top v16.4: 390×844 measurement coordinate table (top y, font px, line-height, contrast, 0px, 44px, 52px)",
+              all(x in head2 for x in ["390×844 실측 좌표표", "142.7px", "313.9px", "417.5px", "1160.7px",
+                                       "2169.5px", "2111.5px", "2281.1px", "52px", "0px", "17.5px", "23.1px"]))
+        check("README v16.4: knock door · 4-direction · 0 label overlap · lights ics · revisit documented",
+              all(x in rt2 for x in ["똑똑, 방 침범 바로 보기", "절대 안 돼 ×3", "곤란 ×2", "OK ×1", "상관없음 0×",
+                                     "밤 10시 55분 소등 전 체크", "banssik.v16.sim", "fx-tag", "plan-pill"]))
 
     # ---------- summary
     passed = sum(1 for _, ok, _ in results if ok)

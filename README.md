@@ -1,3 +1,65 @@
+# 반씩 살기 v16.4 — 똑똑 방 문 · 일상 상황 4방향 빠른 선택 · 10초 방 침범 시뮬레이터 · 갈등 판결소
+
+GenRank.com 개발·영상 공모전 2027 · 개발 트랙 참가 번호 **0249** · 제작 안효준
+라이브: https://ahnhyojune1234.github.io/ai-blind-draft/ · GitHub: https://github.com/ahnhyojune1234/ai-blind-draft
+
+한 줄 요약: 기숙사·자취 첫 입주 전날 밤, 첫 화면의 **닫힌 방 문**에서 [똑똑, 방 침범 바로 보기]를 한 번 누르면 문이 열리며 **10초 방 침범 시뮬레이터**로 내려가요. 문 위에는 GenRank.com 2026-12-20 측정 주에서 뽑은 한 줄 발견 — **수면 용품, 6개 화면 모두가 말한 브랜드 0개 — 제일 많이 부딪히는 수면(실측 위험 r 23.9, 6개 카테고리 중 1위)이 AI 사각지대 1위** — 를 박았어요. 생활 침범 칩 6개를 누르면 방 평면도에 소음 파동·조명 부채꼴·냄새 물결·붉은 주의 테이프가 겹치고, **일상 상황 4방향 빠른 선택(↑ 절대 안 돼 ×3 · ← 곤란 ×2 · → OK ×1 · ↓ 상관없음 0×)**으로 10초 만에 같은 엔진의 점수·합의 조항·평면도 경고를 바꿔요. 입주 전 3분 합의서(싸움 위험 지수·합의서 PNG·당번·소등 전 체크·재점검 .ics·이번 달 체크판)와 싸울 때마다 여는 **10초 갈등 판결소**(판결 영수증 PNG 1080×1350·localStorage 판결 장부·마지막 선택 복원 안내)도 같은 페이지에 있어요.
+
+로컬 실행 3줄:
+
+```bash
+python3 scripts/build_site.py && python3 scripts/verify_site.py   # 정적 빌드 + 검증 (**230 / 230 통과**)
+python3 scripts/test_playwright.py                                 # 브라우저 E2E **305 / 305 통과**
+python3 -m http.server 8000 --directory dist                       # http://localhost:8000/ 로 미리보기
+python3 scripts/measure_phone.py && python3 scripts/screenshots_v164.py  # 6폭 실측 + v16-4 캡처
+```
+
+주간 갱신(28회 호출): `GENRANK_API_KEY="$GENRANK_API_KEY" python3 scripts/build_data.py --refresh` → `python3 scripts/build_site.py` → `python3 scripts/verify_site.py` (또는 `.github/workflows/refresh-data.yml`, 사본 `scripts/refresh-data.workflow.yml`).
+
+## 첫 화면에서 바로 보이는 증거 (v16.4)
+
+| 모바일 첫 화면 (390×844) | 모바일 침범 시뮬레이터 3칩 (390×844) | 판결 영수증 PNG (1080×1350) |
+|---|---|---|
+| ![v16.4 홈 모바일](docs/screenshots/v16-4-home-mobile.png) | ![v16.4 시뮬레이터 3칩](docs/screenshots/v16-4-simulator-3chips.png) | ![v16.4 판결 영수증](docs/screenshots/v16-4-verdict-receipt.png) |
+
+데스크톱 첫 화면(1280×800) — 왼쪽 위 닫힌 방 문(0249호) + 한 줄 발견 + [똑똑, 방 침범 바로 보기] 단추 1개, 오른쪽에 기본 상태(침범 칩 2개 → 51점) 시뮬레이터.
+
+![v16.4 첫 화면 데스크톱](docs/screenshots/v16-4-home-desktop.png)
+
+모바일 390×844 — 4방향 빠른 선택 카드에서 ↑ 절대 안 돼 ×3을 누른 직후(새벽 2시 치킨 → 69점, 침대 1 경고 켜짐).
+
+![v16.4 4방향 빠른 선택](docs/screenshots/v16-4-swipe-mobile.png)
+
+평면도 라벨 겹침 0건 — 라벨을 fx 도형 위의 `.fx-tag` 종이 태그(7개)와 `.plan-pill` 종이 마스크(9개)로 올리고, 침대 1 자막은 테이프가 붙을 때 숨깁니다. 3칩(스탠드·청소기·치킨)·6칩 전부에서 실제 `getBBox()` 글자 겹침 **0건** (Playwright 검사).
+
+## 390×844 실측 좌표표 (v16.4 · `python3 scripts/measure_phone.py` → `docs/phone-v164.json`)
+
+| 요소 | 셀렉터 | top (y) | 높이 | 글꼴 크기 | 행간 | 대비 |
+|---|---|---:|---:|---:|---:|---:|
+| 한 줄 발견 (똑똑 카드) | `#knock-finding` | **142.7px** | 92.4px | 17.5px | 23.1px (1.32) | 16.89:1 |
+| 문 버튼 (똑똑, 방 침범 바로 보기) | `#knock-btn` | **313.9px** | 48px | 16px | 20.8px (1.3) | 16.89:1 |
+| 제목 (h1 반씩 살기) | `.hero-title` | **417.5px** | 53.8px | 56px | 53.8px (0.96) | 16.89:1 |
+| 평면도 SVG | `#hero-plan svg` | **1160.7px** | 265.5px | — | — | — |
+| 4방향 카드 | `#quick-card` | **2169.5px** | 105.6px | 16px | 26.4px (1.65) | 16.89:1 |
+| 4방향 버튼 ↑ 절대 안 돼 ×3 | `#quick-up` | **2111.5px** | 52px | 12.5px | 15.6px (1.25) | 16.89:1 |
+| 4방향 버튼 ← 곤란 ×2 | `#quick-left` | **2169.5px** | 105.6px | 12.5px | 15.6px (1.25) | 16.89:1 |
+| 4방향 버튼 → OK ×1 | `#quick-right` | **2169.5px** | 105.6px | 12.5px | 15.6px (1.25) | 16.89:1 |
+| 4방향 버튼 ↓ 상관없음 0× | `#quick-down` | **2281.1px** | 52px | 12.5px | 15.6px (1.25) | 16.89:1 |
+
+- 390px 첫 화면 가로 넘침 **0px** · 최소 터치 높이 **44px** · 첫 화면 최소 대비 **5.71:1** · 4방향 단추 최소 **52px** 높이 / **97.7px** 너비
+- 여섯 폭(320·360·390·412·768·1280) × 8화면 = **0 / 48** 가로 넘침 (아래 `docs/phone.md`)
+
+## v16.4에서 바뀐 것 (검증 가능한 체크)
+
+| # | 보완 | 화면·코드 | Playwright 검사 |
+|---|---|---|---|
+| 1 | **똑똑 방 문** — 닫힌 문 SVG(0249호)·한 줄 발견·단추 1개 [똑똑, 방 침범 바로 보기] → 클릭 시 문이 `rotateY(-68deg)`로 열리고(`transition 0.55s`, `prefers-reduced-motion: reduce`에서 0s) `#hero-demo`로 스크롤·포커스 | `scripts/build_site.py` `KNOCK_DOOR_SVG`·`_knock_html()`, `src/app.js` `openKnock()`, `src/styles.css` `.knock` | v16.4 knock 5건 + reduced-motion 2건 |
+| 2 | **일상 상황 4방향 빠른 선택** — ↑ 절대 안 돼 ×3 · ← 곤란 ×2 · → OK ×1 · ↓ 상관없음 0× (단추 52px↑, 카드 터치 스와이프는 보조) → 같은 `computeSim()` 엔진의 점수·조항·`is-invaded` 즉시 반영 (새벽 2시 치킨 51→55/62/69) | `src/content.json` `quickChoices`, `src/app.js` `applyQuickChoice()`·`renderQuick()`·`simChipText()` | quick 16건 + mobile 4건 |
+| 3 | **평면도 라벨 겹침 0건** — `.fx-layer` → `.fx-tag-layer`(종이 태그 7개) → `.plan-labels`(`.plan-pill` 종이 마스크 9개, 자막 halo) → `.tape-layer` 순서, 침대 1 자막은 테이프가 붙으면 숨김 | `scripts/build_site.py` `plan_fx_layer()`·`plan_labels_svg()`·`floor_plan_svg()` | labels 5건 (3칩·6칩 실제 bbox 겹침 0) |
+| 4 | **재방문** — 밤 10시 55분 소등 전 체크 `.ics`(14일·22:55 KST) + localStorage `banssik.v16.sim` 마지막 침범 선택 복원 안내 · 저장된 합의서 안내 | `src/app.js` `buildLightsIcs()`·`saveLightsIcs()`·`saveSim()`·`loadSim()`·`renderRevisit()` | lights ICS 5건 + revisit 8건 |
+
+---
+
 # 반씩 살기 v16.3 — 10초 방 침범 시뮬레이터 · 10초 갈등 판결소 · 3분 방 규칙 합의서
 
 GenRank.com 개발·영상 공모전 2027 · 개발 트랙 참가 번호 **0249** · 제작 안효준

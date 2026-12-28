@@ -132,6 +132,66 @@ class SlowSnapshotHandler(Handler):
         return super().do_GET()
 
 
+PLAN_TEXT_BOXES_JS = r"""() => {
+  const svg = document.querySelector('#hero-plan svg');
+  const out = [];
+  svg.querySelectorAll('text').forEach(t => {
+    const r = t.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) return;
+    const b = t.getBBox();
+    out.push({t: t.textContent, x: b.x, y: b.y, w: b.width, h: b.height});
+  });
+  return out;
+}"""
+
+PLAN_PILL_JS = r"""() => {
+  const svg = document.querySelector('#hero-plan svg');
+  const issues = [];
+  const order = Array.from(svg.querySelectorAll('*'));
+  const fxEls = Array.from(svg.querySelectorAll('[data-fx]'));
+  const fxIndex = Math.max(...fxEls.map(e => order.indexOf(e)));
+  const tagLayer = svg.querySelector('.fx-tag-layer');
+  const labLayer = svg.querySelector('.plan-labels');
+  const tape = svg.querySelector('.tape-layer');
+  if (!tagLayer || !labLayer) return ['missing tag/label layer'];
+  if (order.indexOf(tagLayer) < fxIndex) issues.push('fx-tag-layer before fx shapes');
+  if (order.indexOf(labLayer) < order.indexOf(tagLayer)) issues.push('plan-labels before fx-tag-layer');
+  if (tape && order.indexOf(tape) < order.indexOf(labLayer)) issues.push('tape before labels');
+  svg.querySelectorAll('.fx-tag.is-on').forEach(g => {
+    const rect = g.querySelector('rect');
+    const text = g.querySelector('text');
+    const fill = getComputedStyle(rect).fill;
+    const rb = rect.getBBox(), tb = text.getBBox();
+    if (fill !== 'rgb(250, 249, 246)') issues.push('fx tag fill ' + fill + ' ' + text.textContent);
+    if (tb.x < rb.x - 1 || tb.x + tb.width > rb.x + rb.width + 1 || tb.y < rb.y - 1 || tb.y + tb.height > rb.y + rb.height + 1) issues.push('fx text outside rect ' + text.textContent);
+  });
+  svg.querySelectorAll('.plan-labels .plan-caption, .plan-labels .plan-ghost').forEach(t => {
+    const r = t.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) return;
+    const g = t.closest('.plan-pill');
+    if (!g) { issues.push('caption without pill ' + t.textContent); return; }
+    const rect = g.querySelector('rect');
+    const rb = rect.getBBox(), tb = t.getBBox();
+    if (tb.x < rb.x - 1 || tb.x + tb.width > rb.x + rb.width + 1 || tb.y < rb.y - 1 || tb.y + tb.height > rb.y + rb.height + 1) issues.push('caption outside pill ' + t.textContent);
+    const fill = getComputedStyle(rect).fill;
+    if (fill !== 'rgb(250, 249, 246)' && fill !== 'rgb(243, 230, 226)') issues.push('caption pill fill ' + fill + ' ' + t.textContent);
+  });
+  return issues;
+}"""
+
+
+def text_overlaps(boxes):
+    hits = []
+    for i in range(len(boxes)):
+        for j in range(i + 1, len(boxes)):
+            a, b = boxes[i], boxes[j]
+            ox = min(a["x"] + a["w"], b["x"] + b["w"]) - max(a["x"], b["x"])
+            oy = min(a["y"] + a["h"], b["y"] + b["h"]) - max(a["y"], b["y"])
+            if ox > 0.5 and oy > 0.5:
+                hits.append((a["t"], b["t"], round(ox, 1), round(oy, 1)))
+    return hits
+
+
 def main() -> int:
     snap = json.loads((ROOT / "data" / "snapshot.json").read_text(encoding="utf-8"))
     content = json.loads((ROOT / "src" / "content.json").read_text(encoding="utf-8"))
@@ -225,6 +285,51 @@ def main() -> int:
               and chips_box["y"] + chips_box["height"] <= 800 and score_box["y"] + score_box["height"] <= 800,
               (chips_box, score_box, open_box))
 
+        # ---- v16.4 똑똑 방 문 (원버튼 노크)
+        knock_box = page.locator("#knock").bounding_box()
+        title_box = page.locator(".hero-title").bounding_box()
+        check("v16.4 knock: closed door card sits above the title in the first viewport",
+              page.locator("#knock svg.knock-door-svg").is_visible()
+              and page.locator("#knock-door-panel").is_visible()
+              and knock_box["y"] < title_box["y"] and knock_box["y"] + knock_box["height"] <= 800,
+              (knock_box, title_box))
+        finding = page.inner_text("#knock-finding")
+        check("v16.4 knock: one-line reversal finding matches snapshot (sleep 0 brands on all 6 surfaces, r 23.9 top)",
+              "수면 용품" in finding and "6개 화면" in finding and "0개" in finding
+              and "AI 사각지대 1위" in finding and "r 23.9" in finding and "1위" in finding, finding)
+        check("v16.4 knock: single button 똑똑, 방 침범 바로 보기 + GenRank source foot",
+              page.inner_text("#knock-btn").strip() == "똑똑, 방 침범 바로 보기"
+              and "출처: GenRank.com" in page.inner_text("#knock-foot") and "2026-12-20" in page.inner_text("#knock-foot")
+              and page.get_attribute("#knock-btn", "aria-expanded") == "false")
+        check("v16.4 knock: door panel has a CSS transition (0.55s) before the click",
+              page.eval_on_selector("#knock-door-panel", "e => getComputedStyle(e).transitionDuration") == "0.55s")
+        page.click("#knock-btn")
+        page.wait_for_timeout(1300)
+        demo_top = page.evaluate("Math.round(document.getElementById('hero-demo').getBoundingClientRect().top)")
+        check("v16.4 knock: click opens the door (is-open + rotateY transform) and scrolls/focuses #hero-demo",
+              "is-open" in (page.get_attribute("#knock", "class") or "")
+              and page.get_attribute("#knock-btn", "aria-expanded") == "true"
+              and page.eval_on_selector("#knock-door-panel", "e => getComputedStyle(e).transform") != "none"
+              and page.evaluate("document.activeElement && document.activeElement.id") == "hero-demo"
+              and -5 <= demo_top <= 40, (page.get_attribute("#knock", "class"), demo_top))
+
+        # v16.4 knock with prefers-reduced-motion: no transition, immediate scroll + focus
+        rmctx = browser.new_context(viewport={"width": 1280, "height": 800}, locale="ko-KR", reduced_motion="reduce")
+        rmp = rmctx.new_page()
+        rmp.goto(base + "/index.html", wait_until="networkidle")
+        rmp.wait_for_timeout(150)
+        check("v16.4 knock: prefers-reduced-motion removes the door transition (0s)",
+              rmp.eval_on_selector("#knock-door-panel", "e => getComputedStyle(e).transitionDuration") == "0s")
+        rmp.click("#knock-btn")
+        rmp.wait_for_timeout(120)
+        check("v16.4 knock reduced-motion: door opens immediately and #hero-demo is focused without waiting",
+              "is-open" in (rmp.get_attribute("#knock", "class") or "")
+              and rmp.evaluate("document.activeElement && document.activeElement.id") == "hero-demo"
+              and rmp.evaluate("Math.round(document.getElementById('hero-demo').getBoundingClientRect().top)") <= 40)
+        rmctx.close()
+        page.evaluate("window.scrollTo(0, 0)")
+        page.wait_for_timeout(80)
+
         # ---- v16.3 10초 방 침범 시뮬레이터
         check("sim: 6 intrusion chips with Korean labels",
               page.locator("#hero-chips [data-intrusion]").count() == 6
@@ -306,6 +411,158 @@ def main() -> int:
         check("sim: each of 6 chips alone → expected score, fx on, tape only when it reaches 침대 1", single_ok, single_detail)
         check("sim: after single-chip sweep back to base 42, zero fx",
               page.inner_text("#hero-score").strip() == "42" and page.locator("#hero-plan [data-fx].is-on").count() == 0)
+
+        # ---- v16.4 4방향 빠른 선택 (OK / 상관없음 / 곤란 / 절대 안 돼 ×3) — state: fx={}, preset owl, base 42
+        dirs = ("up", "left", "right", "down")
+        check("quick: 4 direction buttons with the exact labels OK / 상관없음 / 곤란 / 절대 안 돼 ×3",
+              [page.inner_text(f"#quick-{d} .qd-label").strip() for d in ("right", "down", "left", "up")]
+              == ["OK ×1", "상관없음 0×", "곤란 ×2", "절대 안 돼 ×3"],
+              [page.inner_text(f"#quick-{d} .qd-label") for d in dirs])
+        check("quick: every direction button is a ≥ 44px tap target",
+              all(page.locator(f"#quick-{d}").bounding_box()["height"] >= 44 and page.locator(f"#quick-{d}").bounding_box()["width"] >= 44 for d in dirs),
+              [(d, page.locator(f"#quick-{d}").bounding_box()) for d in dirs])
+        qc = page.locator("#quick-card").bounding_box()
+        qu = page.locator("#quick-up").bounding_box()
+        qd = page.locator("#quick-down").bounding_box()
+        ql = page.locator("#quick-left").bounding_box()
+        qr = page.locator("#quick-right").bounding_box()
+        check("quick: cross layout — up above card, down below, left/right on the sides",
+              qu["y"] + qu["height"] <= qc["y"] + 1 and qd["y"] >= qc["y"] + qc["height"] - 1
+              and ql["x"] + ql["width"] <= qc["x"] + 1 and qr["x"] >= qc["x"] + qc["width"] - 1,
+              (qu, qc, qd, ql, qr))
+        check("quick: initial card is situation 1 / 6 새벽 2시 치킨 (basic strength 90) + empty status",
+              page.inner_text("#quick-progress").strip() == "상황 1 / 6"
+              and page.inner_text("#quick-card-label").strip() == "새벽 2시 치킨"
+              and "기본 침범 강도 90" in page.inner_text("#quick-card-no")
+              and "아직 고른 상황이 없어요" in page.inner_text("#quick-status")
+              and page.inner_text("#quick-log").strip() == "고른 결과: 아직 없음")
+
+        # OK ×1 on 새벽 2시 치킨 (mult 1, c 90, w 0.553) → 42 → 47
+        page.click("#quick-right")
+        page.wait_for_timeout(120)
+        check("quick: OK ×1 on 치킨 → score 47, clause + summary show 침범 강도 90 × w 0.553 = 49.8",
+              page.inner_text("#hero-score").strip() == "47"
+              and page.eval_on_selector("#hero-plan [data-zone=sleep]", "e => e.classList.contains('is-invaded')")
+              and page.text_content("#tape-bed1-text") == "냄새 충돌"
+              and "90 × w 0.553 = 49.8" in page.inner_text("#hero-summary")
+              and page.locator("#hero-clause-list li").count() == 1
+              and "새벽 2시 치킨" in page.inner_text("#hero-clause"))
+        check("quick: after answering, card advances to 2 / 6 주말 아침 청소기 and the answer log updates",
+              page.inner_text("#quick-progress").strip() == "상황 2 / 6"
+              and page.inner_text("#quick-card-label").strip() == "주말 아침 청소기"
+              and "새벽 2시 치킨 OK ×1" in page.inner_text("#quick-log")
+              and "지금 싸움 위험 지수 47 / 100" in page.inner_text("#quick-status"))
+        # 절대 안 돼 ×3 on 주말 아침 청소기 (c 85, w 0.546) → 85×3×0.546 = 139.2
+        page.click("#quick-up")
+        page.wait_for_timeout(120)
+        check("quick: 절대 안 돼 ×3 on 청소기 → weight tripled (침범 강도 85×3 × w 0.546 = 139.2), clause ×3 shown",
+              "침범 강도 85×3 × w 0.546 = 139.2" in page.inner_text("#hero-summary")
+              and "주말 아침 청소기 ×3" in page.inner_text("#hero-clause")
+              and page.locator("#hero-clause-list li").count() == 2
+              and page.inner_text("#quick-progress").strip() == "상황 3 / 6"
+              and "절대 안 돼 ×3" in page.inner_text("#quick-log"),
+              page.inner_text("#hero-summary"))
+        page.click("#quick-reset")
+        page.wait_for_timeout(120)
+        check("quick: 지우기 resets to the default chips (stand + vacuum → 51), card 1 / 6, empty log",
+              page.inner_text("#hero-score").strip() == "51"
+              and page.inner_text("#quick-progress").strip() == "상황 1 / 6"
+              and page.inner_text("#quick-log").strip() == "고른 결과: 아직 없음"
+              and page.get_attribute("#quick-up", "aria-pressed") == "false"
+              and page.eval_on_selector_all("#hero-plan [data-fx].is-on", "els => els.map(e => e.dataset.fx)") == ["vacuum", "stand"])
+
+        # 절대 안 돼 ×3 vs 곤란 ×2 vs OK ×1 on the same situation (from the default 51 state)
+        page.click("#quick-up")
+        page.wait_for_timeout(120)
+        check("quick: 절대 안 돼 ×3 on 치킨 (default chips) → score 69, tape ×3, is-invaded, 3 clauses, ×3 in clause",
+              page.inner_text("#hero-score").strip() == "69"
+              and page.text_content("#tape-bed1-text") == "침대 1 충돌 ×3"
+              and page.eval_on_selector("#hero-plan [data-zone=sleep]", "e => e.classList.contains('is-invaded')")
+              and page.locator("#hero-clause-list li").count() == 3
+              and "새벽 2시 치킨 ×3" in page.inner_text("#hero-clause")
+              and "침범 강도 90×3 × w 0.553 = 149.3" in page.inner_text("#hero-summary"))
+        check("quick: chip button shares the same engine state (치킨 chip is pressed, ×3 label active in log)",
+              page.get_attribute("#chip-chicken", "aria-pressed") == "true"
+              and "새벽 2시 치킨 절대 안 돼 ×3" in page.inner_text("#quick-log")
+              and "침대 1 경고 켜짐" in page.inner_text("#quick-status"))
+        # toggling the chip off clears the quick answer for that situation
+        page.click("#chip-chicken")
+        page.wait_for_timeout(100)
+        check("quick: toggling the 치킨 chip off drops ×3 back to default 51 and clears its quick answer",
+              page.inner_text("#hero-score").strip() == "51"
+              and page.inner_text("#quick-log").strip() == "고른 결과: 아직 없음"
+              and page.get_attribute("#quick-up", "aria-pressed") == "false")
+        page.click("#quick-reset")
+        page.wait_for_timeout(100)
+        page.click("#quick-left")
+        page.wait_for_timeout(120)
+        check("quick: 곤란 ×2 on 치킨 → score 62 (between OK 55 and 절대 안 돼 69), 침범 강도 90×2 = 99.5",
+              page.inner_text("#hero-score").strip() == "62"
+              and "침범 강도 90×2 × w 0.553 = 99.5" in page.inner_text("#hero-summary")
+              and "새벽 2시 치킨 ×2" in page.inner_text("#hero-clause"))
+        page.click("#quick-reset")
+        page.wait_for_timeout(100)
+        page.click("#quick-right")
+        page.wait_for_timeout(120)
+        check("quick: OK ×1 on 치킨 (default chips) → score 55 (1×, same as the plain chip)",
+              page.inner_text("#hero-score").strip() == "55"
+              and "침범 강도 90 × w 0.553 = 49.8" in page.inner_text("#hero-summary"))
+        # 상관없음 0× turns a situation off
+        page.click("#quick-reset")
+        page.wait_for_timeout(100)
+        page.click("#quick-down")
+        page.wait_for_timeout(120)
+        check("quick: 상관없음 0× on 치킨 keeps 51 (already off) and advances to card 2",
+              page.inner_text("#hero-score").strip() == "51"
+              and "새벽 2시 치킨 상관없음 0×" in page.inner_text("#quick-log")
+              and page.inner_text("#quick-card-label").strip() == "주말 아침 청소기")
+        page.click("#quick-down")
+        page.wait_for_timeout(120)
+        check("quick: 상관없음 0× on 주말 아침 청소기 turns the default vacuum chip off → 48, tape 조명 충돌",
+              page.inner_text("#hero-score").strip() == "48"
+              and page.get_attribute("#chip-vacuum", "aria-pressed") == "false"
+              and page.text_content("#tape-bed1-text") == "조명 충돌"
+              and page.inner_text("#quick-progress").strip() == "상황 3 / 6")
+        page.click("#quick-reset")
+        page.wait_for_timeout(80)
+        page.click("#chip-reset")
+        page.wait_for_timeout(100)
+        check("quick: reset back to base 42 / no fx for the next checks",
+              page.inner_text("#hero-score").strip() == "42" and page.locator("#hero-plan [data-fx].is-on").count() == 0)
+
+        # ---- v16.4 평면도 라벨 겹침 0건 (3칩 이상 + 6칩 전부)
+        page.click("#chip-stand")
+        page.click("#chip-vacuum")
+        page.click("#chip-chicken")
+        page.wait_for_timeout(120)
+        check("labels: 3 chips on (스탠드·청소기·치킨) → score 55, 3 fx shape groups + 3 fx tag pills on",
+              page.inner_text("#hero-score").strip() == "55"
+              and page.locator("#hero-plan [data-fx].is-on").count() == 3
+              and page.locator("#hero-plan .fx-tag.is-on").count() == 3)
+        boxes3 = page.evaluate(PLAN_TEXT_BOXES_JS)
+        ov3 = text_overlaps(boxes3)
+        check("labels: 3 chips on — 0 overlapping text boxes on the floor plan (real getBBox)",
+              len(boxes3) >= 18 and ov3 == [], ov3)
+        iss3 = page.evaluate(PLAN_PILL_JS)
+        check("labels: 3 chips on — every label sits in an opaque paper pill above the fx shapes (layer order fx < tag < labels)",
+              iss3 == [], iss3)
+        for cid in ("friends", "ramyeon", "video"):
+            page.click(f"#chip-{cid}")
+        page.wait_for_timeout(150)
+        boxes6 = page.evaluate(PLAN_TEXT_BOXES_JS)
+        ov6 = text_overlaps(boxes6)
+        check("labels: all 6 chips on — 0 overlapping text boxes and 0 pill issues (7 fx tags)",
+              ov6 == [] and page.evaluate(PLAN_PILL_JS) == [] and page.locator("#hero-plan .fx-tag.is-on").count() == 7,
+              (ov6, page.evaluate(PLAN_PILL_JS)))
+        check("labels: 침대 1 caption hides under the caution tape and returns when tape is off",
+              page.locator("#hero-plan .plan-cap-bed1.is-off").count() == 1
+              and "침대 1 충돌" in page.text_content("#tape-bed1-text"))
+        page.click("#chip-reset")
+        page.wait_for_timeout(100)
+        check("labels: 모두 끄기 → 42, caption 침대 1 visible again, fx tag pills all off",
+              page.inner_text("#hero-score").strip() == "42"
+              and page.locator("#hero-plan .plan-cap-bed1.is-off").count() == 0
+              and page.locator("#hero-plan .fx-tag.is-on").count() == 0)
         page.click("#preset-clean")
         page.click("#chip-stand")
         page.click("#chip-vacuum")
@@ -534,6 +791,22 @@ def main() -> int:
               rev_text.count("BEGIN:VEVENT") == 1 and "SUMMARY:반씩 살기 — 1개월 뒤 방 규칙 재점검" in rev_text)
         check("review ICS: description contains #me= reopen link", "#me=v1." in rev_text and "&b=v1." in rev_text)
 
+        # ---- v16.4 밤 10시 55분 소등 전 체크 ICS (0721식 재방문 알림)
+        with rpage.expect_download(timeout=8000) as dli:
+            rpage.click("#save-ics-lights")
+        lights_dl = dli.value
+        check("lights ICS: filename has 소등 전 체크 and .ics",
+              "소등" in lights_dl.suggested_filename and "체크" in lights_dl.suggested_filename
+              and lights_dl.suggested_filename.endswith(".ics"), lights_dl.suggested_filename)
+        lights_text = Path(lights_dl.path()).read_bytes().decode("utf-8")
+        check("lights ICS: 14 daily VEVENT at 22:55 KST with 밤 10시 55분 소등 전 체크 summary + CRLF",
+              lights_text.startswith("BEGIN:VCALENDAR\r\n") and lights_text.count("BEGIN:VEVENT") == 14
+              and lights_text.count("DTSTART;TZID=Asia/Seoul:") == 14 and lights_text.count("T225500") == 14
+              and lights_text.count("SUMMARY:반씩 살기 — 밤 10시 55분 소등 전 체크") == 14)
+        check("lights ICS: description cites measured sleep risk r 23.9 · 2026-12-20 · names",
+              "r 23.9" in lights_text and "2026-12-20" in lights_text and "효준" in lights_text and "수면" in lights_text)
+        check("lights ICS: save message names 밤 10시 55분", "밤 10시 55분" in rpage.inner_text("#save-msg"))
+
         # ---- save board → open board → checks → reload persistence → reset
         rpage.click("#save-board")
         rpage.wait_for_selector("#open-board-link", timeout=4000)
@@ -551,6 +824,12 @@ def main() -> int:
         check("board: first week cleaner name 효준 (alternating)", "효준" in rpage.locator(".week-row:not(.week-head)").nth(0).inner_text())
         check("board: second week cleaner name 민재", "민재" in rpage.locator(".week-row:not(.week-head)").nth(1).inner_text())
         check("board: save-msg element exists", rpage.locator("#board-msg").count() == 1)
+        check("board: v16.4 밤 10시 55분 소등 전 체크 .ics button available on the board",
+              rpage.locator("#board-ics-lights").count() == 1 and "소등 전 체크" in rpage.inner_text("#board-ics-lights"))
+        with rpage.expect_download(timeout=8000) as dli:
+            rpage.click("#board-ics-lights")
+        check("board: 소등 전 체크 .ics downloads from the board too (14 VEVENT)",
+              Path(dli.value.path()).read_bytes().decode("utf-8").count("BEGIN:VEVENT") == 14)
         check("board: shows the agreement measurement week 2026-12-20 and saved score 42",
               "합의서 측정 주 2026-12-20" in rpage.inner_text(".board-week") and "42" in rpage.inner_text(".board-week"),
               rpage.inner_text(".board-week"))
@@ -599,6 +878,55 @@ def main() -> int:
               and "아직 저장된 합의서가 없어요" in rpage.inner_text("#board-empty"))
         check("main flow: zero JS errors", not errs, errs)
         rctx.close()
+
+        # ============================================================
+        # A2. v16.4 재방문 — localStorage 마지막 침범 선택 · 합의서 복원 안내
+        # ============================================================
+        vctx = browser.new_context(viewport={"width": 1280, "height": 800}, locale="ko-KR")
+        vp = vctx.new_page()
+        vperrs = attach_errors(vp)
+        vp.goto(base + "/index.html", wait_until="networkidle")
+        vp.wait_for_timeout(200)
+        check("revisit: fresh visitor — no notice (#revisit hidden) and no banssik.v16.sim saved",
+              vp.eval_on_selector("#revisit", "e => e.hidden") is True
+              and vp.evaluate("localStorage.getItem('banssik.v16.sim')") is None)
+        vp.click("#quick-up")
+        vp.wait_for_timeout(120)
+        saved_sim = vp.evaluate("JSON.parse(localStorage.getItem('banssik.v16.sim'))")
+        check("revisit: answering 절대 안 돼 ×3 saves {fx:{chicken:3}, quick:{chicken:'never'}} to localStorage",
+              saved_sim["fx"].get("chicken") == 3 and saved_sim["quick"].get("chicken") == "never"
+              and vp.inner_text("#hero-score").strip() == "69", saved_sim)
+        vp.reload(wait_until="networkidle")
+        vp.wait_for_timeout(350)
+        check("revisit: reload restores the last intrusion choices (score 69, card 1 shows 절대 안 돼 ×3 pressed)",
+              vp.inner_text("#hero-score").strip() == "69"
+              and vp.get_attribute("#quick-up", "aria-pressed") == "true"
+              and vp.get_attribute("#chip-chicken", "aria-pressed") == "true")
+        check("revisit: notice explains the restored 침범 selection with a reset button",
+              vp.eval_on_selector("#revisit", "e => e.hidden") is False
+              and "지난번 방 침범 선택" in vp.inner_text("#revisit-sim") and "불러왔어요" in vp.inner_text("#revisit-sim")
+              and vp.locator("#revisit-clear").count() == 1, vp.inner_text("#revisit") if vp.locator("#revisit").is_visible() else "hidden")
+        vp.click("#revisit-clear")
+        vp.wait_for_timeout(150)
+        check("revisit: 처음 상태로 clears the saved sim and returns to default 51",
+              vp.inner_text("#hero-score").strip() == "51"
+              and vp.evaluate("localStorage.getItem('banssik.v16.sim')") is None
+              and vp.eval_on_selector("#revisit", "e => e.hidden") is True)
+        # saved agreement → notice with 체크판 열기 + 합의서 다시 보기
+        vp.evaluate("""() => { localStorage.setItem('banssik.v16.board', JSON.stringify({v:1, month:'2026-12', savedAt:'2026-12-29T00:00:00.000Z', week:'2026-12-20', score:42, names:{a:'효준', b:'민재'}, rules:{sleep:1}, me:[2,2,2,2,2,2,2,2], you:[4,2,4,3,3,4,2,4], checks:{}, ruleChecks:{}})); }""")
+        vp.reload(wait_until="networkidle")
+        vp.wait_for_timeout(350)
+        check("revisit: saved agreement notice shows week, score, names, date and two links",
+              vp.eval_on_selector("#revisit", "e => e.hidden") is False
+              and "2026-12-20" in vp.inner_text("#revisit-board") and "42" in vp.inner_text("#revisit-board")
+              and "효준" in vp.inner_text("#revisit-board") and "민재" in vp.inner_text("#revisit-board")
+              and vp.locator('#revisit-board a[href="#board"]').count() == 1
+              and vp.locator('#revisit-board a[href^="#me=v1."]').count() == 1, vp.inner_text("#revisit"))
+        vp.click('#revisit-board a[href="#board"]')
+        vp.wait_for_selector("#board-view", timeout=4000)
+        check("revisit: [이번 달 체크판 열기] opens the saved board", "2026년 12월" in vp.inner_text("#board-month"))
+        check("revisit: zero JS errors across restore flow", not [e for e in vperrs if e.startswith("pageerror")], vperrs)
+        vctx.close()
 
         # ============================================================
         # B. Demo presets
@@ -1126,6 +1454,26 @@ def main() -> int:
         mp.wait_for_timeout(200)
         check("mobile home: zero JS errors", not merrs, merrs)
         no_overflow(mp, "mobile home")
+        mkn = mp.locator("#knock").bounding_box()
+        check("mobile home v16.4: closed door card + 똑똑 button fit in the first 844px viewport (button ≥ 44px)",
+              mkn["y"] + mkn["height"] <= 844
+              and mp.locator("#knock-btn").bounding_box()["height"] >= 44
+              and mp.locator("#knock svg.knock-door-svg").is_visible(), mkn)
+        check("mobile home v16.4: 4 direction buttons are ≥ 44px and feed the same simulator (절대 안 돼 ×3 → 69)",
+              all(mp.locator(f"#quick-{d}").bounding_box()["height"] >= 44 for d in ("up", "left", "right", "down"))
+              and mp.eval_on_selector("#quick-up", "e => e.scrollWidth <= e.clientWidth + 1"))
+        mp.locator("#quick-up").scroll_into_view_if_needed()
+        mp.wait_for_timeout(150)
+        mp.locator("#quick-up").tap()
+        mp.wait_for_timeout(150)
+        check("mobile home v16.4: tapping ↑ 절대 안 돼 ×3 on 새벽 2시 치킨 → 69, tape ×3",
+              mp.inner_text("#hero-score").strip() == "69" and mp.text_content("#tape-bed1-text") == "침대 1 충돌 ×3")
+        no_overflow(mp, "mobile home with quick answer applied")
+        mp.locator("#quick-reset").tap()
+        mp.wait_for_timeout(120)
+        check("mobile home v16.4: 4방향 선택 지우기 restores the default 51 state", mp.inner_text("#hero-score").strip() == "51")
+        mp.evaluate("window.scrollTo(0, 0)")
+        mp.wait_for_timeout(80)
         check("mobile home: hero + start button in first viewport",
               mp.locator("#start-btn").is_visible() and mp.locator("#start-btn").bounding_box()["y"] < 844)
         btns = mp.locator(".hero-actions .btn")
