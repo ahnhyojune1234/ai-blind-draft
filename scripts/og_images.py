@@ -189,4 +189,10 @@ def render_all(snapshot: dict, content: dict, out_dir: Path, base_url: str, bran
          title="3분 합의서 쓰는 방법",
          sub="로그인도 서버도 없이, 답을 링크에 담아 룸메와 나누는 방법을 안내해요.",
          footer_left=f"GenRank.com 실측 · {week}")
+
+    emit("court", "og-court.png",
+         kicker="10초 갈등 판결소 · GenRank 실측 증거 판결",
+         title="싸울 때마다 10초 만에 여는 방 규칙 판결 영수증",
+         sub="사건 6종을 GenRank.com 실측 수치로 판결하고, 절취선·문서 번호·붉은 직인 「판결 확정」이 들어간 판결 영수증 PNG(1080×1350)로 저장해요.",
+         footer_left=f"GenRank.com 실측 · {week} (제{edition}주)")
     return out

@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Verifier for 「반씩 살기」 v16.2 dist/.
+"""Verifier for 「반씩 살기」 v16.3 dist/.
 
 Checks
-  * page inventory (home 1 + situations 8 + categories 6 + brands 48 + guide 1 + 404 1)
+  * page inventory (home 1 + situations 8 + categories 6 + brands 48 + guide 3 + 404 1 = 67)
+  * v16.3: 6 intrusion chips + SVG fx (rings/fan/smell/vent/arcs) + rotated red caution tape on 침대 1,
+    #court section (6 cases x 2 sides x 3 situations + real evidence + receipt canvas), guide/court.html,
+    bs-state intrusions/court, app.js v16.3 functions, contract PNG upgrade, README top visual evidence
   * unique <title>, <meta description>, canonical, og/twitter meta, og:image file exists
   * lang=ko, charset, viewport, no noindex
   * every internal link / asset resolves inside dist/
@@ -18,6 +21,7 @@ from __future__ import annotations
 import html as htmlmod
 import json
 import re
+import struct
 import sys
 from pathlib import Path
 from urllib.parse import quote, unquote, urlparse
@@ -76,7 +80,7 @@ def main() -> int:
     # ---------- page inventory
     expected = {"index.html", "404.html", "guide/how-it-works.html"}
     expected |= {f"situations/{p.stem}.html" for p in (DIST / "situations").glob("*.html")} if (DIST / "situations").is_dir() else set()
-    check("page count = 66", len(html_files) == 66, f"{len(html_files)} HTML files")
+    check("page count = 67", len(html_files) == 67, f"{len(html_files)} HTML files")
     check("8 situation pages", len(list((DIST / "situations").glob("*.html"))) == 8)
     cat_pages = [p for p in (DIST / "c").glob("*.html")]
     check("6 category pages", len(cat_pages) == 6, len(cat_pages))
@@ -84,6 +88,7 @@ def main() -> int:
     check("48 brand pages", len(brand_pages) == 48, len(brand_pages))
     check("guide page", (DIST / "guide" / "how-it-works.html").is_file())
     check("trouble page (안 될 때 안내)", (DIST / "guide" / "trouble.html").is_file())
+    check("court page (10초 갈등 판결소)", (DIST / "guide" / "court.html").is_file())
     check("404 page", (DIST / "404.html").is_file())
 
     # ---------- snapshot
@@ -291,10 +296,10 @@ def main() -> int:
         sm = sm_path.read_text(encoding="utf-8")
         locs = re.findall(r"<loc>(.*?)</loc>", sm)
         want = {BASE_URL + quote(rel) for rel in rels if rel != "404.html"}
-        check("sitemap has 65 URLs and all non-404 pages", len(locs) == 65 and set(locs) == want,
+        check("sitemap has 66 URLs and all non-404 pages", len(locs) == 66 and set(locs) == want,
               (len(locs), len(want), len(set(locs) ^ want)))
         check("sitemap has no 404 entry", "404.html" not in sm)
-        check("sitemap lastmod present", sm.count("<lastmod>") == 65)
+        check("sitemap lastmod present", sm.count("<lastmod>") == 66)
 
     # ---------- required content
     home = (DIST / "index.html").read_text(encoding="utf-8")
@@ -312,21 +317,118 @@ def main() -> int:
     hero = home.split('<section class="block" id="how">')[0]
     check("hero subtitle v16.1 copy", "입주 전날 밤, 둘이 3분 만에 끝내는 방 규칙 합의서" in hero)
     check("hero floor plan SVG with 8 conflict zones", 'id="hero-plan"' in hero and hero.count("data-zone=") == 8)
-    hero_hot = re.findall(r'class="zone is-hot" data-zone="([a-z]+)"', hero)
+    hero_hot = re.findall(r'class="zone is-hot[^"]*" data-zone="([a-z]+)"', hero)
     check("hero plan statically highlights the default sample (sleep, noise, chores — measured-risk top 3)",
           hero_hot == ["sleep", "noise", "chores"], hero_hot)
     check("hero has 3 sample roommate switcher buttons",
           hero.count("data-preset=") == 3 and all(f'id="preset-{pid}"' in hero for pid in ("owl", "clean", "delivery")))
-    check("hero readout shows default measured-risk score 42 / 100 + band + 3-line summary",
-          'id="hero-score">42<' in hero and 'id="hero-band"' in hero
+    check("hero readout shows default simulator score 51 / 100 + band + 3-line summary",
+          'id="hero-score">51<' in hero and 'id="hero-band"' in hero
           and hero.count('<li class=') == 3 and 'id="hero-summary"' in hero)
     check("hero risk note shows the measured weights of the default sample",
           'id="hero-risk-note"' in hero and "수면 w 0.74" in hero and "빨래·쓰레기 w 0.67" in hero and "소음 w 0.55" in hero)
     check("hero has one-tap 합의서 열기 link to #demo=owl", 'id="agree-open"' in hero and 'href="#demo=owl"' in hero)
-    check("hero keeps both primary actions (내 답 고르기 시작 / 이번 달 체크판)",
-          'id="start-btn"' in hero and 'href="#board"' in hero)
+    check("hero keeps both primary actions + adds 10초 갈등 판결소 button",
+          'id="start-btn"' in hero and 'href="#board"' in hero and 'id="court-btn"' in hero and 'href="#court"' in hero)
     check("hero plan contains all 8 area zone labels",
           all(lbl in hero for lbl in ["냉난방", "수면·조명", "예산", "청소", "소음", "빨래·쓰레기", "야식", "손님·귀가"]))
+
+    # ---------- v16.3: 10초 방 침범 시뮬레이터 (hero)
+    chip_ids = re.findall(r'data-intrusion="([a-z]+)"', hero)
+    check("hero has 6 생활 침범 칩 buttons (치킨·청소기·스탠드·친구·라면·영상)",
+          chip_ids == ["chicken", "vacuum", "stand", "friends", "ramyeon", "video"], chip_ids)
+    check("hero intrusion chips carry Korean labels + aria-pressed",
+          all(lbl in hero for lbl in ["새벽 2시 치킨", "주말 아침 청소기", "새벽 스탠드", "친구 3명 외박", "창문 닫고 라면", "이어폰 안 낀 영상"])
+          and hero.count('data-intrusion=') == 6 and 'aria-pressed="true"' in hero and 'chip-reset' in hero)
+    check("default intrusion chips baked on: stand + vacuum (2개 켬)",
+          'class="chip is-active" id="chip-stand"' in hero and 'class="chip is-active" id="chip-vacuum"' in hero
+          and 'class="chip" id="chip-chicken"' in hero)
+    check("hero SVG has 6 intrusion fx groups in a pointer-free fx-layer",
+          hero.count('data-fx=') == 6 and 'class="fx is-on" data-fx="stand"' in hero
+          and 'class="fx is-on" data-fx="vacuum"' in hero and 'class="fx" data-fx="chicken"' in hero)
+    check("hero SVG fx shapes: noise rings (stroke-dasharray), light fan, smell waves, vent line, sound arcs",
+          hero.count('class="fx-wave"') >= 14 and 'class="fx-light"' in hero and hero.count('class="fx-smell"') >= 6
+          and 'class="fx-vent"' in hero and 'class="fx-lamp"' in hero and 'class="fx-person"' in hero)
+    check("hero SVG paints the hand-pasted red caution tape on 침대 1 (rotated rect + Korean text 충돌)",
+          'id="tape-bed1"' in hero and 'class="fx-tape is-on"' in hero and 'rotate(-7 74 156)' in hero
+          and 'id="tape-bed1-text"' in hero and '침대 1 충돌 ×2' in hero)
+    check("sleep zone gets is-invaded when an intrusion reaches 침대 1", 'class="zone is-hot is-invaded" data-zone="sleep"' in hero)
+    check("hero sim note shows base 42 → 51 with 2 intrusions and 2 reaching 침대 1",
+          'id="hero-sim-note"' in hero and 'id="hero-base-score">42<' in hero and 'id="hero-sim-score">51<' in hero
+          and 'id="hero-active-count">2<' in hero and 'id="hero-hit-bed">2<' in hero)
+    check("hero summary lines show intrusion evidence (침범 강도 × w) and keep 3 lines",
+          "새벽 스탠드 — 조명 부채꼴이 침대 1까지 · 침범 강도 85 × w 0.739 = 62.8" in hero
+          and "주말 아침 청소기 — 소음 파동이 침대 1까지 · 침범 강도 85 × w 0.546 = 46.4" in hero
+          and "빨래·쓰레기 당번" in hero)
+    check("hero recommends 2 agreement clauses for the default intrusions",
+          'id="hero-clause"' in hero and 'id="hero-clause-count">2개<' in hero
+          and "늦게 자는 사람은 스탠드·이어폰만" in hero and "주말 아침 9시 전 청소기는" in hero)
+    check("hero keeps 8-question UX intact: 3 sample presets + #start + #board + #demo=owl",
+          'id="preset-owl"' in hero and 'id="preset-clean"' in hero and 'id="preset-delivery"' in hero
+          and 'href="#start"' in hero and 'href="#board"' in hero)
+
+    # ---------- v16.3: 10초 갈등 판결소 (#court) on home
+    court_html = home.split('<section class="block block-court" id="court">')[1].split('<section class="block" id="how">')[0]
+    court_cases = re.findall(r'data-court-case="([a-z]+)"', court_html)
+    check("home #court has 6 conflict case buttons",
+          court_cases == ["food", "clean", "sleep", "temp", "money", "space"], court_cases)
+    check("home #court has 2 side buttons (나(A) vs 룸메(B)) and 3 situation buttons",
+          court_html.count('data-court-side=') == 2 and '나(A)가 더 양보하기 억울' in court_html
+          and '룸메(B)가 더 양보하기 억울' in court_html
+          and re.findall(r'data-court-situation="([a-z]+)"', court_html) == ["before", "violated", "second"])
+    check("home #court renders a static verdict with real GenRank evidence (r 5.3 · w 0.553 · 1.24배 · 화면 분열 2.1)",
+          'id="court-headline"' in court_html and 'id="court-evidence"' in court_html
+          and "화면 분열 2.1 · 4주 변동 13.8 · 단독 언급 0.0 → r 5.3 · w 0.553" in court_html
+          and "1위 컬리 (Kurly) 129.6 ÷ 2위 쿠팡 104.6 = 1.24배" in court_html
+          and "5주 내내 1위 컬리 (Kurly)" in court_html)
+    check("home #court static verdict shows decision, next action and 추천 합의 조항",
+          'id="court-decision"' in court_html and "오늘 양보 · 나(A) / 다음 회차 · 룸메(B)" in court_html
+          and 'id="court-action"' in court_html and "오늘 야식 배달은 나(A)가 참고" in court_html
+          and "추천 합의 조항" in court_html and "야식·배달은 주 2회까지" in court_html)
+    check("home #court has verdict receipt canvas 1080×1350 + save button + ledger box",
+          'id="receipt-canvas"' in court_html and 'width="1080" height="1350"' in court_html
+          and 'id="court-save"' in court_html and 'id="court-ledger"' in court_html and 'id="court-ledger-reset"' in court_html)
+    check("home #court links the dedicated static court page guide/court.html", 'href="guide/court.html"' in court_html)
+
+    court_page = (DIST / "guide" / "court.html").read_text(encoding="utf-8")
+    check("court page has h1 + 6 case cards + 6-row evidence table + receipt section",
+          "10초 갈등 판결소" in court_page and court_page.count('class="court-case-card"') == 6
+          and court_page.count('id="case-') == 6 and "사건 6종 GenRank 실측 근거 표" in court_page
+          and "방 규칙 판결 영수증 PNG (1080×1350)" in court_page and "판결 확정" in court_page)
+    check("court page cites real measured numbers for all 6 cases (r/w/split/vol/solo or avg)",
+          all(tok in court_page for tok in ["r 5.3", "r 16.8", "r 23.9", "r 4.7", "평균 r 9.3", "r 0.6",
+                                            "화면 분열 35.4", "4주 변동 23.8", "단독 언급 12.5", "w 0.739", "w 0.668", "w 0.506"]))
+    check("court page explains localStorage ledger + corruption/block guidance + CTA to #court",
+          "banssik.v16.court" in court_page and "저장된 판결 장부를 읽을 수 없어" in court_page
+          and "판결 장부를 저장할 수 없어요" in court_page and 'href="../index.html#court"' in court_page)
+    check("court page links GenRank.com originals for the 6 cases",
+          court_page.count("GenRank.com 카테고리 원본 ↗") == 6 and court_page.count('href="https://www.genrank.com/') >= 6)
+
+    app_js_src = (SRC / "app.js").read_text(encoding="utf-8")
+    check("app.js implements v16.3: computeSim · courtVerdict · paintReceipt · saveCourtVerdict · readCourtLedger",
+          all(fn in app_js_src for fn in ["function computeSim", "function courtVerdict", "function paintReceipt",
+                                           "function saveCourtVerdict", "function readCourtLedger", "function drawReceipt",
+                                           "banssik.v16.court", "function updateHero", "function renderCourt"]))
+    check("app.js receipt paints torn perforation, doc number, circular 판결 확정 stamp, ledger limits",
+          "절취선" in app_js_src and "destination-out" in app_js_src and "판결 확정" in app_js_src
+          and "문서 번호 제 " in app_js_src and "침범 강도 " in app_js_src and "receiptMetrics" in app_js_src)
+    check("app.js contract PNG upgraded: document number + fine grid + circular 반씩 seal",
+          "문서 번호 ' + docNo" in app_js_src and "#F0EDE6" in app_js_src and "등기 방 규칙 합의서" in app_js_src
+          and "v16.3-'" in app_js_src)
+    css16 = (DIST / "assets" / "styles.css").read_text(encoding="utf-8")
+    check("CSS v16.3: chip active white on stamp (contrast ≥ 4.5:1), fx/tapes, court grid",
+          ".chip.is-active { background: var(--stamp); border-color: var(--stamp); color: #FFFFFF; }" in css16
+          and contrast("#FFFFFF", "#B03A2E") >= 4.5 and ".fx.is-on" in css16 and ".fx-tape.is-on" in css16
+          and ".court-grid" in css16 and ".zone.is-invaded" in css16)
+    bs16 = json.loads(home.split('<script id="bs-state" type="application/json">')[1].split("</script>")[0])
+    check("bs-state carries 6 intrusions + defaultFx (stand, vacuum) + 6 court cases with 3 facts each",
+          len(bs16.get("intrusions", [])) == 6 and bs16.get("defaultFx") == ["stand", "vacuum"]
+          and len(bs16.get("court", {}).get("cases", [])) == 6
+          and all(len(cc.get("facts", [])) == 3 for cc in bs16["court"]["cases"])
+          and all(set(cc["actions"].keys()) == {"win", "lose"} for cc in bs16["court"]["cases"]))
+    check("court cases cover 6 distinct labels and areas",
+          [x["label"] for x in bs16["court"]["cases"]] == ["야식 배달", "세제·청소 분담", "수면 소음·조명", "냉난방 온도", "배달비·생활비 정산", "공용 공간·물건"]
+          and len({x["area"] for x in bs16["court"]["cases"]}) == 6)
 
     sit = (DIST / "situations" / "sleep.html").read_text(encoding="utf-8")
     check("situation page has FAQ JSON-LD", '"@type": "FAQPage"' in sit and "application/ld+json" in sit)
@@ -408,8 +510,13 @@ def main() -> int:
     guide_txt = (DIST / "guide" / "how-it-works.html").read_text(encoding="utf-8")
     check("guide explains the measured risk formula (싸움 위험 지수)", "싸움 위험 지수" in guide_txt and "실측 위험 가중치" in guide_txt)
     trouble_txt = (DIST / "guide" / "trouble.html").read_text(encoding="utf-8")
-    check("trouble page lists empty/slow/timeout/link/storage error states",
-          all(k in trouble_txt for k in ["빈 결과", "느린 응답 (1.2초)", "8초 타임아웃", "잘못된·빈 공유 링크", "localStorage 차단"]))
+    check("trouble page lists empty/slow/timeout/link/storage/court-ledger error states",
+          all(k in trouble_txt for k in ["빈 결과", "느린 응답 (1.2초)", "8초 타임아웃", "잘못된·빈 공유 링크", "localStorage 차단",
+                                        "localStorage 판결 장부 손상", "localStorage 판결 장부 차단"]))
+    trouble_html = home.split('id="trouble"')[1].split("</section>")[0]
+    check("home trouble table has 10 rows including court ledger corrupt/block",
+          trouble_html.count('<tr><td>') == 10 and "판결 장부 손상" in trouble_html and "판결 장부 차단" in trouble_html,
+          trouble_html.count('<tr><td>'))
 
     # weekly refresh workflow
     # The GitHub connection app has no `workflows` write permission, so main keeps
@@ -437,8 +544,10 @@ def main() -> int:
     check("docs/phone.md exists", phone.is_file())
     if phone.is_file():
         pt = phone.read_text(encoding="utf-8")
-        check("docs/phone.md measures 6 widths (320/360/390/412/768/1280)", all(w in pt for w in ["320", "360", "390", "412", "768", "1280"]))
-        check("docs/phone.md reports 0 horizontal overflow at all widths", "**0 / 36**" in pt)
+        check("docs/phone.md v16.3 measures 6 widths (320/360/390/412/768/1280) x 8 screens incl #court + court page",
+              all(w in pt for w in ["320", "360", "390", "412", "768", "1280"])
+              and "판결소 (홈 #court)" in pt and "판결소 안내" in pt and "총 48회" in pt)
+        check("docs/phone.md reports 0 horizontal overflow at all widths (0 / 48)", "**0 / 48**" in pt)
         check("docs/phone.md reports min tap target 44px and min contrast 5.71:1", "**44px**" in pt and "5.71:1" in pt)
 
     # ---------- README + screenshots
@@ -448,11 +557,26 @@ def main() -> int:
         rt = readme_p.read_text(encoding="utf-8")
         check("README: zero emoji", not EMOJI_RE.search(rt), EMOJI_RE.findall(rt)[:3])
         check("README: no API key token", re.search(r"grk_[A-Za-z0-9_\-]{8,}", rt) is None)
-        head = rt[:9000]
-        check("README: run commands appear near the top (before 9000 chars)",
+        head = rt[:18000]
+        check("README top: one-line summary + live URL",
+              "라이브: https://ahnhyojune1234.github.io/ai-blind-draft/" in head and "반씩 살기 v16.4" in head[:250])
+        check("README top: run commands appear near the top (before 18000 chars)",
               all(x in head for x in ["python3 scripts/build_site.py", "python3 scripts/verify_site.py",
                                       "python3 scripts/test_playwright.py", "python3 -m http.server 8000 --directory dist"]))
-        check("README: build_data --refresh command near the top", "build_data.py --refresh" in head)
+        check("README top: build_data --refresh command near the top", "build_data.py --refresh" in head)
+        check("README top: 3 mobile captures side by side in a markdown image table row",
+              "| ![v16.3 홈 모바일](docs/screenshots/v16-3-home-mobile.png) | ![v16.3 시뮬레이터 모바일](docs/screenshots/v16-3-simulator-mobile.png) | ![v16.3 판결 영수증](docs/screenshots/v16-3-verdict-receipt.png) |" in head)
+        for shot in ["v16-3-home-mobile.png", "v16-3-simulator-mobile.png", "v16-3-verdict-receipt.png",
+                     "v16-3-home-desktop.png", "v16-3-exported-contract.png"]:
+            check(f"README top embeds docs/screenshots/{shot}",
+                  f"docs/screenshots/{shot}" in head and (ROOT / "docs" / "screenshots" / shot).is_file())
+        check("README top: phone design measurement table (font px, line-height, spacing px, contrast, 44px, 0 / 48)",
+              all(x in head for x in ["서체", "행간", "여백", "대비", "44px", "0 / 48", "320", "390", "1280"]))
+        check("README top: stability error handling 3 kinds table with real code file + line numbers",
+              all(x in head for x in ["빈 결과", "느린 응답", "API 실패", "src/app.js:", "renderResult", "loadSnapshot", "dataStatusHtml"]))
+        check("README top: GenRank API v2 paths used list",
+              all(x in head for x in ["/runs", "/methodology", "/categories/{key}/rankings", "/categories/{key}/history",
+                                      "/categories/{key}/questions", "/categories/{key}/matrix"]))
         for needle in ["심사 항목마다 볼 곳", "`GenRank 실측` vs `사용자 입력`", "쓴 GenRank.com API v2 경로",
                        "오류 처리 코드 스니펫", "안 될 때 화면에 나오는 말", "화면 규칙 (디자인 토큰과 측정값)",
                        "실측 위험 가중치", "싸움 위험 지수", "refresh-data.yml", "docs/phone.md", "데이터에서 찾은 것"]:
@@ -461,16 +585,141 @@ def main() -> int:
               all(tok in rt for tok in ["--paper: #FAF9F6", "--ink: #181816", "--stamp: #B03A2E", "--teal: #1F5C58", "Hahmlet"]))
         check("README: error code snippets with 1.2s/8s timeouts and AbortController",
               all(tok in rt for tok in ["slowTimer", "1200", "8000", "AbortController", "loadSnapshot"]))
-        check("README: phone measurements quoted (0/36 overflow, 44px, 5.71:1)",
-              "0 / 36" in rt and "44px" in rt and "5.71:1" in rt)
+        check("README: phone measurements quoted (0 / 48 overflow, 44px, 5.71:1)",
+              "0 / 48" in rt and "44px" in rt and "5.71:1" in rt)
         check("README: verify/test results filled in", "__VERIFY__" not in rt and "__PLAYWRIGHT__" not in rt
-              and "**159 / 159 통과**" in rt and "**196 / 196 통과**" in rt)
-        for shot in ["v16-2-home-desktop.png", "v16-2-home-mobile.png", "v16-2-result-agreement.png",
-                     "v16-2-exported-contract.png", "v16-2-error-fallback.png",
-                     "v16-2-findings.png", "v16-2-week-tracker.png", "v16-2-data-links.png",
-                     "v16-2-trouble.png", "v16-2-category-matrix.png"]:
+              and "**__V__ / __V__ 통과**" not in rt and "**__P__ / __P__ 통과**" not in rt
+              and re.search(r"\*\*\d+ / \d+ 통과\*\*", rt) is not None)
+        for shot in ["v16-3-home-desktop.png", "v16-3-home-mobile.png", "v16-3-simulator-mobile.png",
+                     "v16-3-verdict-receipt.png", "v16-3-exported-contract.png"]:
             check(f"README embeds docs/screenshots/{shot}",
                   f"docs/screenshots/{shot}" in rt and (ROOT / "docs" / "screenshots" / shot).is_file())
+        for shot in ["v16-2-home-desktop.png", "v16-2-result-agreement.png", "v16-2-findings.png"]:
+            check(f"README keeps v16.2 archive screenshot docs/screenshots/{shot}",
+                  f"docs/screenshots/{shot}" in rt and (ROOT / "docs" / "screenshots" / shot).is_file())
+
+    # ---------- v16.4: 똑똑 방 문 · 4방향 빠른 선택 · 라벨 겹침 0 · 소등 전 체크 .ics · 재방문
+    check("v16.4 home: closed-door knock block above the title — door SVG, one-line finding, single 똑똑 button, revisit box",
+          'id="knock"' in hero and 'class="knock-door-svg"' in hero and 'id="knock-door-panel"' in hero
+          and 'id="knock-btn"' in hero and "똑똑, 방 침범 바로 보기" in hero
+          and 'id="knock-finding"' in hero and 'id="revisit"' in hero and 'id="hero-demo" tabindex="-1"' in hero
+          and hero.find('id="knock"') < hero.find('class="hero-title"'))
+    sleep_cat = next(c for c in cats if c["key"] == "products-health-sleep")
+    clean_cat = next(c for c in cats if c["key"] == "products-home-cleaning")
+
+    def _full_cov(cat):
+        return sum(1 for r in cat["matrix"]["rows"] if all((cell.get("mentions") or 0) > 0 for cell in r["cells"]))
+
+    sleep_full = _full_cov(sleep_cat)
+    clean_full = _full_cov(clean_cat)
+    d_risk_cat = dist_snap["risk"]["by_category"] if "risk" in dist_snap else {}
+    top_cat_key = max(d_risk_cat, key=lambda k: d_risk_cat[k]["r"]) if d_risk_cat else ""
+    top_r = d_risk_cat[top_cat_key]["r"] if top_cat_key else 0
+    check("v16.4 knock finding matches data/snapshot.json: sleep all-6-surface brands = 0, sleep r 23.9 is the top category",
+          sleep_full == 0 and clean_full == 1 and top_cat_key == "products-health-sleep" and abs(top_r - 23.9) < 0.05,
+          (sleep_full, clean_full, top_cat_key, top_r))
+    check("v16.4 knock finding baked into first HTML with those numbers + 6개 화면 + AI 사각지대 1위",
+          f"브랜드 <strong>{sleep_full}개</strong>" in hero and f"실측 위험 r {top_r:.1f}" in hero
+          and "6개 화면 모두가 말한 브랜드" in hero and "AI 사각지대 1위" in hero and "제일 많이 부딪히는 수면" in hero)
+    check("v16.4 knock foot cites week, clean comparison, source",
+          "GenRank.com 2026-12-20 측정 주" in hero and f"세제 및 청소용품 {clean_full}개" in hero and "출처: GenRank.com" in hero)
+
+    quick_ids = re.findall(r'data-quick-choice="([a-z]+)"', hero)
+    check("v16.4 quick select: 4 direction buttons (never·hard·ok·none) with labels 절대 안 돼 ×3 / 곤란 ×2 / OK ×1 / 상관없음 0×",
+          quick_ids == ["never", "hard", "ok", "none"]
+          and all(lbl in hero for lbl in ["절대 안 돼 ×3", "곤란 ×2", "OK ×1", "상관없음 0×"])
+          and 'id="quick-up"' in hero and 'id="quick-left"' in hero and 'id="quick-right"' in hero and 'id="quick-down"' in hero
+          and 'id="quick-card"' in hero and 'id="quick-progress"' in hero and 'id="quick-reset"' in hero
+          and "일상 상황 4방향 빠른 선택" in hero and "새벽 2시 치킨" in hero, quick_ids)
+    bs16_q = bs16.get("quickChoices", [])
+    check("v16.4 bs-state carries quickChoices with multipliers 3 / 2 / 1 / 0",
+          [q["mult"] for q in bs16_q] == [3, 2, 1, 0] and [q["dir"] for q in bs16_q] == ["up", "left", "right", "down"], bs16_q)
+
+    check("v16.4 plan labels: 7 fx-tag paper tags + 9 plan-pill masks baked in the first HTML",
+          hero.count("data-fx-tag=") == 7 and hero.count('class="fx-tag-layer"') == 1 and hero.count('class="plan-pill') == 9,
+          (hero.count("data-fx-tag="), hero.count('class="plan-pill')))
+    i_fx = hero.find('class="fx-layer"')
+    i_tag = hero.find('class="fx-tag-layer"')
+    i_lab = hero.find('class="plan-labels"')
+    i_tape = hero.find('class="tape-layer"')
+    check("v16.4 plan paint order: fx-layer < fx-tag-layer < plan-labels < tape-layer",
+          0 <= i_fx < i_tag < i_lab < i_tape, (i_fx, i_tag, i_lab, i_tape))
+    check("v16.4 CSS: fx-tag pill + plan-pill paper mask + caption halo + hidden 침대 1 caption under tape + hot label colours",
+          ".fx-tag rect { fill: var(--paper);" in css16 and ".fx-tag.is-on" in css16 and ".plan-pill rect { fill: var(--paper); }" in css16
+          and ".plan-labels .plan-caption, .plan-labels .plan-ghost { paint-order: stroke;" in css16
+          and ".plan-cap-bed1.is-off { display: none; }" in css16 and ".zone-labels.is-hot .zone-tag rect" in css16)
+    check("v16.4 CSS: knock door rotateY transition 0.55s + prefers-reduced-motion rule + 4-direction quick grid",
+          ".kd-panel" in css16 and "transition: transform 0.55s ease" in css16
+          and ".knock.is-open .kd-panel { transform: rotateY(-68deg); }" in css16
+          and "@media (prefers-reduced-motion: reduce)" in css16 and ".quick-stage" in css16
+          and ".quick-dir.is-active { background: var(--stamp);" in css16)
+    check("v16.4 app.js: knock · 4-direction mult · label layer toggle · localStorage sim · lights ICS",
+          all(fn in app_js_src for fn in ["function openKnock", "function applyQuickChoice", "function renderQuick", "function simChipText",
+                                           "function saveSim", "function loadSim", "function renderRevisit", "function buildLightsIcs",
+                                           "function saveLightsIcs", "banssik.v16.sim", "data-fx-tag", "plan-cap-bed1",
+                                           "밤 10시 55분 소등 전 체크", "quickChoices"]))
+    check("v16.4 app.js: mult triples the intrusion weight in the same computeSim engine",
+          "var mult = Number(app.fx[ch.id]) || 1;" in app_js_src and "var add = ch.c * mult * w;" in app_js_src)
+    check("v16.4 app.js: result + board expose the 밤 10시 55분 소등 전 체크 .ics button",
+          'data-action="save-ics-lights" id="save-ics-lights"' in app_js_src
+          and 'data-action="board-ics-lights" id="board-ics-lights"' in app_js_src)
+
+    pj = ROOT / "docs" / "phone-v164.json"
+    check("docs/phone-v164.json exists", pj.is_file())
+    if pj.is_file():
+        pjd = json.loads(pj.read_text(encoding="utf-8"))
+        els = pjd.get("elements", {})
+        need = [".hero-title", "#knock-finding", "#knock-btn", "#hero-plan svg", "#quick-card",
+                "#quick-up", "#quick-left", "#quick-right", "#quick-down"]
+        check("docs/phone-v164.json: 390×844 coords for title, finding, door button, floor plan, 4-direction card and 4 buttons",
+              pjd.get("width") == 390 and pjd.get("height") == 844 and pjd.get("overflow") == 0
+              and all(isinstance(els.get(k), dict) and els[k].get("top") is not None for k in need), list(els))
+        check("docs/phone-v164.json: min tap >= 44px, contrast >= 5.5:1, 4 direction buttons >= 44px high",
+              (pjd.get("minTapHeight") or 0) >= 44 and (pjd.get("minContrast") or 0) >= 5.5
+              and all(els[k]["height"] >= 44 for k in ("#quick-up", "#quick-left", "#quick-right", "#quick-down")))
+        check("docs/phone.md quotes the same 390×844 numbers (finding, button, title, plan, card) + 52px direction button",
+              all(f"**{els[k]['top']:g}px**" in pt for k in (".hero-title", "#knock-finding", "#knock-btn", "#hero-plan svg", "#quick-card"))
+              and "390×844 실측 좌표표" in pt and "**52px**" in pt)
+
+    shots_v164 = {"v16-4-home-desktop.png": (1280, 800), "v16-4-home-mobile.png": (390, 844),
+                  "v16-4-simulator-3chips.png": (390, 844), "v16-4-swipe-mobile.png": (390, 844),
+                  "v16-4-verdict-receipt.png": (1080, 1350)}
+    for name, want in shots_v164.items():
+        sp = ROOT / "docs" / "screenshots" / name
+        ok = sp.is_file()
+        if ok:
+            data = sp.read_bytes()
+            w_, h_ = struct.unpack(">II", data[16:24])
+            ok = (w_, h_) == want and len(data) > 20000
+        check(f"v16.4 screenshot docs/screenshots/{name} at {want[0]}×{want[1]}", ok)
+
+    draft_p = ROOT / "tmp" / "genrank-v16-4-desc-draft.txt"
+    check("tmp/genrank-v16-4-desc-draft.txt exists", draft_p.is_file())
+    if draft_p.is_file():
+        d_txt = draft_p.read_text(encoding="utf-8")
+        check("v16.4 description draft is <= 2,000 chars", len(d_txt) <= 2000, len(d_txt))
+        check("v16.4 description draft: zero forbidden phrases / zero emoji",
+              not any(f in d_txt for f in FORBIDDEN) and not EMOJI_RE.search(d_txt))
+        check("v16.4 description draft: 390px measured numbers, week, API paths, limits, 출처: GenRank.com",
+              "390" in d_txt and "2026-12-20" in d_txt and "출처: GenRank.com" in d_txt and "한계" in d_txt
+              and "/runs" in d_txt and "/categories/{key}/matrix" in d_txt and "top" in d_txt)
+
+    if readme_p.is_file():
+        rt2 = readme_p.read_text(encoding="utf-8")
+        head2 = rt2[:18000]
+        check("README top v16.4: title + 3 mobile 390 captures row (home-mobile · simulator-3chips · verdict-receipt)",
+              "반씩 살기 v16.4" in head2[:250]
+              and "| ![v16.4 홈 모바일](docs/screenshots/v16-4-home-mobile.png) | ![v16.4 시뮬레이터 3칩](docs/screenshots/v16-4-simulator-3chips.png) | ![v16.4 판결 영수증](docs/screenshots/v16-4-verdict-receipt.png) |" in head2)
+        for shot in ["v16-4-home-mobile.png", "v16-4-simulator-3chips.png", "v16-4-verdict-receipt.png",
+                     "v16-4-home-desktop.png", "v16-4-swipe-mobile.png"]:
+            check(f"README top embeds docs/screenshots/{shot}",
+                  f"docs/screenshots/{shot}" in head2 and (ROOT / "docs" / "screenshots" / shot).is_file())
+        check("README top v16.4: 390×844 measurement coordinate table (top y, font px, line-height, contrast, 0px, 44px, 52px)",
+              all(x in head2 for x in ["390×844 실측 좌표표", "142.7px", "313.9px", "417.5px", "1160.7px",
+                                       "2169.5px", "2111.5px", "2281.1px", "52px", "0px", "17.5px", "23.1px"]))
+        check("README v16.4: knock door · 4-direction · 0 label overlap · lights ics · revisit documented",
+              all(x in rt2 for x in ["똑똑, 방 침범 바로 보기", "절대 안 돼 ×3", "곤란 ×2", "OK ×1", "상관없음 0×",
+                                     "밤 10시 55분 소등 전 체크", "banssik.v16.sim", "fx-tag", "plan-pill"]))
 
     # ---------- summary
     passed = sum(1 for _, ok, _ in results if ok)

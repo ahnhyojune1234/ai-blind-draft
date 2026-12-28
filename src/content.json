@@ -511,6 +511,124 @@
       ]
     }
   ],
+  "intrusions": [
+    {
+      "id": "chicken",
+      "no": 1,
+      "label": "새벽 2시 치킨",
+      "area": "food",
+      "zone": "food",
+      "hits": true,
+      "c": 90,
+      "effect": "배달 상자 · 냄새 물결",
+      "line": "새벽 2시 치킨 — 배달 상자와 냄새가 침대 1까지",
+      "clause": "냄새 강한 야식은 공용 테이블에서만 · 먹은 뒤 10분 환기하고 바로 치워요.",
+      "tape": "냄새 충돌"
+    },
+    {
+      "id": "vacuum",
+      "no": 2,
+      "label": "주말 아침 청소기",
+      "area": "noise",
+      "zone": "noise",
+      "hits": true,
+      "c": 85,
+      "effect": "소음 동심원 파동",
+      "line": "주말 아침 청소기 — 소음 파동이 침대 1까지",
+      "clause": "주말 아침 9시 전 청소기는 룸메가 일어난 뒤 함께 켜요 — 조용 시간은 밤 11시~아침 7시.",
+      "tape": "소음 충돌"
+    },
+    {
+      "id": "stand",
+      "no": 3,
+      "label": "새벽 스탠드",
+      "area": "sleep",
+      "zone": "sleep",
+      "hits": true,
+      "c": 85,
+      "effect": "조명 부채꼴",
+      "line": "새벽 스탠드 — 조명 부채꼴이 침대 1까지",
+      "clause": "늦게 자는 사람은 스탠드·이어폰만, 먼저 자는 사람은 수면안대를 써요.",
+      "tape": "조명 충돌"
+    },
+    {
+      "id": "friends",
+      "no": 4,
+      "label": "친구 3명 외박",
+      "area": "guest",
+      "zone": "guest",
+      "hits": false,
+      "c": 80,
+      "effect": "인원 원형 마커 · 소음 파동",
+      "line": "친구 3명 외박 — 공용 바닥 인원 마커 3개와 소음이 침대 1 앞까지",
+      "clause": "손님은 주 1회·한 명까지, 하루 전에 미리 말하고 밤 11시 전에 정리해요.",
+      "tape": ""
+    },
+    {
+      "id": "ramyeon",
+      "no": 5,
+      "label": "창문 닫고 라면",
+      "area": "temp",
+      "zone": "temp",
+      "hits": false,
+      "c": 70,
+      "effect": "냄새·습기 확산 · 환기 경고선",
+      "line": "창문 닫고 라면 — 냄새·습기가 창문에 갇혀요",
+      "clause": "냄새 나는 요리는 창문을 열고, 먹은 뒤 10분 환기해요.",
+      "tape": ""
+    },
+    {
+      "id": "video",
+      "no": 6,
+      "label": "이어폰 안 낀 영상",
+      "area": "noise",
+      "zone": "sleep",
+      "hits": true,
+      "c": 90,
+      "effect": "침대 2 → 침대 1 음파 호",
+      "line": "이어폰 안 낀 영상 — 침대 2에서 침대 1로 음파 호",
+      "clause": "밤 11시 이후 영상·게임 소리는 이어폰, 알람은 진동만 켜요.",
+      "tape": "음파 충돌"
+    }
+  ],
+  "defaultFx": [
+    "stand",
+    "vacuum"
+  ],
+  "quickChoices": [
+    {
+      "id": "never",
+      "label": "절대 안 돼 ×3",
+      "mult": 3,
+      "dir": "up",
+      "arrow": "↑",
+      "note": "못 참아요 · 가중치 3배"
+    },
+    {
+      "id": "hard",
+      "label": "곤란 ×2",
+      "mult": 2,
+      "dir": "left",
+      "arrow": "←",
+      "note": "불편해요 · 가중치 2배"
+    },
+    {
+      "id": "ok",
+      "label": "OK ×1",
+      "mult": 1,
+      "dir": "right",
+      "arrow": "→",
+      "note": "괜찮아요 · 기본 강도"
+    },
+    {
+      "id": "none",
+      "label": "상관없음 0×",
+      "mult": 0,
+      "dir": "down",
+      "arrow": "↓",
+      "note": "신경 안 써요 · 칩 꺼짐"
+    }
+  ],
   "presets": [
     {
       "id": "owl",
