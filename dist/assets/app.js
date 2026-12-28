@@ -15,8 +15,14 @@
   var META = STATE.meta || {};
   var SNAP_URL = META.snapshotUrl || 'data/snapshot.json';
   var PLAN_SVG = STATE.planSvg || '';
+  var INTRUSIONS = STATE.intrusions || [];
+  var DEFAULT_FX = STATE.defaultFx || [];
+  var COURT = STATE.court || { cases: [], situations: [], sides: [], week: '', avgR: 0, avgW: 0 };
+  var COURT_CASE = {};
+  for (var cci = 0; cci < COURT.cases.length; cci++) COURT_CASE[COURT.cases[cci].id] = COURT.cases[cci];
 
   var LS_BOARD = 'banssik.v16.board';
+  var LS_COURT = 'banssik.v16.court';
   var SS_ME = 'banssik.v16.me';
 
   var app = {
@@ -39,6 +45,17 @@
     board: null,
     boardEmpty: null,
     resetArmed: false,
+    fx: {},
+    court: {
+      caseId: (COURT.cases[0] || {}).id || 'food',
+      side: 'A',
+      situation: 'before',
+      ledger: null,
+      ledgerState: 'empty',
+      ledgerResetArmed: false,
+      showSaved: null,
+      lastVerdict: null
+    },
     _lastStage: null
   };
 
@@ -105,7 +122,16 @@
 
   function route() {
     var h = parseHash();
-    if (h.view === 'home' || h.view === 'anchor') { app.stage = 'home'; render(); return; }
+    if (h.view === 'home' || h.view === 'anchor') {
+      app.stage = 'home'; render();
+      if (location.hash === '#court') {
+        setTimeout(function () {
+          var el = document.getElementById('court');
+          if (el && el.scrollIntoView) el.scrollIntoView();
+        }, 0);
+      }
+      return;
+    }
     if (h.view === 'start') { startQuiz('A'); return; }
     if (h.view === 'share') {
       var tok = null;
@@ -363,32 +389,175 @@
     }).join('');
   }
 
-  function applyHeroPreset(id) {
-    var preset = heroPresetById(id);
+  /* ------------------------------------------------------------ v16.3 10초 방 침범 시뮬레이터 */
+  function intrusionById(id) {
+    for (var i = 0; i < INTRUSIONS.length; i++) if (INTRUSIONS[i].id === id) return INTRUSIONS[i];
+    return null;
+  }
+
+  function activeIntrusions() {
+    var out = [];
+    for (var i = 0; i < INTRUSIONS.length; i++) if (app.fx[INTRUSIONS[i].id]) out.push(INTRUSIONS[i]);
+    return out;
+  }
+
+  function bandFor(score) {
+    if (score <= 15) return '거의 똑같아요 — 규칙 없이도 잘 맞는 사이';
+    if (score <= 35) return '조금만 맞추면 편한 사이';
+    if (score <= 60) return '규칙이 필요한 사이';
+    return '합의서가 꼭 필요한 사이';
+  }
+
+  function computeSim(pair) {
+    var rows = [];
+    var byId = {};
+    for (var i = 0; i < pair.items.length; i++) {
+      var it = pair.items[i];
+      var r = { id: it.area.id, idx: i, area: it.area, nav: it.area.nav, hazard: it.weighted, dist: it.dist,
+                w: it.w, line: it.line, summary: it.line, chips: [] };
+      rows.push(r); byId[r.id] = r;
+    }
+    var active = activeIntrusions();
+    var extraW = 0, extraNum = 0;
+    for (var k = 0; k < active.length; k++) {
+      var ch = active[k];
+      var row = byId[ch.area];
+      if (!row) continue;
+      var w = riskOf(ch.area).w;
+      var add = ch.c * w;
+      row.hazard += add;
+      row.chips.push({ id: ch.id, label: ch.label, c: ch.c, add: add, line: ch.line, tape: ch.tape || '' });
+      extraW += w; extraNum += add;
+    }
+    var wsum = 0, num = 0;
+    for (var j = 0; j < pair.items.length; j++) { wsum += pair.items[j].w; num += pair.items[j].weighted; }
+    wsum += extraW; num += extraNum;
+    var score = Math.round(num / wsum);
+    for (var m = 0; m < rows.length; m++) {
+      var rr = rows[m];
+      rr.strong = rr.chips.length > 0 || rr.dist >= 50;
+      if (rr.chips.length) {
+        var csum = 0, asum = 0, parts = [];
+        for (var q = 0; q < rr.chips.length; q++) { csum += rr.chips[q].c; asum += rr.chips[q].add; parts.push(rr.chips[q].line); }
+        rr.summary = parts.join(' / ') + ' · 침범 강도 ' + csum + ' × w ' + rr.w.toFixed(3) + ' = ' + asum.toFixed(1);
+      }
+    }
+    var sorted = rows.slice().sort(function (x, y) { return (y.hazard - x.hazard) || (x.idx - y.idx); });
+    var top = sorted.slice(0, 3);
+    var hits = [];
+    for (var h = 0; h < active.length; h++) if (active[h].hits) hits.push(active[h]);
+    var tapeText = '';
+    if (hits.length === 1) tapeText = hits[0].tape || '침대 1 충돌';
+    else if (hits.length > 1) tapeText = '침대 1 충돌 ×' + hits.length;
+    return { score: score, baseScore: pair.score, band: bandFor(score), rows: rows, top: top,
+             hits: hits, hitCount: hits.length, active: active, tapeText: tapeText };
+  }
+
+  function simSummaryHtml(top) {
+    return top.map(function (r) {
+      var strong = !!r.strong;
+      return '<li class="' + (strong ? 'is-strong' : 'is-mild') + '">' +
+        '<span class="tag ' + (strong ? 'tag-hot' : 'tag-mute') + '">' + esc(r.nav) + '</span>' +
+        '<span class="sum-line">' + esc(r.summary) + '</span></li>';
+    }).join('');
+  }
+
+  function heroClauseHtml(active) {
+    if (!active.length) {
+      return '<p class="small hero-clause-empty" id="hero-clause-empty">침범 칩을 누르면 그 상황에 맞는 추천 합의 조항이 여기에 바로 붙어요.</p>';
+    }
+    var items = active.map(function (c) {
+      return '<li><strong>' + esc(c.label) + '</strong> ' + esc(c.clause) + '</li>';
+    }).join('');
+    return '<p class="hero-clause-kicker">추천 합의 조항 <span id="hero-clause-count">' + active.length + '개</span></p>' +
+      '<ul class="hero-clause-list" id="hero-clause-list">' + items + '</ul>';
+  }
+
+  function updateHero() {
+    var preset = heroPresetById(app.heroPreset);
     if (!preset) return;
-    app.heroPreset = id;
     var pair = computePair(BASELINE.answers, preset.answers);
+    var sim = computeSim(pair);
     var scoreEl = document.getElementById('hero-score');
     var bandEl = document.getElementById('hero-band');
     var sumEl = document.getElementById('hero-summary');
     var openEl = document.getElementById('agree-open');
-    if (scoreEl) scoreEl.textContent = String(pair.score);
-    if (bandEl) bandEl.textContent = pair.band;
-    if (sumEl) sumEl.innerHTML = summaryHtml(pair);
-    if (openEl) openEl.setAttribute('href', '#demo=' + id);
-    setHotZones(document.getElementById('hero-plan'), pair.top);
+    var noteEl = document.getElementById('hero-risk-note');
+    var simNote = document.getElementById('hero-sim-note');
+    var clauseEl = document.getElementById('hero-clause');
+    if (scoreEl) scoreEl.textContent = String(sim.score);
+    if (bandEl) bandEl.textContent = sim.band;
+    if (sumEl) sumEl.innerHTML = simSummaryHtml(sim.top);
+    if (openEl) openEl.setAttribute('href', '#demo=' + preset.id);
+    if (noteEl) {
+      noteEl.textContent = '이 샘플의 싸움 위험 1~3순위는 GenRank 실측 위험 가중치로 계산했어요 — ' +
+        sim.top.map(function (t) { return t.nav + ' w ' + t.w.toFixed(2); }).join(' · ') + ' · 측정 주 ' + (META.week || '');
+    }
+    if (simNote) {
+      simNote.innerHTML = '기본 <strong id="hero-base-score">' + sim.baseScore + '</strong> · 침범 <span id="hero-active-count">' +
+        sim.active.length + '</span>개 켬 → <strong id="hero-sim-score">' + sim.score + '</strong> · 침대 1에 닿은 침범 <span id="hero-hit-bed">' +
+        sim.hitCount + '</span>곳';
+    }
+    if (clauseEl) clauseEl.innerHTML = heroClauseHtml(sim.active);
+    setHotZones(document.getElementById('hero-plan'), sim.top);
+    var plan = document.getElementById('hero-plan');
+    if (plan) {
+      var onIds = {};
+      for (var a = 0; a < sim.active.length; a++) onIds[sim.active[a].id] = true;
+      var fxs = plan.querySelectorAll('[data-fx]');
+      for (var f = 0; f < fxs.length; f++) fxs[f].classList.toggle('is-on', !!onIds[fxs[f].getAttribute('data-fx')]);
+      var tape = document.getElementById('tape-bed1');
+      var tapeText = document.getElementById('tape-bed1-text');
+      if (tape) tape.classList.toggle('is-on', sim.hitCount > 0);
+      if (tapeText) tapeText.textContent = sim.tapeText || '침대 1 충돌';
+      var sleepZone = plan.querySelector('[data-zone="sleep"]');
+      if (sleepZone) sleepZone.classList.toggle('is-invaded', sim.hitCount > 0);
+    }
+    var chips = document.querySelectorAll('[data-intrusion]');
+    for (var b = 0; b < chips.length; b++) {
+      var on = !!app.fx[chips[b].getAttribute('data-intrusion')];
+      chips[b].classList.toggle('is-active', on);
+      chips[b].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
     var btns = document.querySelectorAll('[data-preset]');
-    for (var b = 0; b < btns.length; b++) {
-      var on = btns[b].getAttribute('data-preset') === id;
-      btns[b].classList.toggle('is-active', on);
-      btns[b].setAttribute('aria-pressed', on ? 'true' : 'false');
+    for (var p = 0; p < btns.length; p++) {
+      var pon = btns[p].getAttribute('data-preset') === app.heroPreset;
+      btns[p].classList.toggle('is-active', pon);
+      btns[p].setAttribute('aria-pressed', pon ? 'true' : 'false');
     }
   }
 
+  function applyHeroPreset(id) {
+    if (!heroPresetById(id)) return;
+    app.heroPreset = id;
+    updateHero();
+  }
+
   function onHomeClick(e) {
-    var t = e.target.closest ? e.target.closest('[data-preset]') : null;
-    if (!t) return;
-    applyHeroPreset(t.getAttribute('data-preset'));
+    var el = e.target;
+    if (!el || !el.closest) return;
+    var chip = el.closest('[data-intrusion]');
+    if (chip) {
+      var id = chip.getAttribute('data-intrusion');
+      if (app.fx[id]) delete app.fx[id]; else app.fx[id] = true;
+      updateHero();
+      return;
+    }
+    if (el.closest('[data-intrusion-reset]')) { app.fx = {}; updateHero(); return; }
+    var preset = el.closest('[data-preset]');
+    if (preset) { applyHeroPreset(preset.getAttribute('data-preset')); return; }
+    var cc = el.closest('[data-court-case]');
+    if (cc) { app.court.caseId = cc.getAttribute('data-court-case'); app.court.showSaved = null; app.court.ledgerResetArmed = false; renderCourt(); return; }
+    var cs = el.closest('[data-court-side]');
+    if (cs) { app.court.side = cs.getAttribute('data-court-side'); app.court.showSaved = null; app.court.ledgerResetArmed = false; renderCourt(); return; }
+    var ct = el.closest('[data-court-situation]');
+    if (ct) { app.court.situation = ct.getAttribute('data-court-situation'); app.court.showSaved = null; app.court.ledgerResetArmed = false; renderCourt(); return; }
+    var act = el.closest('[data-action]');
+    if (act) {
+      var a = act.getAttribute('data-action');
+      if (a === 'court-save') { saveCourtVerdict(); return; }
+      if (a === 'court-ledger-reset') { courtLedgerReset(); return; }
+    }
   }
 
   function changeShort(b) {
@@ -898,6 +1067,16 @@
   function paintContract(ctx, H) {
     var W = 1080, pad = 84;
     ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, H);
+    // v16.3 — fine registration-paper grid (등기·가계약서 감성)
+    ctx.save();
+    ctx.strokeStyle = '#F0EDE6'; ctx.lineWidth = 1;
+    for (var gx = pad; gx <= W - pad; gx += 30) {
+      ctx.beginPath(); ctx.moveTo(gx + 0.5, 92); ctx.lineTo(gx + 0.5, H - 40); ctx.stroke();
+    }
+    for (var gy = 92; gy <= H - 40; gy += 30) {
+      ctx.beginPath(); ctx.moveTo(pad, gy + 0.5); ctx.lineTo(W - pad, gy + 0.5); ctx.stroke();
+    }
+    ctx.restore();
 
     var pair = currentPair();
     var score = pair ? pair.score : 0;
@@ -906,9 +1085,10 @@
     var n1 = (app.names.a || '룸메').trim() || '룸메';
     var n2 = (app.names.b || '나').trim() || '나';
     var week = (app.snapshot && app.snapshot.week_start) || META.week || '';
+    var docNo = '제 v16.3-' + String(week).replace(/-/g, '') + '-' + score + '호';
     var y = 64;
 
-    // top header row + thick ink rule
+    // top header row + thick ink rule + document number
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = INK; ctx.font = '700 27px ' + FONT_SANS; ctx.textAlign = 'left';
     ctx.fillText('반씩 살기', pad, y);
@@ -917,17 +1097,22 @@
     ctx.textAlign = 'left';
     ctx.strokeStyle = INK; ctx.lineWidth = 5;
     ctx.beginPath(); ctx.moveTo(pad, 86); ctx.lineTo(W - pad, 86); ctx.stroke();
-    y = 190;
+    ctx.fillStyle = MUTED; ctx.font = '700 22px ' + FONT_SANS;
+    ctx.fillText('문서 번호 ' + docNo + '  ·  쪽 1 / 1  ·  등기 방 규칙 합의서', pad, 126);
+    y = 210;
 
-    // title + red 반씩 stamp (rotated square seal)
+    // title + red circular 반씩 seal (slightly rotated, 등기 도장)
     ctx.fillStyle = INK; ctx.font = '900 84px ' + FONT_SERIF; ctx.textAlign = 'left';
     ctx.fillText('방 규칙 합의서', pad, y);
     ctx.save();
-    ctx.translate(W - pad - 56, y - 34);
-    ctx.rotate(-0.09);
-    ctx.strokeStyle = STAMP; ctx.lineWidth = 4; ctx.strokeRect(-42, -42, 84, 84);
-    ctx.fillStyle = STAMP; ctx.font = '900 32px ' + FONT_SERIF; ctx.textAlign = 'center';
-    ctx.fillText('반씩', 0, 11);
+    ctx.translate(W - pad - 62, y - 36);
+    ctx.rotate(-0.14);
+    ctx.strokeStyle = STAMP; ctx.lineWidth = 4.5;
+    ctx.beginPath(); ctx.arc(0, 0, 54, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(0, 0, 46, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = STAMP; ctx.font = '900 34px ' + FONT_SERIF; ctx.textAlign = 'center';
+    ctx.fillText('반씩', 0, 12);
     ctx.restore();
     ctx.textAlign = 'left';
     y += 48;
@@ -1251,6 +1436,412 @@
     }
   }
 
+  /* ------------------------------------------------------------ v16.3 10초 갈등 판결소 + 판결 영수증 */
+  function monthKey() { var d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth() + 1); }
+  function todayStamp() { var d = new Date(); return String(d.getFullYear()) + pad2(d.getMonth() + 1) + pad2(d.getDate()); }
+
+  function courtCase(id) { return COURT_CASE[id] || COURT.cases[0] || null; }
+
+  function situationLabel(id) {
+    for (var i = 0; i < COURT.situations.length; i++) if (COURT.situations[i].id === id) return COURT.situations[i].label;
+    return id;
+  }
+
+  function courtVerdict(c, side, situation) {
+    var claimant = side === 'A' ? '나(A)' : '룸메(B)';
+    var other = side === 'A' ? '룸메(B)' : '나(A)';
+    var r = c.r, w = c.w;
+    var band = r >= 15 ? '높음' : (r >= 5 ? '중간' : '낮음');
+    var yielder, wins, headline, note, key;
+    if (situation === 'violated') {
+      yielder = other; wins = true;
+      headline = claimant + ' 손을 들어요 — 이미 합의를 어긴 쪽(' + other + ')이 오늘 양보해요.';
+      note = '위반 1회를 장부에 남기고, 실측 r ' + r.toFixed(1) + '·w ' + w.toFixed(3) + ' 영역의 규칙 문장을 다시 적어요.';
+      key = 'win';
+    } else if (situation === 'second') {
+      yielder = other; wins = true;
+      headline = '이번 주 두 번째 반복 — ' + other + '가 오늘 양보하고 규칙을 숫자로 다시 못 박아요.';
+      note = '실측 r ' + r.toFixed(1) + '·w ' + w.toFixed(3) + ' 기준으로 다음 행동을 고정해요.';
+      key = 'win';
+    } else if (band === '높음') {
+      yielder = other; wins = true;
+      headline = claimant + ' 손을 들어요 — 실측 위험 높음(r ' + r.toFixed(1) + ')이라 오늘 양보는 ' + other + ' 몫이에요.';
+      note = '높은 실측 위험(r ' + r.toFixed(1) + ' · w ' + w.toFixed(3) + ')은 한 번 양보로 끝내지 말고 다음 회차는 반대로 못 박아요.';
+      key = 'win';
+    } else if (band === '중간') {
+      yielder = claimant; wins = false;
+      headline = '반씩 — 오늘은 ' + claimant + '가 먼저 접고, 다음 회차에 ' + other + '가 같은 만큼 양보해요.';
+      note = '실측 위험 중간(r ' + r.toFixed(1) + ' · w ' + w.toFixed(3) + ') — 한쪽만 참지 않게 회차를 나눠요.';
+      key = 'lose';
+    } else {
+      yielder = claimant; wins = false;
+      headline = '실측 위험이 낮은 영역(r ' + r.toFixed(1) + ') — 싸움으로 키우지 말고 오늘은 ' + claimant + '가 한 번 접어요.';
+      note = '낮은 실측 위험(w ' + w.toFixed(3) + ') — 새 규칙을 만들기보다 말 한 번으로 정리해요.';
+      key = 'lose';
+    }
+    var action = c.actions[key].replace('{c}', claimant).replace('{o}', other);
+    var nextPerson = wins ? claimant : other;
+    return { caseId: c.id, side: side, situation: situation, claimant: claimant, other: other,
+             yielder: yielder, nextPerson: nextPerson, wins: wins, band: band, r: r, w: w,
+             headline: headline, note: note, action: action, nextKey: key,
+             decision: '오늘 양보 · ' + yielder + ' / 다음 회차 · ' + nextPerson };
+  }
+
+  function readCourtLedger() {
+    var raw;
+    try { raw = localStorage.getItem(LS_COURT); } catch (e) { return { __unavailable: true }; }
+    if (!raw) return null;
+    try {
+      var l = JSON.parse(raw);
+      if (!l || typeof l !== 'object' || typeof l.total !== 'number' || !l.side ||
+          typeof l.side.A !== 'number' || typeof l.side.B !== 'number') return undefined;
+      return l;
+    } catch (e) { return undefined; }
+  }
+
+  function loadCourtLedger() {
+    var l = readCourtLedger();
+    if (l && l.__unavailable) { app.court.ledger = null; app.court.ledgerState = 'unavailable'; return; }
+    if (l === undefined) {
+      try { localStorage.removeItem(LS_COURT); } catch (e) { /* ignore */ }
+      app.court.ledger = null; app.court.ledgerState = 'corrupt'; return;
+    }
+    if (!l) { app.court.ledger = null; app.court.ledgerState = 'empty'; return; }
+    if (l.month !== monthKey()) {
+      app.court.ledger = { v: 1, month: monthKey(), total: 0, seq: 0, side: { A: 0, B: 0 } };
+      app.court.ledgerState = 'ok'; return;
+    }
+    app.court.ledger = l; app.court.ledgerState = 'ok';
+  }
+
+  function ledgerCounts() {
+    var l = app.court.ledger;
+    if (l && l.month === monthKey()) return l;
+    return { total: 0, seq: 0, side: { A: 0, B: 0 } };
+  }
+
+  function ledgerHtml() {
+    var st = app.court.ledgerState;
+    if (st === 'unavailable') {
+      return '<p class="court-ledger-line"><strong>이번 달 판결 장부</strong></p>' +
+        '<p class="small">이 브라우저에서는 판결 장부를 저장할 수 없어요. 영수증 PNG는 그대로 저장할 수 있어요.</p>';
+    }
+    if (st === 'corrupt') {
+      return '<p class="court-ledger-line"><strong>이번 달 판결 장부</strong></p>' +
+        '<p class="small">저장된 판결 장부를 읽을 수 없어 새로 시작할게요. 판결을 내리면 여기에 이번 달 횟수가 쌓여요.</p>';
+    }
+    var l = ledgerCounts();
+    var a = l.side.A || 0, b = l.side.B || 0;
+    var bal;
+    if (!l.total) bal = '아직 판결이 없어요. 사건을 고르고 [판결 확정 · 영수증 PNG 저장]을 누르면 이번 달 장부가 쌓여요.';
+    else if (a === b) bal = '양보 균형: 반반 (' + a + ' : ' + b + ')';
+    else if (a > b) bal = '양보 균형: 나(A)가 ' + (a - b) + '건 더 양보했어요 (' + a + ' : ' + b + ')';
+    else bal = '양보 균형: 룸메(B)가 ' + (b - a) + '건 더 양보했어요 (' + a + ' : ' + b + ')';
+    return '<p class="court-ledger-line"><strong>이번 달 판결 장부</strong> · ' + esc(l.month || monthKey()) + ' · 판결 ' + l.total + '건</p>' +
+      '<p class="small">' + esc(bal) + '</p>';
+  }
+
+  function setCourtMsg(text, warn) {
+    var el = document.getElementById('court-msg');
+    if (!el) return;
+    el.className = 'save-msg ' + (warn ? 'warn' : 'ok');
+    el.textContent = text;
+  }
+
+  function renderCourt() {
+    if (!COURT.cases.length) return;
+    var c = courtCase(app.court.caseId);
+    if (!c) return;
+    app.court.caseId = c.id;
+    var v = courtVerdict(c, app.court.side, app.court.situation);
+    app.court.lastVerdict = v;
+    loadCourtLedger();
+    var lc = ledgerCounts();
+    var selKey = c.id + '|' + app.court.side + '|' + app.court.situation;
+    var saved = app.court.showSaved && app.court.showSaved.key === selKey ? app.court.showSaved : null;
+    var seq = saved ? saved.seq : lc.total + 1;
+    var monthTotal = saved ? saved.total : lc.total + 1;
+    var docNo = todayStamp() + '-' + seq;
+    var verdictEl = document.getElementById('court-verdict');
+    if (verdictEl) {
+      var facts = c.facts.map(function (f, i) {
+        return '<li><span class="ev-tag">실측 ' + (i + 1) + '</span> ' + esc(f) + '</li>';
+      }).join('');
+      verdictEl.innerHTML =
+        '<p class="court-docno" id="court-docno">문서 번호 · 제 ' + esc(docNo) + '호 ' +
+        (saved ? '(이번 달 ' + saved.total + '번째 판결로 장부에 저장됨)' : '(다음 판결)') + '</p>' +
+        '<p class="court-kicker">사건 · ' + esc(c.label) + ' · 주장 · ' + esc(v.claimant) + '가 더 양보하기 억울 · 상황 · ' + esc(situationLabel(app.court.situation)) + '</p>' +
+        '<h3 class="court-headline" id="court-headline">' + esc(v.headline) + '</h3>' +
+        '<p class="court-decision" id="court-decision"><span class="tag tag-teal">판결</span> ' + esc(v.decision) + '</p>' +
+        '<p class="court-note" id="court-note">' + esc(v.note) + '</p>' +
+        '<p class="court-step">GenRank 실측 근거 · 측정 주 ' + esc(c.week) + '</p>' +
+        '<ul class="court-evidence" id="court-evidence">' + facts + '</ul>' +
+        '<div class="court-next"><p class="court-step">다음 행동</p>' +
+        '<p class="court-action" id="court-action">' + esc(v.action) + '</p>' +
+        '<p class="court-clause" id="court-clause"><strong>추천 합의 조항</strong> ' + esc(c.rule) + '</p>' +
+        '<p class="small court-source">출처: <a href="' + esc(c.catUrl) + '" target="_blank" rel="noopener">' + esc(c.catName) + ' · GenRank.com 원본 ↗</a></p></div>';
+    }
+    var ledEl = document.getElementById('court-ledger');
+    if (ledEl) {
+      ledEl.className = 'court-ledger' + (app.court.ledgerState === 'unavailable' || app.court.ledgerState === 'corrupt' ? ' is-warn' : '');
+      ledEl.innerHTML = ledgerHtml();
+    }
+    var resetBtn = document.getElementById('court-ledger-reset');
+    if (resetBtn) resetBtn.textContent = app.court.ledgerResetArmed ? '한 번 더 누르면 지워요' : '판결 장부 비우기';
+    var btns = document.querySelectorAll('[data-court-case]');
+    for (var i = 0; i < btns.length; i++) {
+      var on = btns[i].getAttribute('data-court-case') === c.id;
+      btns[i].classList.toggle('is-active', on);
+      btns[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    btns = document.querySelectorAll('[data-court-side]');
+    for (var j = 0; j < btns.length; j++) {
+      var on2 = btns[j].getAttribute('data-court-side') === app.court.side;
+      btns[j].classList.toggle('is-active', on2);
+      btns[j].setAttribute('aria-pressed', on2 ? 'true' : 'false');
+    }
+    btns = document.querySelectorAll('[data-court-situation]');
+    for (var k = 0; k < btns.length; k++) {
+      var on3 = btns[k].getAttribute('data-court-situation') === app.court.situation;
+      btns[k].classList.toggle('is-active', on3);
+      btns[k].setAttribute('aria-pressed', on3 ? 'true' : 'false');
+    }
+    drawReceipt(c, v, docNo, monthTotal);
+  }
+
+  function receiptModes() {
+    return [
+      { y0: 272, fact: '25px ' + FONT_SANS, factLH: 37, factGap: 10, head: '800 37px ' + FONT_SERIF, headLH: 48,
+        note: '24px ' + FONT_SANS, noteLH: 34, act: '800 28px ' + FONT_SANS, actLH: 40,
+        clause: '24px ' + FONT_SANS, clauseLH: 34, decH: 42 },
+      { y0: 262, fact: '23px ' + FONT_SANS, factLH: 33, factGap: 7, head: '800 34px ' + FONT_SERIF, headLH: 43,
+        note: '22px ' + FONT_SANS, noteLH: 31, act: '800 26px ' + FONT_SANS, actLH: 37,
+        clause: '22px ' + FONT_SANS, clauseLH: 31, decH: 39 },
+      { y0: 254, fact: '21px ' + FONT_SANS, factLH: 30, factGap: 5, head: '800 31px ' + FONT_SERIF, headLH: 39,
+        note: '21px ' + FONT_SANS, noteLH: 29, act: '800 24px ' + FONT_SANS, actLH: 34,
+        clause: '21px ' + FONT_SANS, clauseLH: 29, decH: 36 }
+    ];
+  }
+
+  function receiptMetrics(ctx, c, v, m) {
+    var W = 1080, pad = 76;
+    var fl = [];
+    for (var i = 0; i < c.facts.length; i++) {
+      ctx.font = m.fact;
+      fl.push(wrapCanvas(ctx, (i + 1) + '. ' + c.facts[i], W - pad * 2 - 8));
+    }
+    ctx.font = m.head; var hl = wrapCanvas(ctx, v.headline, W - pad * 2 - 196);
+    ctx.font = m.note; var nl = wrapCanvas(ctx, v.note, W - pad * 2 - 196);
+    ctx.font = m.act; var act = wrapCanvas(ctx, v.action, W - pad * 2 - 56);
+    ctx.font = m.clause; var cl = wrapCanvas(ctx, '추천 합의 조항 · ' + c.rule, W - pad * 2 - 56);
+    var y = m.y0 + 48 + 44 + 50 + 44 + 40;
+    var factsH = 0;
+    for (var f = 0; f < fl.length; f++) factsH += fl[f].length * m.factLH + m.factGap;
+    y += factsH + 14 + 52 + 52;
+    y += hl.length * m.headLH + 10 + m.decH + nl.length * m.noteLH + 20;
+    var boxH = 28 + 28 + 14 + act.length * m.actLH + 10 + cl.length * m.clauseLH + 14;
+    return { fl: fl, hl: hl, nl: nl, act: act, cl: cl, boxH: boxH, bottom: y + boxH };
+  }
+
+  function paintReceipt(ctx, c, v, docNo, monthTotal) {
+    var W = 1080, H = 1350, pad = 76;
+    var modes = receiptModes();
+    var m = modes[0], met = receiptMetrics(ctx, c, v, m);
+    for (var mi = 1; mi < modes.length; mi++) {
+      if (met.bottom <= H - 88) break;
+      m = modes[mi]; met = receiptMetrics(ctx, c, v, m);
+    }
+    ctx.save();
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, H);
+    // torn top & bottom edges (transparent notches)
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    var notch = 36, depth = 11;
+    for (var nx = -notch; nx < W + notch; nx += notch) {
+      ctx.beginPath(); ctx.moveTo(nx, 0); ctx.lineTo(nx + notch / 2, depth); ctx.lineTo(nx + notch, 0); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(nx, H); ctx.lineTo(nx + notch / 2, H - depth); ctx.lineTo(nx + notch, H); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+    // faint ledger lines
+    ctx.strokeStyle = '#EFECE5'; ctx.lineWidth = 1;
+    for (var ly = 150; ly < H - 70; ly += 34) {
+      ctx.beginPath(); ctx.moveTo(pad, ly); ctx.lineTo(W - pad, ly); ctx.stroke();
+    }
+    ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+    // perforation line (절취선)
+    ctx.strokeStyle = MUTED; ctx.lineWidth = 2; ctx.setLineDash([10, 8]);
+    ctx.beginPath(); ctx.moveTo(pad, 98); ctx.lineTo(W - pad, 98); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = MUTED; ctx.font = '700 22px ' + FONT_SANS;
+    ctx.fillText('반씩 살기 · 10초 갈등 판결소', pad, 62);
+    ctx.textAlign = 'right';
+    ctx.fillText('절취선', W - pad, 62);
+    ctx.textAlign = 'left';
+    // header
+    ctx.fillStyle = INK; ctx.font = '900 62px ' + FONT_SERIF;
+    ctx.fillText('방 규칙 판결 영수증', pad, 188);
+    ctx.fillStyle = MUTED; ctx.font = '700 23px ' + FONT_SANS;
+    ctx.textAlign = 'right';
+    ctx.fillText('문서 번호 제 ' + docNo + '호', W - pad, 148);
+    ctx.fillText(dateKo(new Date()) + ' · 이번 달 ' + monthTotal + '번째 판결', W - pad, 184);
+    ctx.textAlign = 'left';
+    ctx.strokeStyle = INK; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(pad, 212); ctx.lineTo(W - pad, 212); ctx.stroke();
+    var y = m.y0;
+    // 사건
+    ctx.fillStyle = MUTED; ctx.font = '700 22px ' + FONT_SANS; ctx.fillText('사건', pad, y);
+    y += 48;
+    ctx.fillStyle = INK; ctx.font = '800 40px ' + FONT_SERIF;
+    ctx.fillText(c.label + ' · ' + c.areaTitle, pad, y);
+    y += 44;
+    ctx.fillStyle = INK; ctx.font = '26px ' + FONT_SANS;
+    ctx.fillText('주장 · ' + v.claimant + '가 더 양보하기 억울 · 상황 · ' + situationLabel(v.situation), pad, y);
+    y += 50;
+    ctx.strokeStyle = HAIR; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke();
+    y += 44;
+    // 실측 근거
+    ctx.fillStyle = STAMP; ctx.font = '700 22px ' + FONT_SANS;
+    ctx.fillText('GenRank 실측 근거 · 측정 주 ' + c.week, pad, y);
+    y += 40;
+    ctx.fillStyle = INK; ctx.font = m.fact;
+    for (var i = 0; i < met.fl.length; i++) {
+      for (var k = 0; k < met.fl[i].length; k++) { ctx.fillText(met.fl[i][k], pad, y); y += m.factLH; }
+      y += m.factGap;
+    }
+    y += 14;
+    ctx.strokeStyle = HAIR; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke();
+    y += 52;
+    // 판결
+    ctx.fillStyle = MUTED; ctx.font = '700 22px ' + FONT_SANS; ctx.fillText('판결', pad, y);
+    y += 52;
+    var stampX = W - pad - 84, stampY = y + 30;
+    ctx.fillStyle = INK; ctx.font = m.head;
+    for (var h = 0; h < met.hl.length; h++) { ctx.fillText(met.hl[h], pad, y); y += m.headLH; }
+    y += 10;
+    ctx.fillStyle = INK; ctx.font = '800 29px ' + FONT_SANS;
+    ctx.fillText(v.decision, pad, y);
+    y += m.decH;
+    ctx.fillStyle = MUTED; ctx.font = m.note;
+    for (var n = 0; n < met.nl.length; n++) { ctx.fillText(met.nl[n], pad, y); y += m.noteLH; }
+    // red circular stamp 「판결 확정」
+    ctx.save();
+    ctx.translate(stampX, stampY);
+    ctx.rotate(-0.16);
+    ctx.strokeStyle = STAMP; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.arc(0, 0, 80, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, 68, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = STAMP; ctx.font = '900 35px ' + FONT_SERIF; ctx.textAlign = 'center';
+    ctx.fillText('판결 확정', 0, 13);
+    ctx.restore();
+    ctx.textAlign = 'left';
+    y += 20;
+    // 다음 행동 box
+    var boxX = pad, boxW = W - pad * 2, boxPad = 28;
+    var boxH = met.boxH;
+    ctx.strokeStyle = INK; ctx.lineWidth = 3;
+    ctx.strokeRect(boxX, y, boxW, boxH);
+    var ty = y + boxPad + 22;
+    ctx.fillStyle = STAMP; ctx.font = '700 22px ' + FONT_SANS; ctx.fillText('다음 행동', boxX + boxPad, ty);
+    ty += 40;
+    ctx.fillStyle = INK; ctx.font = m.act;
+    for (var a2 = 0; a2 < met.act.length; a2++) { ctx.fillText(met.act[a2], boxX + boxPad, ty); ty += m.actLH; }
+    ty += 10;
+    ctx.fillStyle = MUTED; ctx.font = m.clause;
+    for (var c2 = 0; c2 < met.cl.length; c2++) { ctx.fillText(met.cl[c2], boxX + boxPad, ty); ty += m.clauseLH; }
+    y += boxH;
+    // footer
+    ctx.fillStyle = MUTED; ctx.font = '22px ' + FONT_SANS;
+    ctx.fillText('출처: GenRank.com · 측정 주 ' + c.week + ' · 반씩 살기 갈등 판결소 #court', pad, H - 52);
+    ctx.restore();
+  }
+
+  function drawReceipt(c, v, docNo, monthTotal) {
+    var cv = document.getElementById('receipt-canvas');
+    if (!cv) return null;
+    var ctx = cv.getContext('2d');
+    if (!ctx) return null;
+    cv.width = 1080; cv.height = 1350;
+    paintReceipt(ctx, c, v, docNo, monthTotal);
+    return cv;
+  }
+
+  function saveCourtVerdict() {
+    var c = courtCase(app.court.caseId);
+    if (!c) return;
+    var v = courtVerdict(c, app.court.side, app.court.situation);
+    loadCourtLedger();
+    var st = app.court.ledgerState;
+    var l = (st === 'ok' && app.court.ledger) ? app.court.ledger : { v: 1, month: monthKey(), total: 0, seq: 0, side: { A: 0, B: 0 } };
+    l.total += 1;
+    l.seq = l.total;
+    if (v.yielder === '나(A)') l.side.A += 1; else l.side.B += 1;
+    l.savedAt = new Date().toISOString();
+    var stored = true;
+    try { localStorage.setItem(LS_COURT, JSON.stringify(l)); } catch (e) { stored = false; }
+    if (stored) { app.court.ledger = l; app.court.ledgerState = 'ok'; }
+    else { app.court.ledger = null; app.court.ledgerState = 'unavailable'; }
+    var docNo = todayStamp() + '-' + l.seq;
+    app.court.showSaved = { key: c.id + '|' + app.court.side + '|' + app.court.situation, seq: l.seq, total: l.total, docNo: docNo };
+    app.court.lastVerdict = v;
+    var cv = drawReceipt(c, v, docNo, l.total);
+    var name = '방규칙-판결-영수증.png';
+    if (!cv) {
+      setCourtMsg('판결 영수증 미리보기를 만들지 못했어요. 페이지를 새로고침한 뒤 다시 시도해 주세요.', true);
+      return;
+    }
+    var done = function (ok) {
+      if (ok && stored) setCourtMsg('판결 영수증 PNG를 저장했어요. 이번 달 ' + l.total + '번째 판결로 장부에 남겼어요.', false);
+      else if (ok && !stored) setCourtMsg('판결 영수증 PNG를 저장했어요. 이 브라우저에서는 판결 장부를 저장할 수 없어요.', true);
+      else setCourtMsg('이 브라우저에서는 PNG 저장이 막혀 있어요. 영수증 미리보기를 길게 눌러 저장해 주세요.', true);
+    };
+    if (cv.toBlob) {
+      cv.toBlob(function (blob) {
+        if (!blob) { downloadReceiptDataUrl(cv, name, done); return; }
+        downloadBlob(blob, name);
+        done(true);
+      }, 'image/png');
+    } else {
+      downloadReceiptDataUrl(cv, name, done);
+    }
+    renderCourt();
+  }
+
+  function downloadReceiptDataUrl(cv, name, done) {
+    try {
+      var a = document.createElement('a');
+      a.href = cv.toDataURL('image/png');
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      done(true);
+    } catch (e) { done(false); }
+  }
+
+  function courtLedgerReset() {
+    if (!app.court.ledgerResetArmed) {
+      app.court.ledgerResetArmed = true;
+      renderCourt();
+      return;
+    }
+    app.court.ledgerResetArmed = false;
+    try { localStorage.removeItem(LS_COURT); } catch (e) { /* ignore */ }
+    app.court.ledger = null;
+    app.court.ledgerState = 'empty';
+    app.court.showSaved = null;
+    renderCourt();
+    setCourtMsg('판결 장부를 지웠어요.', false);
+  }
+
+  function initCourt() {
+    if (!document.getElementById('court')) return;
+    renderCourt();
+  }
+
   /* ------------------------------------------------------------ events */
   function onClick(e) {
     var t = e.target.closest ? e.target.closest('[data-action]') : null;
@@ -1360,7 +1951,9 @@
   }
   if (homeEl) homeEl.addEventListener('click', onHomeClick);
   window.addEventListener('hashchange', route);
+  for (var fxi = 0; fxi < DEFAULT_FX.length; fxi++) app.fx[DEFAULT_FX[fxi]] = true;
   route();
   applyHeroPreset(app.heroPreset);
+  initCourt();
   loadSnapshot();
 })();

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Measure the built v16.2 site at six widths and write docs/phone.md.
+"""Measure the built v16.3 site at six widths and write docs/phone.md.
 
 For every width (320, 360, 390, 412, 768, 1280) and page:
   * horizontal overflow (documentElement.scrollWidth - innerWidth)
-  * smallest tap-target height (visible .btn, button, .preset, .opt, .rule-opt, input, select, summary, a.head-nav...)
+  * smallest tap-target height (visible .btn, button, .chip, .preset, .opt, .rule-opt, input, select, summary, a.head-nav...)
   * lowest text contrast ratio (WCAG 2.x, 4.5 normal / 3.0 large)
   * h1 / body font size
 
@@ -25,6 +25,8 @@ WIDTHS = [320, 360, 390, 412, 768, 1280]
 PAGES = [
     ("첫 화면", "/index.html"),
     ("결과 (샘플 야행성 룸메)", "/index.html#demo=owl"),
+    ("판결소 (홈 #court)", "/index.html#court"),
+    ("판결소 안내", "/guide/court.html"),
     ("상황 (수면)", "/situations/sleep.html"),
     ("카테고리 (수면 용품)", "/c/products-health-sleep.html"),
     ("사용 안내", "/guide/how-it-works.html"),
@@ -39,7 +41,7 @@ MEASURE_JS = r"""() => {
     const s = getComputedStyle(el);
     return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
   };
-  const targets = document.querySelectorAll('a.btn, button, .preset, .opt, .rule-opt, input:not([type=hidden]):not([type=radio]):not([type=checkbox]), select, summary');
+  const targets = document.querySelectorAll('a.btn, button, .chip, .preset, .opt, .rule-opt, input:not([type=hidden]):not([type=radio]):not([type=checkbox]), select, summary');
   let minTarget = null;
   targets.forEach((el) => {
     if (!isVisible(el)) return;
@@ -136,6 +138,8 @@ def main() -> int:
                 if path == "/index.html":
                     first_view[(w, "agree")] = page.evaluate(FIRST_VIEW_JS, "#agree-open")
                     first_view[(w, "start")] = page.evaluate(FIRST_VIEW_JS, "#start-btn")
+                    first_view[(w, "score")] = page.evaluate(FIRST_VIEW_JS, "#hero-score")
+                    first_view[(w, "chips")] = page.evaluate(FIRST_VIEW_JS, "#hero-chips .chip-grid")
             ctx.close()
         browser.close()
     httpd.shutdown()
@@ -146,18 +150,19 @@ def main() -> int:
     min_ratio = min((m["minContrast"]["ratio"], w, label, m["minContrast"]["label"]) for _, label, m in rows if m["minContrast"])
 
     out = []
-    out.append("# 폭별 측정 — 휴대폰 5개 폭 + 데스크톱 (v16.2)\n")
-    out.append("Playwright(Chromium)로 폭 **320 · 360 · 390 · 412 · 768 · 1280**에서 화면 6장을 쟀습니다 "
+    out.append("# 폭별 측정 — 휴대폰 5개 폭 + 데스크톱 (v16.3)\n")
+    out.append("Playwright(Chromium)로 폭 **320 · 360 · 390 · 412 · 768 · 1280**에서 화면 8장(첫 화면 · 결과 · 판결소 홈 #court · 판결소 안내 · 상황 · 카테고리 · 사용 안내 · 안 될 때 안내)을 쟀습니다 "
                f"(총 {len(rows)}회). 표의 숫자는 `python3 scripts/measure_phone.py`가 매번 다시 잽니다.\n")
     out.append("## 요약\n")
     out.append(f"- 가로로 넘친 화면: **{over} / {len(rows)}** (documentElement.scrollWidth − innerWidth ≤ 1px 기준)")
-    out.append(f"- 가장 낮은 단추·입력칸·접기 단추: **{min_t[0]}px** — {min_t[2]} · {min_t[3]} (주요 단추 `.btn`은 48px, 설문 선택지 `.opt`·샘플 룸메 `.preset`은 44px 이상)")
+    out.append("- 가장 낮은 단추·입력칸·접기 단추: **{}px** — {} · {} (주요 단추 `.btn`은 48px, 설문 선택지 `.opt`·샘플 룸메 `.preset`·침범 칩 `.chip`은 44px)".format(min_t[0], min_t[2], min_t[3]))
     out.append(f"- 가장 낮은 글자 대비: **{min_ratio[0]}:1** — {min_ratio[2]} · “{min_ratio[3]}” "
                f"(기준 대비 여유가 가장 적은 칸: {worst_c[0]}px {worst_c[1]} · {worst_c[2]['minContrast']['ratio']}:1 / "
                f"{worst_c[2]['minContrast']['need']}:1 기준)")
     if first_view.get((1280, "agree")):
-        out.append(f"- 첫 화면 1280×800: `#agree-open` 아래 끝 **{first_view[(1280, 'agree')]['bottom']}px** (800px 안에 들어옴), "
-                   f"`#start-btn` 위 **{first_view[(1280, 'start')]['top']}px**")
+        out.append(f"- 첫 화면 1280×800: `#start-btn` 위 **{first_view[(1280, 'start')]['top']}px**, 침범 칩 6개 아래 끝 **{first_view[(1280, 'chips')]['bottom']}px**, "
+                   f"`#hero-score` 아래 끝 **{first_view[(1280, 'score')]['bottom']}px** (800px 안에 점수까지 보임), "
+                   f"`#agree-open` 아래 끝 **{first_view[(1280, 'agree')]['bottom']}px** (충돌 3구역 요약·합의서 버튼은 스크롤 아래)")
     if first_view.get((390, "start")):
         out.append(f"- 첫 화면 390×844: `#start-btn` 위 **{first_view[(390, 'start')]['top']}px** (844px 안에 들어옴)")
     out.append("")

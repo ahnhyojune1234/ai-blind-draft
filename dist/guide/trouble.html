@@ -144,7 +144,7 @@ p { margin: 0 0 12px; }
 .hero-demo { min-width: 0; border-top: 2px solid var(--ink); padding-top: 12px; }
 .hero-demo-kicker { margin-bottom: 6px; }
 .hero-plan { margin: 0 0 4px; }
-.hero-plan .plan { max-width: 420px; }
+.hero-plan .plan { max-width: 360px; }
 .hero-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 6px 0 10px; }
 .preset {
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
@@ -498,12 +498,102 @@ details.faq p { margin: 8px 0 0 16px; font-size: 15px; color: var(--muted); }
 .matrix-table tbody th { white-space: normal; min-width: 150px; width: 150px; }
 .matrix-table thead th { white-space: normal; }
 
+/* ---------- v16.3 — 방 침범 시뮬레이터 · 갈등 판결소 ---------- */
+.hero-clause { margin-top: 14px; border-top: 1px solid var(--hair); padding-top: 10px; }
+.hero-clause-kicker { margin: 0 0 4px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.12em; color: var(--stamp); }
+.hero-clause-kicker span { color: var(--muted); }
+.hero-clause-list { list-style: none; margin: 0; padding: 0; }
+.hero-clause-list li { font-size: 13.5px; line-height: 1.5; padding: 4px 0 4px 10px; border-left: 2px solid var(--stamp); margin-bottom: 4px; }
+.hero-clause-list li strong { font-weight: 700; }
+.hero-clause-empty { margin: 0; }
+
+.hero-chips { margin: 4px 0 8px; }
+.hero-chips-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
+.hero-chips-kicker { margin: 0; font-size: 11.5px; font-weight: 700; letter-spacing: 0.1em; color: var(--muted); }
+.chip-reset { min-height: 44px; padding: 8px 2px; white-space: nowrap; }
+.chip-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.chip {
+  display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 8px;
+  background: transparent; color: var(--ink);
+  border: 1px solid var(--hair-strong); border-radius: 0;
+  font-family: var(--sans); font-size: 13px; font-weight: 700; line-height: 1.25; text-align: left; cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.chip:hover { border-color: var(--ink); background: var(--paper-2); }
+.chip.is-active { background: var(--stamp); border-color: var(--stamp); color: #FFFFFF; }
+.chip-no { flex: 0 0 auto; font-family: var(--display); font-size: 13px; font-weight: 800; color: var(--muted); }
+.chip.is-active .chip-no { color: #FFFFFF; }
+.chip-label { min-width: 0; }
+.hero-sim-note { margin: 0 0 4px; font-size: 12.5px; color: var(--muted); }
+.hero-sim-note strong { color: var(--stamp); font-weight: 800; }
+
+.fx-layer, .tape-layer { pointer-events: none; }
+.fx { display: none; }
+.fx.is-on { display: inline; }
+.fx-tape { display: none; }
+.fx-tape.is-on { display: inline; }
+.fx-box { fill: var(--paper); stroke: var(--stamp); stroke-width: 1.5; }
+.fx-line { fill: none; stroke: var(--stamp); stroke-width: 1; }
+.fx-smell { fill: none; stroke: var(--stamp); stroke-width: 1.6; stroke-dasharray: 7 4; opacity: 0.85; }
+.fx-wave { fill: none; stroke: var(--stamp); stroke-width: 1.3; stroke-dasharray: 5 4; opacity: 0.8; }
+.fx-light { fill: rgba(176, 58, 46, 0.14); stroke: var(--stamp); stroke-width: 1.2; stroke-dasharray: 6 4; }
+.fx-lamp { fill: var(--stamp); }
+.fx-ray { stroke: var(--stamp); stroke-width: 1; opacity: 0.6; }
+.fx-person circle { fill: var(--paper); stroke: var(--stamp); stroke-width: 1.6; }
+.fx-person path { fill: none; stroke: var(--stamp); stroke-width: 1.6; }
+.fx-vent { fill: none; stroke: var(--stamp); stroke-width: 1.8; }
+.fx-label { font-family: var(--sans); font-size: 9.5px; font-weight: 700; fill: var(--stamp); }
+.fx-ink { font-family: var(--sans); font-size: 10px; font-weight: 700; fill: var(--ink); }
+.fx-tape rect { fill: var(--stamp); }
+.fx-tape text { font-family: var(--sans); font-size: 11.5px; font-weight: 800; fill: #FFFFFF; }
+.zone.is-invaded .zone-bg { fill: rgba(176, 58, 46, 0.16); stroke-width: 2.5; }
+
+.court-grid { display: grid; grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr); gap: 32px; align-items: start; margin-top: 14px; }
+.court-step { margin: 14px 0 6px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.12em; color: var(--muted); }
+.court-form .court-step:first-child { margin-top: 0; }
+.court-chips { display: grid; gap: 6px; }
+.court-cases { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.court-sides { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.court-sits { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.court-side .chip-label { white-space: normal; }
+.court-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 4px; }
+.court-actions .btn { flex: 1 1 auto; }
+.court-ledger { margin-top: 12px; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); padding: 8px 0; }
+.court-ledger-line { margin: 0 0 4px; font-size: 14.5px; }
+.court-ledger.is-warn .court-ledger-line { color: var(--stamp); }
+.court-out { min-width: 0; }
+.court-verdict { border-top: 3px solid var(--ink); padding-top: 12px; }
+.court-docno { margin: 0 0 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; color: var(--muted); }
+.court-kicker { margin: 0 0 6px; font-size: 12.5px; font-weight: 700; color: var(--stamp); }
+.court-headline { font-family: var(--display); font-size: 24px; font-weight: 800; line-height: 1.3; margin: 0 0 8px; }
+.court-decision { font-size: 15px; font-weight: 700; margin: 0 0 4px; }
+.court-note { font-size: 13.5px; color: var(--muted); margin: 0 0 4px; }
+.court-evidence { list-style: none; margin: 4px 0 6px; padding: 0; border-top: 1px solid var(--hair); }
+.court-evidence li { font-size: 13.5px; line-height: 1.55; padding: 7px 0; border-bottom: 1px solid var(--hair); }
+.ev-tag { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; color: var(--teal); border: 1px solid var(--teal); padding: 1px 4px; margin-right: 4px; }
+.court-next { border-top: 2px solid var(--ink); margin-top: 10px; padding-top: 6px; }
+.court-action { font-size: 17px; font-weight: 800; margin: 0 0 8px; }
+.court-clause { font-size: 13.5px; margin: 0 0 6px; color: var(--ink); }
+.court-source { margin: 0; }
+.court-source a { color: var(--teal); }
+.receipt-preview { margin-top: 20px; border-top: 2px solid var(--ink); padding-top: 6px; }
+.receipt-preview canvas { width: 100%; max-width: 420px; height: auto; border: 1px solid var(--hair); display: block; background: transparent; }
+.court-more { margin-top: 14px; }
+.court-card-list { margin-top: 12px; }
+.court-case-card { border-top: 2px solid var(--ink); padding: 14px 0 12px; margin-bottom: 8px; }
+.court-case-card h3 { font-family: var(--display); font-size: 21px; margin: 0 0 2px; }
+.court-headline-small { font-family: var(--display); font-size: 19px; font-weight: 800; margin: 4px 0 6px; }
+.court-table { min-width: 900px; font-size: 12.5px; }
+.court-table td, .court-table th { vertical-align: top; }
+.court-table tbody th { white-space: nowrap; }
+
 /* ---------- responsive ---------- */
 @media (max-width: 899px) {
   .hero-grid { grid-template-columns: 1fr; gap: 28px; }
   .hero-title { font-size: clamp(56px, 13vw, 84px); }
   .result-top { grid-template-columns: 1fr; gap: 16px; }
   .result-plan .plan { margin-left: 0; max-width: 520px; }
+  .court-grid { grid-template-columns: 1fr; gap: 22px; }
 }
 
 @media (max-width: 720px) {
@@ -548,6 +638,12 @@ details.faq p { margin: 8px 0 0 16px; font-size: 15px; color: var(--muted); }
   .verdict-score-label { padding-bottom: 8px; }
   .week-table td, .week-table th { font-size: 12.5px; }
   .trouble-table td:first-child { width: auto; }
+  .hero-plan .plan { max-width: 100%; }
+  .chip-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .court-sides { grid-template-columns: 1fr; }
+  .court-sits { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+  .court-headline { font-size: 21px; }
+  .receipt-preview canvas { max-width: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -580,7 +676,7 @@ details.faq p { margin: 8px 0 0 16px; font-size: 15px; color: var(--muted); }
     <div class="table-wrap">
     <table class="rank-table trouble-table">
       <thead><tr><th>일</th><th>화면에 나오는 말</th><th>코드 위치</th><th>설명</th></tr></thead>
-      <tbody><tr><td><strong>빈 결과</strong></td><td>결과를 만들 답이 없어요 / 두 사람의 답이 모두 있어야 결과를 만들 수 있어요.</td><td><code>renderResult() — src/app.js</code></td><td>#me= 같은 빈 토큰 대신 두 사람 답이 없을 때 이 카드가 떠요. [내 답 고르기 시작] [샘플 룸메로 체험하기] 버튼으로 바로 복귀해요.</td></tr><tr><td><strong>빈 결과 (실측 후보 0개)</strong></td><td>이 영역은 이번 주 실측 후보가 없어요. 규칙과 반반 분담 계산만으로 정리해요.</td><td><code>candidatesHtml() — src/app.js</code></td><td>GenRank 스냅샷의 카테고리에 브랜드가 0개일 때도 규칙 선택·합의서 PNG·.ics·체크판은 그대로 동작해요.</td></tr><tr><td><strong>느린 응답 (1.2초)</strong></td><td>GenRank 실측 위험 가중치와 후보를 불러오는 데 시간이 걸리고 있어요. 잠시만 기다려 주세요.</td><td><code>loadSnapshot() — src/app.js</code></td><td>요청 후 1.2초가 지나도 응답이 없으면 이 문구로 바뀌어요. 그동안에도 규칙 선택은 그대로 돼요.</td></tr><tr><td><strong>API 실패 · 8초 타임아웃</strong></td><td>GenRank 실측 후보를 불러오지 못했어요. 응답이 오지 않아요(8초 초과). / 인터넷 연결을 확인해 주세요. 규칙 선택·합의서 PNG·당번 .ics·체크판은 그대로 만들 수 있어요. [다시 불러오기]</td><td><code>loadSnapshot() · dataStatusHtml() — src/app.js</code></td><td>AbortController로 8초에 끊어요. 실패한 동안에는 빌드에 들어 있는 2026-12-20 측정 값으로 계산하고, [다시 불러오기]로 다시 요청해요.</td></tr><tr><td><strong>잘못된·빈 공유 링크</strong></td><td>공유 링크를 읽을 수 없어요. 링크가 중간에 잘렸거나 오래된 형식이에요. 룸메에게 링크를 다시 받거나, 아래에서 새로 시작해 주세요.</td><td><code>route() · decToken() — src/app.js</code></td><td>#me=, #b= 토큰의 형식(v1. + base64url, 8개 값 1~4)을 확인하고, 어긋나면 [내 답 고르기 시작] [샘플 룸메로 체험하기] [첫 화면으로] 버튼을 보여 줘요.</td></tr><tr><td><strong>알 수 없는 샘플 룸메</strong></td><td>샘플 룸메를 찾을 수 없어요. &#x27;nope&#x27; 이름의 샘플 룸메가 없어요.</td><td><code>route() — src/app.js</code></td><td>#demo= 뒤의 이름이 owl·clean·delivery가 아니면 같은 오류 카드로 복귀해요.</td></tr><tr><td><strong>localStorage 체크판 손상</strong></td><td>저장된 체크판을 읽을 수 없어 새로 시작할게요. 먼저 3분 합의서를 만들고 [이번 달 체크판에 저장]을 눌러 주세요.</td><td><code>readBoard() · openBoard() — src/app.js</code></td><td>JSON이 깨졌으면 그 키만 지우고 빈 체크판 안내를 띄워요.</td></tr><tr><td><strong>localStorage 차단</strong></td><td>이 브라우저에서는 기기 저장소를 쓸 수 없어요. 합의서 PNG와 .ics 파일은 그대로 저장할 수 있어요.</td><td><code>readBoard() · saveBoard() — src/app.js</code></td><td>시크릿 모드 등으로 저장소가 막혔으면 경고와 함께 PNG·.ics 저장은 그대로 안내해요.</td></tr><tr><td><strong>화면 그리기 예외</strong></td><td>화면을 그리는 중 문제가 생겼어요. 첫 화면으로 돌아가 다시 시도해 주세요.</td><td><code>render() try/catch — src/app.js</code></td><td>render() 전체가 try/catch로 감싸져 있어 어떤 예외에도 첫 화면 버튼이 있는 카드를 보여 줘요.</td></tr></tbody>
+      <tbody><tr><td><strong>빈 결과</strong></td><td>결과를 만들 답이 없어요 / 두 사람의 답이 모두 있어야 결과를 만들 수 있어요.</td><td><code>renderResult() — src/app.js</code></td><td>#me= 같은 빈 토큰 대신 두 사람 답이 없을 때 이 카드가 떠요. [내 답 고르기 시작] [샘플 룸메로 체험하기] 버튼으로 바로 복귀해요.</td></tr><tr><td><strong>빈 결과 (실측 후보 0개)</strong></td><td>이 영역은 이번 주 실측 후보가 없어요. 규칙과 반반 분담 계산만으로 정리해요.</td><td><code>candidatesHtml() — src/app.js</code></td><td>GenRank 스냅샷의 카테고리에 브랜드가 0개일 때도 규칙 선택·합의서 PNG·.ics·체크판은 그대로 동작해요.</td></tr><tr><td><strong>느린 응답 (1.2초)</strong></td><td>GenRank 실측 위험 가중치와 후보를 불러오는 데 시간이 걸리고 있어요. 잠시만 기다려 주세요.</td><td><code>loadSnapshot() — src/app.js</code></td><td>요청 후 1.2초가 지나도 응답이 없으면 이 문구로 바뀌어요. 그동안에도 규칙 선택은 그대로 돼요.</td></tr><tr><td><strong>API 실패 · 8초 타임아웃</strong></td><td>GenRank 실측 후보를 불러오지 못했어요. 응답이 오지 않아요(8초 초과). / 인터넷 연결을 확인해 주세요. 규칙 선택·합의서 PNG·당번 .ics·체크판은 그대로 만들 수 있어요. [다시 불러오기]</td><td><code>loadSnapshot() · dataStatusHtml() — src/app.js</code></td><td>AbortController로 8초에 끊어요. 실패한 동안에는 빌드에 들어 있는 2026-12-20 측정 값으로 계산하고, [다시 불러오기]로 다시 요청해요.</td></tr><tr><td><strong>잘못된·빈 공유 링크</strong></td><td>공유 링크를 읽을 수 없어요. 링크가 중간에 잘렸거나 오래된 형식이에요. 룸메에게 링크를 다시 받거나, 아래에서 새로 시작해 주세요.</td><td><code>route() · decToken() — src/app.js</code></td><td>#me=, #b= 토큰의 형식(v1. + base64url, 8개 값 1~4)을 확인하고, 어긋나면 [내 답 고르기 시작] [샘플 룸메로 체험하기] [첫 화면으로] 버튼을 보여 줘요.</td></tr><tr><td><strong>알 수 없는 샘플 룸메</strong></td><td>샘플 룸메를 찾을 수 없어요. &#x27;nope&#x27; 이름의 샘플 룸메가 없어요.</td><td><code>route() — src/app.js</code></td><td>#demo= 뒤의 이름이 owl·clean·delivery가 아니면 같은 오류 카드로 복귀해요.</td></tr><tr><td><strong>localStorage 체크판 손상</strong></td><td>저장된 체크판을 읽을 수 없어 새로 시작할게요. 먼저 3분 합의서를 만들고 [이번 달 체크판에 저장]을 눌러 주세요.</td><td><code>readBoard() · openBoard() — src/app.js</code></td><td>JSON이 깨졌으면 그 키만 지우고 빈 체크판 안내를 띄워요.</td></tr><tr><td><strong>localStorage 차단</strong></td><td>이 브라우저에서는 기기 저장소를 쓸 수 없어요. 합의서 PNG와 .ics 파일은 그대로 저장할 수 있어요.</td><td><code>readBoard() · saveBoard() — src/app.js</code></td><td>시크릿 모드 등으로 저장소가 막혔으면 경고와 함께 PNG·.ics 저장은 그대로 안내해요.</td></tr><tr><td><strong>화면 그리기 예외</strong></td><td>화면을 그리는 중 문제가 생겼어요. 첫 화면으로 돌아가 다시 시도해 주세요.</td><td><code>render() try/catch — src/app.js</code></td><td>render() 전체가 try/catch로 감싸져 있어 어떤 예외에도 첫 화면 버튼이 있는 카드를 보여 줘요.</td></tr><tr><td><strong>localStorage 판결 장부 손상</strong></td><td>저장된 판결 장부를 읽을 수 없어 새로 시작할게요. 판결을 내리면 여기에 이번 달 횟수가 쌓여요.</td><td><code>readCourtLedger() · renderCourt() — src/app.js</code></td><td>JSON이 깨졌으면 판결 장부 키(banssik.v16.court)만 지우고 빈 장부 안내를 보여 줘요. 영수증 PNG는 그대로 만들 수 있어요.</td></tr><tr><td><strong>localStorage 판결 장부 차단</strong></td><td>이 브라우저에서는 판결 장부를 저장할 수 없어요. 영수증 PNG는 그대로 저장할 수 있어요.</td><td><code>readCourtLedger() · saveCourtVerdict() — src/app.js</code></td><td>시크릿 모드 등으로 저장소가 막혔으면 경고와 함께 영수증 PNG 저장은 그대로 안내해요.</td></tr></tbody>
     </table>
     </div>
 
