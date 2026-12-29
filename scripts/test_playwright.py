@@ -271,6 +271,23 @@ def main() -> int:
         check("home: findings section has 5 computed findings + formulas + GenRank source links",
               page.locator("#findings .finding").count() == 5 and page.locator("#findings .finding-formula").count() == 5
               and "48개 중 28개" in page.inner_text("#findings"))
+        # ---- v16.5 숫자 바로 옆 GenRank.com 원본 직링크 (발견 카드 · 시뮬레이터)
+        fin_inline = page.locator("#findings .finding h3 a.num-src, #findings .finding-body a.num-src")
+        check("v16.5 findings: measured numbers are clickable GenRank.com original links right on the number",
+              fin_inline.count() == 29
+              and all(fin_inline.nth(i).get_attribute("href").startswith("https://www.genrank.com/") for i in range(fin_inline.count()))
+              and "0개" in page.locator("#finding-1 h3 a.num-src").first.inner_text(), fin_inline.count())
+        sim_src = page.locator("#hero-summary li a.num-src.sim-src")
+        check("v16.5 hero summary: GenRank.com original link sits right next to each measured weight number",
+              sim_src.count() == 3
+              and all(sim_src.nth(i).get_attribute("href").startswith("https://www.genrank.com/ko-kr/c/") for i in range(3))
+              and "침범 강도 85 × w 0.739 = 62.8" in page.locator("#hero-summary li").first.inner_text()
+              and "수면 용품 원본" in sim_src.first.inner_text(), sim_src.count())
+        note_src = page.locator("#hero-risk-note a.num-src")
+        check("v16.5 hero risk note: each of the 3 measured weights is a GenRank.com original link",
+              note_src.count() == 3
+              and all(note_src.nth(i).get_attribute("href").startswith("https://www.genrank.com/ko-kr/c/") for i in range(3)))
+        page.wait_for_timeout(50)
         check("home: week tracker shows this week 2026-12-20 and next week 2026-12-27 + refresh workflow",
               "2026-12-20" in page.inner_text("#week") and "2026-12-27" in page.inner_text("#week")
               and "refresh-data.yml" in page.inner_text("#week"))
@@ -329,6 +346,20 @@ def main() -> int:
         rmctx.close()
         page.evaluate("window.scrollTo(0, 0)")
         page.wait_for_timeout(80)
+        # ---- v16.5 문 버튼 바로 아래: 6개 카테고리 미니 요약 (숫자가 GenRank.com 원본 직링크) + 바로 이동 링크
+        cat_links = page.locator("#knock-cats a[target=_blank]")
+        check("v16.5 knock-cats: 6 category measured-r links right under the door button + direct jump links",
+              page.locator("#knock-cats").is_visible() and cat_links.count() == 6
+              and all(cat_links.nth(i).get_attribute("href").startswith("https://www.genrank.com/ko-kr/c/") for i in range(6))
+              and page.locator("#knock-cats a[href='#data']").count() == 1
+              and page.locator("#knock-cats a[href='#start']").count() == 1
+              and "6개 카테고리 실측 위험 r" in page.inner_text("#knock-cats")
+              and "23.9" in page.inner_text("#knock-cats") and "16.8" in page.inner_text("#knock-cats"), cat_links.count())
+        cat_box = page.locator("#knock-cats").bounding_box()
+        btn_box = page.locator("#knock-btn").bounding_box()
+        check("v16.5 knock-cats: sits directly below the door button, above the hero title",
+              0 <= cat_box["y"] - (btn_box["y"] + btn_box["height"]) <= 40 and cat_box["y"] < title_box["y"],
+              (btn_box, cat_box, title_box))
 
         # ---- v16.3 10초 방 침범 시뮬레이터
         check("sim: 6 intrusion chips with Korean labels",
@@ -700,6 +731,15 @@ def main() -> int:
               and rpage.locator(".cand .src-link").first.inner_text().strip() == "GenRank.com 원본 ↗")
         check("result: candidate GenRank links point to genrank.com",
               rpage.locator(".cand .src-link").first.get_attribute("href").startswith("https://www.genrank.com/"))
+        # ---- v16.5 결과 버튼 바로 아래 다음 행동 3단계
+        ns_gap = rpage.evaluate("() => { const a=document.querySelector('.actions').getBoundingClientRect(); const n=document.querySelector('#next-steps').getBoundingClientRect(); return Math.round(n.top - a.bottom); }")
+        check("v16.5 result: next action 3 steps right under the PNG/.ics buttons",
+              rpage.locator("#next-steps").count() == 1 and rpage.locator("#next-steps ol li").count() == 3
+              and "결과를 받은 다음 행동 3단계" in rpage.inner_text("#next-steps")
+              and "합의서 PNG 저장" in rpage.inner_text("#next-steps")
+              and "당번·재점검 .ics 저장" in rpage.inner_text("#next-steps")
+              and "이번 달 체크판에 저장" in rpage.inner_text("#next-steps")
+              and rpage.locator("#next-steps a[href='#court']").count() == 1 and 0 <= ns_gap <= 60, ns_gap)
         sleep_cand_names = [rpage.locator('#area-sleep .cand-name').nth(i).inner_text().strip() for i in range(3)]
         sleep_cat = next(c for c in snap["categories"] if c["key"] == "products-health-sleep")
         check("result: sleep candidates = GenRank 수면 용품 top 3",
@@ -1245,6 +1285,14 @@ def main() -> int:
               and "5주 내내 1위 컬리 (Kurly)" in ev0 and cp.locator("#court-evidence li").count() == 3)
         check("court: static GenRank source link points to genrank.com",
               cp.locator("#court-verdict .court-source a").get_attribute("href").startswith("https://www.genrank.com/"))
+        # ---- v16.5 판결 영수증 버튼 바로 아래 다음 행동 3단계
+        cns_gap = cp.evaluate("() => { const a=document.querySelector('#court-actions, .court-actions').getBoundingClientRect(); const n=document.querySelector('#court-next-steps').getBoundingClientRect(); return Math.round(n.top - a.bottom); }")
+        check("v16.5 court: next action 3 steps right under the verdict receipt PNG button",
+              cp.locator("#court-next-steps").count() == 1 and cp.locator("#court-next-steps ol li").count() == 3
+              and "판결 영수증을 받은 뒤 다음 행동 3단계" in cp.inner_text("#court-next-steps")
+              and "판결 영수증 PNG 저장" in cp.inner_text("#court-next-steps")
+              and "이번 달 판결 장부 확인" in cp.inner_text("#court-next-steps")
+              and cp.locator("#court-next-steps a[href='#start']").count() == 1 and 0 <= cns_gap <= 120, cns_gap)
 
         # sleep case (high measured risk r 23.9) — A wins, B yields today
         cp.click("#court-case-sleep")

@@ -234,14 +234,20 @@ def compute_risk(snapshot: dict, content: dict) -> dict:
         }
     measured = [v["r"] for v in by_cat.values()]
     avg_r = _r1(sum(measured) / len(measured)) if measured else 0.0
+    cat_by_key = {c["key"]: c for c in snapshot["categories"]}
     by_area: dict = {}
     for a in content["areas"]:
         key = a.get("category")
         if key and key in by_cat:
             c = by_cat[key]
-            by_area[a["id"]] = {"r": c["r"], "w": c["w"], "category": key, "measured": True}
+            cat = cat_by_key[key]
+            # v16.5 — v16.5 puts a clickable GenRank.com original link right beside every measured number,
+            # so each area carries its category name + GenRank original URL to the browser too.
+            by_area[a["id"]] = {"r": c["r"], "w": c["w"], "category": key, "measured": True,
+                                "cat_name": cat["name"], "gr_url": cat["gr_url"]}
         else:
-            by_area[a["id"]] = {"r": avg_r, "w": round(0.5 + avg_r / 100, 4), "category": None, "measured": False}
+            by_area[a["id"]] = {"r": avg_r, "w": round(0.5 + avg_r / 100, 4), "category": None, "measured": False,
+                                "cat_name": None, "gr_url": None}
     return {"by_category": by_cat, "by_area": by_area, "avg_r": avg_r, "n_surfaces": n_surf,
             "surfaces": [s.get("name") for s in surfaces], "avg_w": round(0.5 + avg_r / 100, 4)}
 
@@ -288,6 +294,10 @@ def compute_findings(snapshot: dict, risk: dict) -> list[dict]:
                  + f"{sleep['name']}은 상위 8개 중 6곳 모두가 말한 브랜드가 {sleep_k}개입니다."),
         "formula": f"화면 커버리지 = (언급 1회 이상인 화면 수) ÷ {n_surf} · {total}개 중 {n_surf}/{n_surf} = {full}개 ({per_text})",
         "links": links1,
+        # v16.5 — clickable GenRank.com original links right on the numbers (title/body)
+        "inline": [(f"{sleep['name']}은 {sleep_k}개", sleep["gr_url"]),
+                   (f"{clean['name']}은 {clean_k}개", clean["gr_url"])],
+        "body_inline": [(f"{c['name']} {k}/{len(c['brands'])}", c["gr_url"]) for c, k in per_cat],
     })
 
     # 2. sleep #1 is mentioned by only 4 of 6 surfaces; two surfaces barely mention the top 8
@@ -328,6 +338,10 @@ def compute_findings(snapshot: dict, risk: dict) -> list[dict]:
         "formula": f"화면별 언급 = 그 화면이 상위 8개 브랜드를 말한 횟수 합 (화면마다 {trials}회 측정) · 1위 {top1['name']} 커버리지 {sc['coverage'].get(1, 0)}/{n_surf} · {low_name} {low_total}회 · {second_name} {second_total}회",
         "links": [(f"{top1['name']} (GenRank.com)", top1["gr_url"]), ("수면 용품 카테고리 (GenRank.com)", sleep["gr_url"]),
                   (f"질문: {sleep['questions'][0]['text']} (GenRank.com)", sleep["questions"][0]["gr_url"])],
+        "inline": [(top1["name"], top1["gr_url"]),
+                   (f"{sc['coverage'].get(1, 0)}곳만 말했다", top1["gr_url"]),
+                   (f"{len(low_brands)}개 브랜드만 언급", sleep["gr_url"])],
+        "body_inline": [(f"총 {mrow['mentions'] if mrow else '-'}회/{mrow['trials'] if mrow else '-'}회", top1["gr_url"])],
     })
 
     # 3. biggest 4-week risers (|rank(2026-12-20) - rank(first history week)|
@@ -353,6 +367,9 @@ def compute_findings(snapshot: dict, risk: dict) -> list[dict]:
                  f"48개 브랜드 가운데 4주 사이 10계단 이상 오른 브랜드는 {sum(1 for d, *_ in risers if d >= 10)}개입니다."),
         "formula": f"|rank({last_week}) − rank({first_week})| · 48개 중 최대 +{top_risers[0][0]} ({top_risers[0][3]['name']}) · 다음 +{top_risers[1][0]} ({top_risers[1][3]['name']})",
         "links": [(f"{b['name']} (GenRank.com)", b["gr_url"]) for _, _, _, b, _ in top_risers],
+        "inline": [(f"{top_risers[0][0]}계단", top_risers[0][3]["gr_url"]),
+                   (top_risers[0][3]["name"], top_risers[0][3]["gr_url"])],
+        "body_inline": [(b["name"], b["gr_url"]) for _, _, _, b, _ in top_risers],
     })
 
     # 4. categories whose #1 changed during the 5 weeks
@@ -388,6 +405,8 @@ def compute_findings(snapshot: dict, risk: dict) -> list[dict]:
                  + f"반면 {steady_text}은 {len(weeks)}주 내내 1위가 같았습니다."),
         "formula": f"측정 주 {len(weeks)}개({weeks[0]} ~ {weeks[-1]})별 1위 비교 · 1위가 바뀐 곳 {len(changed)}/{len(cats)}",
         "links": [(f"{c['name']} 카테고리 (GenRank.com)", c["gr_url"]) for c, _ in changed],
+        "inline": [(c["name"], c["gr_url"]) for c, _ in changed],
+        "body_inline": [(c["name"], c["gr_url"]) for c, _ in changed],
     })
 
     # 5. leader gap top1 / top2 index
@@ -407,6 +426,9 @@ def compute_findings(snapshot: dict, risk: dict) -> list[dict]:
                  f"{round((lo[0] - 1) * 100)}% 차이로 가장 좁았습니다. 전체: {gap_text}."),
         "formula": f"지수(1위) ÷ 지수(2위) · 최대 {hi[0]:.2f} ({hi[1]['name']}) · 최소 {lo[0]:.2f} ({lo[1]['name']})",
         "links": [(f"{hi[1]['name']} 카테고리 (GenRank.com)", hi[1]["gr_url"]), (f"{lo[1]['name']} 카테고리 (GenRank.com)", lo[1]["gr_url"])],
+        "inline": [(hi[1]["name"], hi[1]["gr_url"]), (lo[1]["name"], lo[1]["gr_url"]),
+                   (f"{hi[0]:.2f}배", hi[1]["gr_url"]), (f"{lo[0]:.2f}배", lo[1]["gr_url"])],
+        "body_inline": [(hi[1]["name"], hi[1]["gr_url"]), (lo[1]["name"], lo[1]["gr_url"])],
     })
     return out
 
@@ -489,12 +511,17 @@ def compute_sim(content: dict, risk: dict, preset_id: str, fx_ids, mults: dict |
             "panel": [c["id"] for c, _m in active if c["hits"] and c["zone"] == "sleep"]}
 
 
-def sim_summary_li(r: dict) -> str:
+def sim_summary_li(r: dict, cat: dict | None = None) -> str:
     strong = bool(r["strong"])
     cls = "is-strong" if strong else "is-mild"
     tag = "tag tag-hot" if strong else "tag tag-mute"
+    # v16.5 — the GenRank.com original link sits right next to the measured weight number.
+    src = ""
+    if cat and cat.get("gr_url"):
+        src = (f' <a class="num-src sim-src" href="{esc(cat["gr_url"])}" target="_blank" rel="noopener" '
+               f'title="{esc(cat["name"])} GenRank.com 원본">{esc(cat["name"])} 원본 <span aria-hidden="true">↗</span></a>')
     return (f'<li class="{cls}"><span class="{tag}">{esc(r["nav"])}</span>'
-            f'<span class="sum-line">{esc(r["summary"])}</span></li>')
+            f'<span class="sum-line">{esc(r["summary"])}{src}</span></li>')
 
 
 def summary_li(it: dict) -> str:
@@ -1052,6 +1079,19 @@ class Site:
                 f'<strong>{rc_cat["w"]:.3f}</strong> = 0.5 + {rc_cat["r"]:.1f}/100 '
                 f'<span class="risk-parts">연결된 측정 카테고리가 없어 6개 영역 평균 r {self.risk["avg_r"]:.1f}을 써요.</span></p>')
 
+    @staticmethod
+    def _linkify(text: str, pairs) -> str:
+        """v16.5 — turn the measured number itself into a clickable GenRank.com original link."""
+        out = esc(text)
+        for needle, url in pairs or []:
+            e = esc(needle)
+            if not e or e not in out or not url:
+                continue
+            anchor = (f'<a class="num-src" href="{esc(url)}" target="_blank" rel="noopener" '
+                      f'title="GenRank.com 원본">{e} <span aria-hidden="true">↗</span></a>')
+            out = out.replace(e, anchor, 1)
+        return out
+
     def _findings_html(self) -> str:
         items = []
         for i, f in enumerate(self.findings, 1):
@@ -1062,8 +1102,8 @@ class Site:
             items.append(
                 f'<li class="finding" id="finding-{i}">'
                 f'<p class="finding-kicker">{esc(f["kicker"])}</p>'
-                f'<h3>{esc(f["title"])}</h3>'
-                f'<p class="finding-body">{esc(f["body"])}</p>'
+                f'<h3>{self._linkify(f["title"], f.get("inline"))}</h3>'
+                f'<p class="finding-body">{self._linkify(f["body"], f.get("body_inline"))}</p>'
                 f'<p class="finding-formula"><span class="formula-tag">계산식</span> {esc(f["formula"])}</p>'
                 f'<p class="finding-links">GenRank.com 원본: {links}</p>'
                 f'</li>'
@@ -1238,6 +1278,28 @@ class Site:
         assert sleep_full == 0, "v16.4 knock finding expects 0 sleep brands covered by all surfaces"
         assert is_top, "v16.4 knock finding expects 수면 용품 to carry the highest measured r"
         n_cats = len(self.risk["by_category"])
+        # v16.5 — right below the door button: a one-line mini summary of all 6 measured categories,
+        # every r number itself a clickable GenRank.com original link, plus direct jump links.
+        cat_short = {
+            "products-health-sleep": "수면 용품",
+            "products-home-cleaning": "세제·청소",
+            "services-food": "음식 배달",
+            "places-study-cafes": "스터디카페",
+            "software-entertainment-videostreaming": "스트리밍",
+            "products-home-air": "냉난방",
+        }
+        cat_order = sorted(self.snapshot["categories"], key=lambda cc: -self.risk["by_category"][cc["key"]]["r"])
+        cat_links = " · ".join(
+            f'<a href="{esc(cc["gr_url"])}" target="_blank" rel="noopener" title="{esc(cc["name"])} GenRank.com 원본">'
+            f'{esc(cat_short.get(cc["key"], cc["name"]))} <strong>{self.risk["by_category"][cc["key"]]["r"]:.1f}</strong> '
+            f'<span aria-hidden="true">↗</span></a>'
+            for cc in cat_order
+        )
+        cats_html = (
+            '<p class="knock-cats" id="knock-cats" aria-label="6개 카테고리 실측 위험 r 미니 요약">'
+            f'<span class="knock-cats-label">6개 카테고리 실측 위험 r:</span> {cat_links} · '
+            '<a href="#data">전체 표로 바로 가기</a> · <a href="#start">내 답 고르기 바로 시작</a></p>'
+        )
         return f'''<div class="knock" id="knock">
         <div class="knock-door" id="knock-door">
           {KNOCK_DOOR_SVG}
@@ -1249,6 +1311,7 @@ class Site:
           <button type="button" class="btn btn-primary knock-btn" id="knock-btn" aria-controls="hero-demo" aria-expanded="false">똑똑, 방 침범 바로 보기</button>
         </div>
       </div>
+      {cats_html}
       <div class="revisit" id="revisit" aria-live="polite" hidden></div>'''
 
     def _quick_html(self) -> str:
@@ -1331,6 +1394,14 @@ class Site:
           <button type="button" class="btn btn-quiet" data-action="court-ledger-reset" id="court-ledger-reset">판결 장부 비우기</button>
         </div>
         <p class="save-msg" id="court-msg" role="status" aria-live="polite"></p>
+        <div class="next-steps" id="court-next-steps">
+          <p class="next-kicker">판결 영수증을 받은 뒤 다음 행동 3단계</p>
+          <ol class="next-list">
+            <li><strong>판결 영수증 PNG 저장</strong> → 단톡방·스토리에 올려 룸메와 같은 판결을 확인해요.</li>
+            <li><strong>이번 달 판결 장부 확인</strong> → 누가 몇 번 양보했는지 자동으로 쌓여요. 다음엔 반대로 양보할 차례를 정해요.</li>
+            <li><strong>추천 합의 조항을 방 규칙에 적기</strong> → <a href="#start">3분 합의서</a>의 타협 규칙에 넣고, 1개월 뒤 재점검 .ics로 다시 확인해요.</li>
+          </ol>
+        </div>
         <div class="court-ledger" id="court-ledger" aria-live="polite">
           <p class="court-ledger-line"><strong>이번 달 판결 장부</strong> · 판결 0건</p>
           <p class="small">판결을 확정하면 이 기기의 브라우저 저장소(localStorage)에만 이번 달 횟수와 누가 몇 번 양보했는지가 쌓여요.</p>
@@ -1380,7 +1451,18 @@ class Site:
                 f'<span class="preset-tag">{esc(p["tag"])}</span>'
                 f'<span class="preset-name">{esc(p["name"])}</span></button>'
             )
-        hero_summary = "".join(sim_summary_li(r) for r in sim["top"])
+        hero_summary = "".join(sim_summary_li(r, self.cats.get(r["area"].get("category"))) for r in sim["top"])
+        hero_risk_parts = []
+        for t in sim["top"]:
+            t_cat = self.cats.get(t["area"].get("category"))
+            t_txt = f"{t['nav']} w {t['w']:.2f}"
+            if t_cat:
+                hero_risk_parts.append(
+                    f'<a class="num-src" href="{esc(t_cat["gr_url"])}" target="_blank" rel="noopener" '
+                    f'title="{esc(t_cat["name"])} GenRank.com 원본">{esc(t_txt)} <span aria-hidden="true">↗</span></a>')
+            else:
+                hero_risk_parts.append(esc(t_txt))
+        hero_risk_html = " · ".join(hero_risk_parts)
         hero_ids = [r["id"] for r in sim["top"]]
         plan = floor_plan_svg(hero_ids, with_fx=True, on_fx=sim["active"], tape_text=sim["tapeText"],
                               invaded=sim["hitCount"] > 0)
@@ -1416,6 +1498,7 @@ class Site:
                 "by_category": {
                     k: {kk: v[kk] for kk in ("split", "vol", "solo", "r", "w", "coverage", "recommend_rank", "solo_rank",
                                              "trials_per_surface", "window", "moved_mean")}
+                    | {"name": self.cats[k]["name"], "gr_url": self.cats[k]["gr_url"]}
                     for k, v in self.risk["by_category"].items()
                 },
                 "avg_r": self.risk["avg_r"], "n_surfaces": self.risk["n_surfaces"], "surfaces": self.risk["surfaces"],
@@ -1435,7 +1518,7 @@ class Site:
       <h1 class="hero-title">반씩 살기</h1>
       <p class="hero-sub">입주 전날 밤, 둘이 3분 만에 끝내는 방 규칙 합의서</p>
       <p class="hero-line">{esc(brand["oneLiner"])}</p>
-      <p class="hero-risk-note" id="hero-risk-note">이 샘플의 싸움 위험 1~3순위는 GenRank 실측 위험 가중치로 계산했어요 — {esc(hero_weights)} · 측정 주 {esc(self.week)}</p>
+      <p class="hero-risk-note" id="hero-risk-note">이 샘플의 싸움 위험 1~3순위는 GenRank 실측 위험 가중치로 계산했어요 — {hero_risk_html} · 측정 주 {esc(self.week)}</p>
       <div class="hero-actions">
         <a class="btn btn-primary" id="start-btn" href="#start">내 답 고르기 시작 · 3분</a>
         <a class="btn" href="#board">이번 달 체크판</a>

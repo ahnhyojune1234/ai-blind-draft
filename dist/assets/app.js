@@ -472,12 +472,20 @@
              hits: hits, hitCount: hits.length, active: active, tapeText: tapeText };
   }
 
+  function areaSourceLink(areaId) {
+    // v16.5 — clickable GenRank.com original link right next to the measured weight number.
+    var ra = riskOf(areaId);
+    if (!ra || !ra.gr_url) return '';
+    var nm = ra.cat_name || 'GenRank.com';
+    return ' <a class="num-src sim-src" href="' + esc(ra.gr_url) + '" target="_blank" rel="noopener" title="' + esc(nm + ' GenRank.com 원본') + '">' + esc(nm) + ' 원본 <span aria-hidden="true">↗</span></a>';
+  }
+
   function simSummaryHtml(top) {
     return top.map(function (r) {
       var strong = !!r.strong;
       return '<li class="' + (strong ? 'is-strong' : 'is-mild') + '">' +
         '<span class="tag ' + (strong ? 'tag-hot' : 'tag-mute') + '">' + esc(r.nav) + '</span>' +
-        '<span class="sum-line">' + esc(r.summary) + '</span></li>';
+        '<span class="sum-line">' + esc(r.summary) + areaSourceLink(r.area.id) + '</span></li>';
     }).join('');
   }
 
@@ -510,8 +518,17 @@
     if (sumEl) sumEl.innerHTML = simSummaryHtml(sim.top);
     if (openEl) openEl.setAttribute('href', '#demo=' + preset.id);
     if (noteEl) {
-      noteEl.textContent = '이 샘플의 싸움 위험 1~3순위는 GenRank 실측 위험 가중치로 계산했어요 — ' +
-        sim.top.map(function (t) { return t.nav + ' w ' + t.w.toFixed(2); }).join(' · ') + ' · 측정 주 ' + (META.week || '');
+      var noteParts = sim.top.map(function (t) {
+        var ra = riskOf(t.area.id);
+        var txt = t.nav + ' w ' + t.w.toFixed(2);
+        if (ra && ra.gr_url) {
+          return '<a class="num-src" href="' + esc(ra.gr_url) + '" target="_blank" rel="noopener" title="' +
+            esc((ra.cat_name || '') + ' GenRank.com 원본') + '">' + esc(txt) + ' <span aria-hidden="true">↗</span></a>';
+        }
+        return esc(txt);
+      });
+      noteEl.innerHTML = '이 샘플의 싸움 위험 1~3순위는 GenRank 실측 위험 가중치로 계산했어요 — ' +
+        noteParts.join(' · ') + ' · 측정 주 ' + esc(META.week || '');
     }
     if (simNote) {
       simNote.innerHTML = '기본 <strong id="hero-base-score">' + sim.baseScore + '</strong> · 침범 <span id="hero-active-count">' +
@@ -1096,6 +1113,13 @@
       '<button type="button" class="btn" data-action="save-board" id="save-board">이번 달 체크판에 저장</button>' +
       '</div>' +
       '<p class="save-msg" id="save-msg" role="status" aria-live="polite"></p>' +
+      '<div class="next-steps" id="next-steps">' +
+      '<p class="next-kicker">결과를 받은 다음 행동 3단계</p>' +
+      '<ol class="next-list">' +
+      '<li><strong>합의서 PNG 저장</strong> → 룸메에게 단톡·메시지로 보내 서명 이름을 같이 확인해요.</li>' +
+      '<li><strong>당번·재점검 .ics 저장</strong> → 휴대폰 캘린더에 추가하면 8주 당번, 1개월 뒤 재점검, 밤 10시 55분 소등 전 체크가 알려 줘요.</li>' +
+      '<li><strong>이번 달 체크판에 저장</strong> → 입주 후 매주 체크하고, 싸울 때는 <a href="#court">10초 갈등 판결소</a>에서 판결 영수증을 받아요.</li>' +
+      '</ol></div>' +
       '<div class="contract-preview"><h2>합의서 미리보기</h2>' +
       '<canvas id="contract-canvas" width="1080" height="1500" aria-label="서명란 있는 방 규칙 합의서 미리보기"></canvas>' +
       '<p class="small">아래 [합의서 PNG 저장]을 누르면 이 이미지를 파일로 받아요. 서명란에 두 사람의 이름이 들어가요.</p></div>' +
@@ -1310,7 +1334,7 @@
     var n1 = (app.names.a || '룸메').trim() || '룸메';
     var n2 = (app.names.b || '나').trim() || '나';
     var week = (app.snapshot && app.snapshot.week_start) || META.week || '';
-    var docNo = '제 v16.3-' + String(week).replace(/-/g, '') + '-' + score + '호';
+    var docNo = '제 v16.5-' + String(week).replace(/-/g, '') + '-' + score + '호';
     var y = 64;
 
     // top header row + thick ink rule + document number

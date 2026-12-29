@@ -86,7 +86,7 @@ p { margin: 0 0 12px; }
 .btn-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 
 /* ---------- home hero (2-column interactive) ---------- */
-.hero { padding: 24px 0 30px; border-bottom: 1px solid var(--hair); }
+.hero { padding: 8px 0 30px; border-bottom: 1px solid var(--hair); }
 .hero-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
@@ -100,7 +100,7 @@ p { margin: 0 0 12px; }
   font-weight: 900;
   line-height: 0.96;
   letter-spacing: -0.045em;
-  margin: 0 0 14px;
+  margin: 0 0 10px;
 }
 .hero-sub {
   font-family: var(--display);
@@ -108,9 +108,9 @@ p { margin: 0 0 12px; }
   font-weight: 600;
   line-height: 1.35;
   letter-spacing: -0.02em;
-  margin: 0 0 18px;
+  margin: 0 0 10px;
 }
-.hero-line { font-size: 17px; color: var(--muted); max-width: 470px; margin-bottom: 20px; }
+.hero-line { font-size: 17px; color: var(--muted); max-width: 520px; margin-bottom: 12px; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
 .hero-note { font-size: 13.5px; color: var(--muted); margin: 0; }
 
@@ -423,7 +423,7 @@ details.faq p { margin: 8px 0 0 16px; font-size: 15px; color: var(--muted); }
 
 
 /* ---------- v16.2 — 실측 발견 · 측정 주 · 위험 가중치 ---------- */
-.hero-risk-note { font-size: 13px; line-height: 1.5; color: var(--ink); border-left: 3px solid var(--stamp); padding: 2px 0 2px 10px; margin: 0 0 14px; max-width: 500px; }
+.hero-risk-note { font-size: 13px; line-height: 1.5; color: var(--ink); border-left: 3px solid var(--stamp); padding: 2px 0 2px 10px; margin: 0 0 10px; max-width: 500px; }
 .hero-score-label { font-family: var(--sans); font-size: 12.5px; font-weight: 700; letter-spacing: 0.08em; color: var(--muted); }
 .verdict-score-label { font-family: var(--sans); font-size: 12.5px; font-weight: 700; letter-spacing: 0.08em; color: var(--muted); align-self: flex-end; padding-bottom: 14px; }
 .verdict-formula { font-size: 12.5px; color: var(--muted); margin: 4px 0 0; }
@@ -631,7 +631,7 @@ details.faq p { margin: 8px 0 0 16px; font-size: 15px; color: var(--muted); }
 }
 
 /* ---------- v16.4 — 똑똑 방 문 · 4방향 빠른 선택 · 재방문 안내 ---------- */
-.knock { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 14px; align-items: center; border-top: 3px solid var(--ink); border-bottom: 1px solid var(--hair); padding: 10px 0 12px; margin: 0 0 16px; }
+.knock { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 14px; align-items: center; border-top: 3px solid var(--ink); border-bottom: 1px solid var(--hair); padding: 10px 0 12px; margin: 0 0 6px; }
 .knock-door { perspective: 420px; width: 78px; }
 .knock-door-svg { display: block; width: 78px; height: auto; }
 .kd-wall { fill: var(--paper-2); stroke: var(--ink); stroke-width: 2; }
@@ -683,12 +683,32 @@ details.faq p { margin: 8px 0 0 16px; font-size: 15px; color: var(--muted); }
 .quick-foot .link-btn { min-height: 44px; padding: 8px 2px; }
 
 @media (max-width: 720px) {
-  .knock { grid-template-columns: 64px minmax(0, 1fr); gap: 10px; padding: 8px 0 10px; margin-bottom: 14px; }
+  .knock { grid-template-columns: 64px minmax(0, 1fr); gap: 10px; padding: 8px 0 10px; margin-bottom: 6px; }
   .knock-door, .knock-door-svg { width: 64px; }
   .knock-finding { font-size: 17.5px; }
   .quick-card-label { font-size: 18px; }
   .quick-stage { grid-template-columns: minmax(62px, 1fr) minmax(0, 1.5fr) minmax(62px, 1fr); }
+  /* v16.5 — keep the 390×844 first screen inside 844px after adding the 6-category strip */
+  .hero { padding-top: 18px; }
+  .knock-cats { margin-bottom: 8px; }
+  .hero-sub { margin-bottom: 10px; }
+  .hero-line { margin-bottom: 12px; }
+  .hero-risk-note { margin-bottom: 10px; }
 }
+
+/* ---------- v16.5 — 다음 행동 3단계 · 숫자 옆 GenRank.com 원본 링크 · 6개 카테고리 미니 요약 ---------- */
+.next-steps { border-top: 2px solid var(--ink); border-bottom: 1px solid var(--hair); padding: 10px 0 8px; margin: 12px 0 18px; }
+.next-kicker { margin: 0 0 6px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.12em; color: var(--stamp); }
+.next-list { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.55; }
+.next-list li { margin-bottom: 4px; }
+.next-list li:last-child { margin-bottom: 0; }
+.next-list a { color: var(--teal); }
+.num-src { color: var(--teal); text-decoration: underline; text-underline-offset: 2px; }
+.num-src strong { color: inherit; }
+.num-src.sim-src { margin-left: 3px; }
+.knock-cats { margin: 0 0 8px; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.knock-cats a { color: var(--teal); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+.knock-cats-label { font-weight: 700; color: var(--ink); }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
