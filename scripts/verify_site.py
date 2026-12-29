@@ -246,8 +246,8 @@ def main() -> int:
     radii = re.findall(r"border-radius:\s*([^;]+);", css)
     check("no rounded card corners (border-radius 0 only)",
           len(radii) > 0 and all(v.strip() in ("0", "0px") for v in radii), radii[:5])
-    check("v16.1 palette tokens (paper/ink/stamp/teal)",
-          all(tok in css for tok in ["--paper: #FAF9F6", "--ink: #181816", "--stamp: #B03A2E", "--teal: #1F5C58"]))
+    check("v16.1 palette tokens (paper/ink/stamp/teal) + v16.6 danger #b91c1c",
+          all(tok in css for tok in ["--paper: #FAF9F6", "--ink: #181816", "--stamp: #B03A2E", "--teal: #1F5C58", "--danger: #b91c1c"]))
     hot_rule = re.search(r"\.tag-hot\s*\{([^}]*)\}", css)
     check("hot conflict badge text is #FFFFFF on stamp red",
           bool(hot_rule) and "color: #FFFFFF" in hot_rule.group(1) and "background: var(--stamp)" in hot_rule.group(1),
@@ -261,8 +261,13 @@ def main() -> int:
     check("every page links Google Fonts Hahmlet (display=swap)",
           all("fonts.googleapis.com/css2?family=Hahmlet" in p.read_text(encoding="utf-8")
               and "display=swap" in p.read_text(encoding="utf-8") for p in html_files))
-    check("floor plan zone styling: stamp-red .zone.is-hot states",
-          ".zone.is-hot .zone-bg" in css and ".zone.is-hot .zone-tag rect" in css)
+    hot_bg_rule = re.search(r"\.zone\.is-hot \.zone-bg\s*\{([^}]*)\}", css)
+    check("v16.6 floor plan styling: .zone.is-hot is achromatic ink/gray (no stamp/danger) and .zone.is-invaded .zone-bg.b1 alone uses danger red",
+          hot_bg_rule is not None and "var(--stamp)" not in hot_bg_rule.group(1) and "var(--danger)" not in hot_bg_rule.group(1)
+          and ".zone.is-hot .zone-bg { fill: rgba(24, 24, 22, 0.05); stroke: #6E6B64;" in css
+          and ".zone.is-invaded .zone-bg.b1 { fill: rgba(185, 28, 28, 0.10); stroke: var(--danger);" in css
+          and ".zone.is-invaded .plan-obj.b1 { stroke: var(--danger);" in css
+          and contrast("#FFFFFF", "#B91C1C") >= 5.5 and contrast("#B91C1C", "#FAF9F6") >= 5.5)
     app_js = (DIST / "assets" / "app.js").read_text(encoding="utf-8")
     check("zero emoji in app.js", not EMOJI_RE.search(app_js))
     check("app.js has no network call other than data/snapshot.json fetch",
@@ -343,16 +348,24 @@ def main() -> int:
     check("default intrusion chips baked on: stand + vacuum (2개 켬)",
           'class="chip is-active" id="chip-stand"' in hero and 'class="chip is-active" id="chip-vacuum"' in hero
           and 'class="chip" id="chip-chicken"' in hero)
-    check("hero SVG has 6 intrusion fx groups in a pointer-free fx-layer",
-          hero.count('data-fx=') == 6 and 'class="fx is-on" data-fx="stand"' in hero
-          and 'class="fx is-on" data-fx="vacuum"' in hero and 'class="fx" data-fx="chicken"' in hero)
+    check("v16.6 hero SVG: 6 intrusion fx groups; default stand+vacuum carry is-hit (red) and plain tags stay off",
+          hero.count('data-fx=') == 6 and 'class="fx is-on is-hit" data-fx="stand"' in hero
+          and 'class="fx is-on is-hit" data-fx="vacuum"' in hero and 'class="fx" data-fx="chicken"' in hero
+          and 'class="fx-tag is-on is-hit" data-fx-tag="stand"' in hero and 'class="fx-tag is-on is-hit" data-fx-tag="vacuum"' in hero
+          and 'class="fx-tag" data-fx-tag="chicken"' in hero
+          and 'class="fx-layer"' in hero and 'pointer-events: none' in css)
     check("hero SVG fx shapes: noise rings (stroke-dasharray), light fan, smell waves, vent line, sound arcs",
           hero.count('class="fx-wave"') >= 14 and 'class="fx-light"' in hero and hero.count('class="fx-smell"') >= 6
           and 'class="fx-vent"' in hero and 'class="fx-lamp"' in hero and 'class="fx-person"' in hero)
     check("hero SVG paints the hand-pasted red caution tape on 침대 1 (rotated rect + Korean text 충돌)",
           'id="tape-bed1"' in hero and 'class="fx-tape is-on"' in hero and 'rotate(-7 74 156)' in hero
           and 'id="tape-bed1-text"' in hero and '침대 1 충돌 ×2' in hero)
-    check("sleep zone gets is-invaded when an intrusion reaches 침대 1", 'class="zone is-hot is-invaded" data-zone="sleep"' in hero)
+    check("v16.6 hero: only 침대 1 (.b1) is invaded/red while 침대 2 (.b2) stays achromatic; label layer mirrors is-invaded",
+          'class="zone is-hot is-invaded" data-zone="sleep"' in hero
+          and 'data-lzone="sleep"' in hero and ".zone-labels.is-invaded .cap-b1" in css
+          and hero.count('zone-bg b1') == 1 and hero.count('zone-bg b2') == 1
+          and hero.count('plan-obj b1') == 3 and hero.count('plan-obj b2') == 3
+          and 'class="plan-caption cap-b1"' in hero)
     check("hero sim note shows base 42 → 51 with 2 intrusions and 2 reaching 침대 1",
           'id="hero-sim-note"' in hero and 'id="hero-base-score">42<' in hero and 'id="hero-sim-score">51<' in hero
           and 'id="hero-active-count">2<' in hero and 'id="hero-hit-bed">2<' in hero)
@@ -414,12 +427,16 @@ def main() -> int:
           and "문서 번호 제 " in app_js_src and "침범 강도 " in app_js_src and "receiptMetrics" in app_js_src)
     check("app.js contract PNG upgraded: document number + fine grid + circular 반씩 seal",
           "문서 번호 ' + docNo" in app_js_src and "#F0EDE6" in app_js_src and "등기 방 규칙 합의서" in app_js_src
-          and "v16.5-'" in app_js_src)
+          and "v16.6-'" in app_js_src and "v16.5-'" not in app_js_src)
     css16 = (DIST / "assets" / "styles.css").read_text(encoding="utf-8")
-    check("CSS v16.3: chip active white on stamp (contrast ≥ 4.5:1), fx/tapes, court grid",
-          ".chip.is-active { background: var(--stamp); border-color: var(--stamp); color: #FFFFFF; }" in css16
-          and contrast("#FFFFFF", "#B03A2E") >= 4.5 and ".fx.is-on" in css16 and ".fx-tape.is-on" in css16
-          and ".court-grid" in css16 and ".zone.is-invaded" in css16)
+    check("v16.6 CSS: chip active white on danger #b91c1c (≥5.5:1), neutral fx default + is-hit red + tape #b91c1c, court grid, invaded b1",
+          ".chip.is-active { background: var(--danger); border-color: var(--danger); color: #FFFFFF; }" in css16
+          and "border: 2px solid #6E6B64" in css16
+          and contrast("#FFFFFF", "#B91C1C") >= 5.5
+          and ".fx.is-on" in css16 and ".fx.is-hit .fx-wave" in css16 and ".fx.is-hit .fx-box" in css16
+          and ".fx-tape.is-on" in css16 and ".fx-tape rect { fill: var(--danger); }" in css16
+          and ".fx-tag.is-hit .fx-label { fill: var(--danger); }" in css16
+          and ".court-grid" in css16 and ".zone.is-invaded .zone-bg.b1" in css16)
     bs16 = json.loads(home.split('<script id="bs-state" type="application/json">')[1].split("</script>")[0])
     check("bs-state carries 6 intrusions + defaultFx (stand, vacuum) + 6 court cases with 3 facts each",
           len(bs16.get("intrusions", [])) == 6 and bs16.get("defaultFx") == ["stand", "vacuum"]
@@ -512,10 +529,11 @@ def main() -> int:
     trouble_txt = (DIST / "guide" / "trouble.html").read_text(encoding="utf-8")
     check("trouble page lists empty/slow/timeout/link/storage/court-ledger error states",
           all(k in trouble_txt for k in ["빈 결과", "느린 응답 (1.2초)", "8초 타임아웃", "잘못된·빈 공유 링크", "localStorage 차단",
-                                        "localStorage 판결 장부 손상", "localStorage 판결 장부 차단"]))
+                                        "localStorage 판결 장부 손상", "localStorage 판결 장부 차단", "클립보드 복사 차단"]))
     trouble_html = home.split('id="trouble"')[1].split("</section>")[0]
-    check("home trouble table has 10 rows including court ledger corrupt/block",
-          trouble_html.count('<tr><td>') == 10 and "판결 장부 손상" in trouble_html and "판결 장부 차단" in trouble_html,
+    check("v16.6 home trouble table has 11 rows including court ledger corrupt/block and copy fallback",
+          trouble_html.count('<tr><td>') == 11 and "판결 장부 손상" in trouble_html and "판결 장부 차단" in trouble_html
+          and "단톡방 문구 복사 실패" in trouble_html and "복사가 안 됐어요" in trouble_html,
           trouble_html.count('<tr><td>'))
 
     # weekly refresh workflow
@@ -559,20 +577,34 @@ def main() -> int:
         check("README: no API key token", re.search(r"grk_[A-Za-z0-9_\-]{8,}", rt) is None)
         head = rt[:34000]
         check("README top: one-line summary + live URL",
-              "라이브: https://ahnhyojune1234.github.io/ai-blind-draft/" in head and "반씩 살기 v16.5" in head[:250])
+              "라이브: https://ahnhyojune1234.github.io/ai-blind-draft/" in head and "반씩 살기 v16.6" in head[:250])
         check("README top: run commands appear near the top (before 34000 chars)",
               all(x in head for x in ["python3 scripts/build_site.py", "python3 scripts/verify_site.py",
                                       "python3 scripts/test_playwright.py", "python3 -m http.server 8000 --directory dist"]))
         check("README top: build_data --refresh command near the top", "build_data.py --refresh" in head)
         check("README top: 4 mobile 390 captures side by side in one markdown image table row (home · 3 chips · 4-direction · verdict receipt)",
-              "| ![v16.5 홈 모바일](docs/screenshots/v16-5-home-mobile.png) | ![v16.5 시뮬레이터 3칩](docs/screenshots/v16-5-simulator-3chips.png) | ![v16.5 4방향 빠른 선택](docs/screenshots/v16-5-swipe-mobile.png) | ![v16.5 판결 영수증](docs/screenshots/v16-5-verdict-receipt.png) |" in head)
-        for shot in ["v16-5-home-mobile.png", "v16-5-simulator-3chips.png", "v16-5-swipe-mobile.png",
-                     "v16-5-verdict-receipt.png", "v16-5-home-desktop.png", "v16-5-exported-contract.png",
-                     "v16-5-result-nextsteps.png"]:
+              "| ![v16.6 홈 모바일](docs/screenshots/v16-6-home-mobile.png) | ![v16.6 시뮬레이터 3칩](docs/screenshots/v16-6-simulator-3chips.png) | ![v16.6 4방향 빠른 선택](docs/screenshots/v16-6-swipe-mobile.png) | ![v16.6 판결 영수증](docs/screenshots/v16-6-verdict-receipt.png) |" in head)
+        for shot in ["v16-6-home-mobile.png", "v16-6-simulator-3chips.png", "v16-6-swipe-mobile.png",
+                     "v16-6-verdict-receipt.png", "v16-6-home-desktop.png", "v16-6-exported-contract.png",
+                     "v16-6-result-nextsteps.png"]:
             check(f"README top embeds docs/screenshots/{shot}",
                   f"docs/screenshots/{shot}" in head and (ROOT / "docs" / "screenshots" / shot).is_file())
-        check("README top: v16.5 change table (knock-cats · num-src links · next-steps · court-next-steps)",
-              all(x in head for x in ["v16.5에서 바뀐 것", "knock-cats", "num-src", "next-steps", "court-next-steps"]))
+        check("README top: v16.6 심사 항목 8개 → 볼 화면·캡처·코드 1:1 매핑표 sits right below the top captures and before the change table",
+              "심사 항목 8개 → 볼 화면·캡처·코드 1:1 매핑표" in head
+              and head.find("docs/screenshots/v16-6-exported-contract.png") < head.find("심사 항목 8개 → 볼 화면·캡처·코드 1:1 매핑표") < head.find("v16.6에서 바뀐 것")
+              and all(x in head for x in ["| 1 | **독창성**", "| 2 | **데이터의 새 쓰임**", "| 3 | **사용자와 문제**",
+                                          "| 4 | **핵심 기능**", "| 5 | **디자인과 만듦새**", "| 6 | **검색 노출**",
+                                          "| 7 | **GenRank.com 연결**", "| 8 | **안정성**",
+                                          "확인할 화면·URL", "스크린샷 파일", "근거 코드 파일·줄 번호",
+                                          "src/app.js:429-475", "scripts/build_site.py:720-796", "docs/screenshots/v16-6-home-mobile.png"]))
+        check("README top: v16.6 change table (color restraint · sense units · copy/share · mapping table · doc no)",
+              all(x in head for x in ["v16.6에서 바뀐 것", "도면 색 절제", "도면 눈금 체감 단위", "단톡방 문구 복사",
+                                      "매핑표", "v16.6-20261220-42호", "knock-cats", "next-steps", "court-next-steps"]))
+        check("README: v16.6 color restraint + sense units + copy/share quoted (#b91c1c, is-hit, b1/b2, sense-unit, 6.47:1, copy-chat-result, copy-court-btn, navigator.share)",
+              all(x in rt for x in ["--danger: #b91c1c", "is-hit", ".zone-bg.b1", ".plan-obj.b2", "sense-unit",
+                                    "6.47:1", "copy-chat-result", "copy-court-btn", "navigator.share",
+                                    "제 v16.6-20261220-42호", "2.2m", "0.9m", "2.8m", "0.6m", "1.7m", "2.4m",
+                                    "가정 예시"]))
         check("README top: 결과 → 다음 행동 flow table (input → calc → 3 outputs PNG/.ics/share link → when used)",
               all(x in head for x in ["결과 → 다음 행동", "입력", "계산", "3가지 산출물", "합의서 PNG", ".ics", "공유 링크", "실제로 쓰는 순간"]))
         check("README top: 8 GenRank API v2 paths with counts + failure/timeout fallback",
@@ -588,20 +620,20 @@ def main() -> int:
               all(x in head for x in ["67개", "66", "65장", "고유 `<title>` 67 / 67", "meta name=\"description\"", "canonical",
                                       "og:image", "수면 용품 GenRank 실측 순위 (2026-12-20)", "컴포럽 프리미엄 암막 수면안대 — 수면 용품 GenRank 1위 (2026-12-20)",
                                       "숙면에 도움이 되는 수면 용품 브랜드는?"]))
-        check("README top: stability error handling 3 kinds table with real code file + line numbers (v16.5 app.js lines)",
+        check("README top: stability error handling 4 kinds table with real code file + line numbers (v16.6 app.js lines)",
               all(x in head for x in ["빈 결과", "느린 응답", "API 실패", "src/app.js:", "renderResult", "loadSnapshot",
-                                      "dataStatusHtml", "1071", "257", "924"]))
+                                      "dataStatusHtml", "1093", "257", "946", "992", "844", "2339"]))
         check("README top: phone design measurement table (font px, line-height, spacing px, contrast, 44px, 0 / 48)",
               all(x in head for x in ["서체", "행간", "여백", "대비", "44px", "0 / 48", "320", "390", "1280"]))
         check("README top: 390×844 measurement coordinate table (top y, font px, line-height, contrast, 0px, 44px, 52px, 780.2px)",
-              all(x in head for x in ["390×844 실측 좌표표", "134.7px", "305.9px", "465.7px", "1185px", "2214.7px",
-                                      "2156.7px", "2326.3px", "370.9px", "780.2px", "52px", "0px", "17.5px", "23.1px"]))
+              all(x in head for x in ["390×844 실측 좌표표", "134.7px", "305.9px", "465.7px", "1185px", "2337.1px",
+                                      "2279.1px", "2448.7px", "370.9px", "780.2px", "52px", "0px", "17.5px", "23.1px"]))
         for needle in ["심사 항목마다 볼 곳", "`GenRank 실측` vs `사용자 입력`", "쓴 GenRank.com API v2 경로",
                        "오류 처리 코드 스니펫", "안 될 때 화면에 나오는 말", "화면 규칙 (디자인 토큰과 측정값)",
                        "실측 위험 가중치", "싸움 위험 지수", "refresh-data.yml", "docs/phone.md", "데이터에서 찾은 것"]:
             check(f"README contains: {needle}", needle in rt)
-        check("README: style tokens are quoted (paper/ink/stamp/teal/Hahmlet)",
-              all(tok in rt for tok in ["--paper: #FAF9F6", "--ink: #181816", "--stamp: #B03A2E", "--teal: #1F5C58", "Hahmlet"]))
+        check("README: style tokens are quoted (paper/ink/stamp/danger/teal/Hahmlet)",
+              all(tok in rt for tok in ["--paper: #FAF9F6", "--ink: #181816", "--stamp: #B03A2E", "--danger: #b91c1c", "--teal: #1F5C58", "Hahmlet"]))
         check("README: error code snippets with 1.2s/8s timeouts and AbortController",
               all(tok in rt for tok in ["slowTimer", "1200", "8000", "AbortController", "loadSnapshot"]))
         check("README: phone measurements quoted (0 / 48 overflow, 44px, 5.71:1)",
@@ -671,7 +703,7 @@ def main() -> int:
           ".kd-panel" in css16 and "transition: transform 0.55s ease" in css16
           and ".knock.is-open .kd-panel { transform: rotateY(-68deg); }" in css16
           and "@media (prefers-reduced-motion: reduce)" in css16 and ".quick-stage" in css16
-          and ".quick-dir.is-active { background: var(--stamp);" in css16)
+          and ".quick-dir.is-active { background: var(--danger);" in css16)
     check("v16.4 app.js: knock · 4-direction mult · label layer toggle · localStorage sim · lights ICS",
           all(fn in app_js_src for fn in ["function openKnock", "function applyQuickChoice", "function renderQuick", "function simChipText",
                                            "function saveSim", "function loadSim", "function renderRevisit", "function buildLightsIcs",
@@ -706,68 +738,134 @@ def main() -> int:
           court_html.count('id="court-next-steps"') == 1 and "판결 영수증을 받은 뒤 다음 행동 3단계" in court_html
           and "이번 달 판결 장부 확인" in court_html and "추천 합의 조항을 방 규칙에 적기" in court_html
           and court_html.find('id="court-save"') < court_html.find('id="court-next-steps"') < court_html.find('id="court-ledger"'))
-    check("v16.5 app.js: result next-steps box + areaSourceLink (GenRank link beside numbers) + v16.5 doc number",
+    check("v16.5 app.js: result next-steps box + areaSourceLink (GenRank link beside numbers) + v16.6 doc number",
           'id="next-steps"' in app_js_src and "function areaSourceLink" in app_js_src and "결과를 받은 다음 행동 3단계" in app_js_src
-          and "v16.5-" in app_js_src and "gr_url" in app_js_src)
+          and "v16.6-" in app_js_src and "v16.5-" not in app_js_src and "gr_url" in app_js_src)
     check("v16.5 CSS: next-steps box, num-src link, knock-cats strip styles",
           ".next-steps {" in css16 and ".num-src {" in css16 and ".knock-cats {" in css16 and ".num-src.sim-src" in css16)
     check("v16.5 bs-state: risk.by_area carries gr_url/cat_name so the browser draws the same GenRank links",
           all(bs_json["risk"]["by_area"][a]["gr_url"].startswith("https://www.genrank.com/ko-kr/c/")
               for a in bs_json["risk"]["by_area"] if bs_json["risk"]["by_area"][a].get("measured")))
 
-    pj = ROOT / "docs" / "phone-v165.json"
-    check("docs/phone-v165.json exists", pj.is_file())
+    # ---------- v16.6: 도면 색 절제 · 도면 추정 체감 단위 · 원버튼 단톡방 문구 복사 · 문서 번호
+    import math
+    content = json.loads((SRC / "content.json").read_text(encoding="utf-8"))
+    anchors = {"chicken": (379, 238), "vacuum": (196, 166), "stand": (330, 152),
+               "friends": (170, 166), "ramyeon": (278, 150), "video": (344, 155)}
+    bx1, bx2, by1, by2 = 34, 106, 96, 192
+    meter_ok = True
+    meter_detail = []
+    for it in content["intrusions"]:
+        ax, ay = anchors[it["id"]]
+        nx = min(max(ax, bx1), bx2)
+        ny = min(max(ay, by1), by2)
+        d = round(math.hypot(ax - nx, ay - ny) / 100.0, 1)
+        meter_detail.append((it["id"], it.get("meter"), d))
+        if abs(it.get("meter", -1) - d) > 0.051:
+            meter_ok = False
+    check("v16.6 content.json: each intrusion meter == rounded plan-scale distance (1 unit = 1cm) from SVG anchor to nearest edge of 침대 1 rect (34..106, 96..192)",
+          meter_ok and all(it.get("meter") for it in content["intrusions"]), meter_detail)
+    check("v16.6 content.json: every intrusion sense says 도면 추정 + 가정 (never mixed with GenRank w)",
+          all("도면 추정" in it.get("sense", "") and "가정" in it.get("sense", "") for it in content["intrusions"]))
+    check("v16.6 bs-state: intrusions carry meter + sense to the browser",
+          all(isinstance(it.get("meter"), (int, float)) and "도면 추정" in it.get("sense", "")
+              for it in bs_json.get("intrusions", [])))
+    check("v16.6 home: default hero summary bakes 도면 추정 sense units + #hero-sense-note separates estimate from GenRank w",
+          "침대 1까지 2.2m(도면 추정) · 다시 잠들기 20분 가정" in hero
+          and "침대 1까지 0.9m(도면 추정) · 아침 수면 40분 줄어듦 가정" in hero
+          and hero.count('class="sense-unit"') == 2
+          and 'id="hero-sense-note"' in hero and "GenRank 실측은 가중치 w뿐" in hero
+          and "추정치와 가정 예시" in hero and "도면 눈금" in hero)
+    check("v16.6 home #court: single-button 판결 요약 복사 + hidden share button (data-share-when-supported) + feedback + fallback textarea inside #court-next-steps",
+          'id="copy-court-btn"' in court_html and "판결 요약 복사" in court_html
+          and 'id="share-court-btn"' in court_html and 'data-share-when-supported' in court_html
+          and 'id="court-copy-msg"' in court_html and 'id="court-chat-fallback"' in court_html
+          and court_html.find('id="court-next-steps"') < court_html.find('id="copy-court-btn"') < court_html.find('id="court-ledger"'))
+    check("v16.6 app.js: sense units + copy/share functions + result copy button + share sync + fallback text",
+          all(fn in app_js_src for fn in ["function resultChatText", "function courtChatText", "function copyChatText",
+                                           "function shareChatText", "function syncShareButtons", "recommendedBrandName",
+                                           "navigator.share", "data-share-when-supported", "단톡방 문구 복사",
+                                           "단톡방 문구를 복사했어요", "판결 요약을 복사했어요",
+                                           "복사가 안 됐어요. 아래 문구를 길게 눌러 직접 복사해 주세요.",
+                                           "공유 시트로 보내기", "id=\"copy-chat-result\"", "id=\"share-chat-result\""])
+          and "rr.sense =" in app_js_src and "sense-unit" in app_js_src and "sim.hits" in app_js_src)
+    check("v16.6 CSS: sense-unit · hero-sense-note · chat-copy-row · copy-msg · chat-fallback",
+          all(tok in css16 for tok in [".sense-unit {", ".hero-sense-note {", ".chat-copy-row {", ".copy-msg.ok {",
+                                       ".copy-msg.warn {", ".chat-fallback {", ".chat-fallback[hidden]"]))
+    check("v16.6 home #trouble: copy fallback row baked; guide/trouble.html adds 클립보드 복사 차단 row (12 tbody rows)",
+          "단톡방 문구 복사 실패" in home and "복사가 안 됐어요. 아래 문구를 길게 눌러 직접 복사해 주세요." in home
+          and "클립보드 복사 차단" in trouble_txt
+          and (DIST / "guide" / "trouble.html").read_text(encoding="utf-8").count("<tr><td>") == 12)
+
+    pj = ROOT / "docs" / "phone-v166.json"
+    check("docs/phone-v166.json exists", pj.is_file())
     if pj.is_file():
         pjd = json.loads(pj.read_text(encoding="utf-8"))
         els = pjd.get("elements", {})
         need = [".hero-title", "#knock-finding", "#knock-btn", "#knock-cats", "#start-btn", "#hero-plan svg", "#quick-card",
                 "#quick-up", "#quick-left", "#quick-right", "#quick-down"]
-        check("docs/phone-v165.json: 390×844 coords for title, finding, door button, 6-category strip, start button, floor plan, 4-direction card and 4 buttons",
+        check("docs/phone-v166.json: 390×844 coords for title, finding, door button, 6-category strip, start button, floor plan, 4-direction card and 4 buttons",
               pjd.get("width") == 390 and pjd.get("height") == 844 and pjd.get("overflow") == 0
               and all(isinstance(els.get(k), dict) and els[k].get("top") is not None for k in need), list(els))
-        check("docs/phone-v165.json: min tap >= 44px, contrast >= 5.5:1, 4 direction buttons >= 44px high, start button inside 844px",
+        check("docs/phone-v166.json: min tap >= 44px, contrast >= 5.5:1, 4 direction buttons >= 44px high, start button inside 844px",
               (pjd.get("minTapHeight") or 0) >= 44 and (pjd.get("minContrast") or 0) >= 5.5
               and all(els[k]["height"] >= 44 for k in ("#quick-up", "#quick-left", "#quick-right", "#quick-down"))
               and els["#start-btn"]["top"] + els["#start-btn"]["height"] <= 844)
-        check("docs/phone.md quotes the same 390×844 numbers (finding, button, title, strip, start, plan, card) + 52px direction button",
+        check("docs/phone.md quotes the same 390×844 numbers (finding, button, title, strip, start, plan, card) + 52px direction button + v16.6 sense-unit shift 2337.1px",
               all(f"**{els[k]['top']:g}px**" in pt for k in (".hero-title", "#knock-finding", "#knock-btn", "#knock-cats", "#start-btn", "#hero-plan svg", "#quick-card"))
-              and "390×844 실측 좌표표" in pt and "**52px**" in pt)
+              and "390×844 실측 좌표표" in pt and "**52px**" in pt and "v16.6" in pt and "2337.1" in pt)
+    check("docs/phone-v165.json kept as archive", (ROOT / "docs" / "phone-v165.json").is_file())
 
-    shots_v165 = {"v16-5-home-desktop.png": (1280, 800), "v16-5-home-mobile.png": (390, 844),
-                  "v16-5-simulator-3chips.png": (390, 844), "v16-5-swipe-mobile.png": (390, 844),
-                  "v16-5-verdict-receipt.png": (1080, 1350), "v16-5-exported-contract.png": (1080, 1718),
-                  "v16-5-result-nextsteps.png": (1280, 800)}
-    for name, want in shots_v165.items():
+    shots_v166 = {"v16-6-home-desktop.png": (1280, 800), "v16-6-home-mobile.png": (390, 844),
+                  "v16-6-simulator-3chips.png": (390, 844), "v16-6-swipe-mobile.png": (390, 844),
+                  "v16-6-verdict-receipt.png": (1080, 1350), "v16-6-exported-contract.png": (1080, 1718),
+                  "v16-6-result-nextsteps.png": (1280, 800)}
+    for name, want in shots_v166.items():
         sp = ROOT / "docs" / "screenshots" / name
         ok = sp.is_file()
         if ok:
             data = sp.read_bytes()
             w_, h_ = struct.unpack(">II", data[16:24])
             ok = (w_, h_) == want and len(data) > 20000
-        check(f"v16.5 screenshot docs/screenshots/{name} at {want[0]}×{want[1]}", ok)
+        check(f"v16.6 screenshot docs/screenshots/{name} at {want[0]}×{want[1]}", ok)
+    for name in ["v16-5-home-desktop.png", "v16-5-home-mobile.png", "v16-5-simulator-3chips.png",
+                 "v16-5-swipe-mobile.png", "v16-5-verdict-receipt.png", "v16-5-exported-contract.png",
+                 "v16-5-result-nextsteps.png"]:
+        check(f"v16.5 archive screenshot docs/screenshots/{name} kept", (ROOT / "docs" / "screenshots" / name).is_file())
     for name, want in {"v16-4-home-desktop.png": (1280, 800), "v16-4-home-mobile.png": (390, 844),
                        "v16-4-simulator-3chips.png": (390, 844), "v16-4-swipe-mobile.png": (390, 844),
                        "v16-4-verdict-receipt.png": (1080, 1350)}.items():
         sp = ROOT / "docs" / "screenshots" / name
         check(f"v16.4 archive screenshot docs/screenshots/{name} kept", sp.is_file())
 
-    draft_p = ROOT.parents[1] / "tmp" / "genrank-v16-5-desc-draft.txt"
+    draft_p = ROOT.parents[1] / "tmp" / "genrank-v16-6-desc-draft.txt"
     if not draft_p.is_file():
-        draft_p = ROOT / "tmp" / "genrank-v16-5-desc-draft.txt"
+        draft_p = ROOT / "tmp" / "genrank-v16-6-desc-draft.txt"
     if draft_p.is_file():
         d_txt = draft_p.read_text(encoding="utf-8")
-        check("v16.5 description draft is <= 2,000 chars (target 1,850~1,980)", len(d_txt) <= 2000, len(d_txt))
-        check("v16.5 description draft: zero forbidden phrases / zero emoji",
+        check("v16.6 description draft is 1,850~2,000 chars (target 1,850~1,990)", 1850 <= len(d_txt) <= 2000, len(d_txt))
+        check("v16.6 description draft: zero forbidden phrases / zero emoji",
               not any(f in d_txt for f in FORBIDDEN) and not EMOJI_RE.search(d_txt))
-        check("v16.5 description draft carries the restored evidence (API paths, 6-category numbers, meta counts, error lines, flow, 390 numbers)",
-              all(x in d_txt for x in ["390", "2026-12-20", "출처: GenRank.com", "한계", "/runs", "/models", "/categories/{key}/matrix",
-                                       "28회", "67", "66", "28 / 48", "23.9", "0.739", "1071", "1200", "8000", "다음 행동"]) and len(d_txt) >= 1850, len(d_txt))
+        blocks = ["[첫 화면에서 바로]", "[쓴 API 데이터]", "[화면에서 쓴 곳]", "[찾은 것]", "[디자인]", "[안 될 때]",
+                  "[다시 여는 때]", "[써 보는 순서]", "[돌리기]"]
+        check("v16.6 description draft: 9 short block headers in order",
+              all(b in d_txt for b in blocks) and [d_txt.find(b) for b in blocks] == sorted(d_txt.find(b) for b in blocks))
+        check("v16.6 description draft [안 될 때]: quotes the 4 real code strings (empty result · empty candidates · slow 1.2s · 8s fetch fail)",
+              all(x in d_txt for x in ["결과를 만들 답이 없어요. 두 사람의 답이 모두 있어야 결과를 만들 수 있어요.",
+                                       "이 영역은 이번 주 실측 후보가 없어요. 규칙과 반반 분담 계산만으로 정리해요.",
+                                       "GenRank 실측 위험 가중치와 후보를 불러오는 데 시간이 걸리고 있어요. 잠시만 기다려 주세요.",
+                                       "GenRank 실측 후보를 불러오지 못했어요. 응답이 오지 않아요(8초 초과)."]))
+        check("v16.6 description draft carries the key numbers (출처: GenRank.com · 2026-12-20 측정 주 · 수면 용품 0/8 · r 23.9 · HTML 67 · sitemap 66 · 390×844 가로 넘침 0 · #b91c1c · v16.6-20261220-42호)",
+              all(x in d_txt for x in ["출처: GenRank.com", "2026-12-20", "수면 용품 0/8 · r 23.9", "HTML 67 · sitemap 66",
+                                       "390×844 가로 넘침 0", "#b91c1c", "v16.6-20261220-42호", "28/48", "w 0.739",
+                                       "/runs", "/methodology", "/models", "/categories", "/categories/{key}/rankings",
+                                       "matrix", "28회", "단톡방 문구 복사", "판결 요약 복사", "navigator.share"]))
     else:
-        check("v16.5 description draft (workspace tmp/ scratch) not in CI checkout — skipped", True)
+        check("v16.6 description draft (workspace tmp/ scratch) not in CI checkout — skipped", True)
 
     if readme_p.is_file():
         rt2 = readme_p.read_text(encoding="utf-8")
-        check("README v16.5 keeps the v16.4/v16.3 feature record (knock door · 4-direction · 0 label overlap · lights ics · revisit)",
+        check("README v16.6 keeps the v16.4/v16.3 feature record (knock door · 4-direction · 0 label overlap · lights ics · revisit)",
               all(x in rt2 for x in ["똑똑, 방 침범 바로 보기", "절대 안 돼 ×3", "곤란 ×2", "OK ×1", "상관없음 0×",
                                      "밤 10시 55분 소등 전 체크", "banssik.v16.sim", "fx-tag", "plan-pill"]))
 
