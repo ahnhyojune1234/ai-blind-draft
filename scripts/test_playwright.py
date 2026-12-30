@@ -205,6 +205,12 @@ def main() -> int:
           all(len(a["options"]) == 4 and len(a["rules"]) == 3 for a in areas))
     check("content: presets are 8 answers each of 1..4",
           all(len(p["answers"]) == 8 and all(1 <= x <= 4 for x in p["answers"]) for p in content["presets"]))
+    app_src = (DIST / "assets" / "app.js").read_text(encoding="utf-8")
+    check("v16.6 document number: 합의서 문서 번호 uses 제 v16.6- (v16.5 removed)",
+          "var docNo = '제 v16.6-'" in app_src and "v16.5-" not in app_src)
+    check("v16.6 content: every intrusion carries a plan-scale meter + sense unit (도면 추정 · 가정)",
+          all(isinstance(i.get("meter"), (int, float)) and "도면 추정" in i.get("sense", "") and "가정" in i.get("sense", "")
+              for i in content["intrusions"]))
 
     httpd, port = serve(DIST)
     base = f"http://127.0.0.1:{port}"
@@ -271,12 +277,82 @@ def main() -> int:
         check("home: findings section has 5 computed findings + formulas + GenRank source links",
               page.locator("#findings .finding").count() == 5 and page.locator("#findings .finding-formula").count() == 5
               and "48개 중 28개" in page.inner_text("#findings"))
+        # ---- v16.5 숫자 바로 옆 GenRank.com 원본 직링크 (발견 카드 · 시뮬레이터)
+        fin_inline = page.locator("#findings .finding h3 a.num-src, #findings .finding-body a.num-src")
+        check("v16.5 findings: measured numbers are clickable GenRank.com original links right on the number",
+              fin_inline.count() == 29
+              and all(fin_inline.nth(i).get_attribute("href").startswith("https://www.genrank.com/") for i in range(fin_inline.count()))
+              and "0개" in page.locator("#finding-1 h3 a.num-src").first.inner_text(), fin_inline.count())
+        sim_src = page.locator("#hero-summary li a.num-src.sim-src")
+        check("v16.5 hero summary: GenRank.com original link sits right next to each measured weight number",
+              sim_src.count() == 3
+              and all(sim_src.nth(i).get_attribute("href").startswith("https://www.genrank.com/ko-kr/c/") for i in range(3))
+              and "침범 강도 85 × w 0.739 = 62.8" in page.locator("#hero-summary li").first.inner_text()
+              and "수면 용품 원본" in sim_src.first.inner_text(), sim_src.count())
+        note_src = page.locator("#hero-risk-note a.num-src")
+        check("v16.5 hero risk note: each of the 3 measured weights is a GenRank.com original link",
+              note_src.count() == 3
+              and all(note_src.nth(i).get_attribute("href").startswith("https://www.genrank.com/ko-kr/c/") for i in range(3)))
+
+        # ---- v16.6 도면 색 절제 — 무채색 기본 도면 + 침대 1에 닿은 활성 침범만 #b91c1c
+        RED = "rgb(185, 28, 28)"
+        plan_colors = page.evaluate("""() => {
+          const cs = (el, prop) => el ? getComputedStyle(el)[prop] : null;
+          const q = (s) => document.querySelector(s);
+          return {
+            standHit: q('#hero-plan [data-fx=stand]').classList.contains('is-hit'),
+            vacuumHit: q('#hero-plan [data-fx=vacuum]').classList.contains('is-hit'),
+            fanStroke: cs(q('#hero-plan [data-fx=stand] .fx-light'), 'stroke'),
+            fanFill: cs(q('#hero-plan [data-fx=stand] .fx-light'), 'fill'),
+            sleepStroke: cs(q('#hero-plan [data-zone=sleep] .zone-bg.b1'), 'stroke'),
+            bed1Stroke: cs(q('#hero-plan [data-zone=sleep] .plan-obj.b1'), 'stroke'),
+            bed2Stroke: cs(q('#hero-plan [data-zone=sleep] .plan-obj.b2'), 'stroke'),
+            noiseStroke: cs(q('#hero-plan [data-zone=noise] .zone-bg'), 'stroke'),
+            choresStroke: cs(q('#hero-plan [data-zone=chores] .zone-bg'), 'stroke'),
+            tapeFill: cs(q('#hero-plan .fx-tape rect'), 'fill'),
+            chipOnBg: cs(q('#chip-stand'), 'backgroundColor'),
+            chipOnColor: cs(q('#chip-stand'), 'color'),
+            chipOffBg: cs(q('#chip-chicken'), 'backgroundColor'),
+            chipOffBorder: cs(q('#chip-chicken'), 'borderTopColor'),
+            chipOffColor: cs(q('#chip-chicken'), 'color'),
+            sleepTagFill: cs(q('#hero-plan [data-lzone=sleep] .zone-tag rect'), 'fill'),
+            noiseTagFill: cs(q('#hero-plan [data-lzone=noise] .zone-tag rect'), 'fill'),
+            bed1Caption: cs(q('#hero-plan [data-lzone=sleep] .cap-b1'), 'fill'),
+            bed2Caption: cs(q('#hero-plan [data-lzone=sleep] .plan-pill:not(.plan-cap-bed1) .plan-caption'), 'fill'),
+          };
+        }""")
+        check("v16.6 color restraint: default plan is achromatic except 침대 1 hit — red fan/sleep bed1/tape only",
+              plan_colors["standHit"] and plan_colors["vacuumHit"]
+              and plan_colors["fanStroke"] == RED and plan_colors["fanFill"] == "rgba(185, 28, 28, 0.14)"
+              and plan_colors["sleepStroke"] == RED and plan_colors["bed1Stroke"] == RED
+              and plan_colors["bed2Stroke"] == "rgb(24, 24, 22)"
+              and plan_colors["noiseStroke"] == "rgb(110, 107, 100)"
+              and plan_colors["choresStroke"] == "rgb(110, 107, 100)"
+              and plan_colors["tapeFill"] == RED
+              and plan_colors["sleepTagFill"] == RED and plan_colors["noiseTagFill"] == "rgb(74, 71, 65)"
+              and plan_colors["bed1Caption"] == RED, plan_colors)
+        check("v16.6 chip contrast: active #b91c1c + white text (≥5.5:1), inactive paper + dark 2px border",
+              plan_colors["chipOnBg"] == RED and plan_colors["chipOnColor"] == "rgb(255, 255, 255)"
+              and contrast_ratio(plan_colors["chipOnColor"], plan_colors["chipOnBg"]) >= 5.5
+              and plan_colors["chipOffBg"] == "rgb(250, 249, 246)" and plan_colors["chipOffBorder"] == "rgb(110, 107, 100)"
+              and plan_colors["chipOffColor"] == "rgb(24, 24, 22)"
+              and page.eval_on_selector("#chip-chicken", "e => getComputedStyle(e).borderTopWidth") == "2px",
+              (plan_colors["chipOnBg"], plan_colors["chipOffBorder"]))
+        check("v16.6 sense units: summary lines carry plan-scale distance estimates + assumption note; GenRank is w only",
+              "침대 1까지 2.2m(도면 추정) · 다시 잠들기 20분 가정" in page.inner_text("#hero-summary")
+              and "침대 1까지 0.9m(도면 추정) · 아침 수면 40분 줄어듦 가정" in page.inner_text("#hero-summary")
+              and page.locator("#hero-summary .sense-unit").count() == 2
+              and "GenRank 실측은 가중치 w뿐" in page.inner_text("#hero-sense-note")
+              and "추정치와 가정 예시" in page.inner_text("#hero-sense-note")
+              and "도면 눈금" in page.inner_text("#hero-sense-note"))
+        page.wait_for_timeout(50)
         check("home: week tracker shows this week 2026-12-20 and next week 2026-12-27 + refresh workflow",
               "2026-12-20" in page.inner_text("#week") and "2026-12-27" in page.inner_text("#week")
               and "refresh-data.yml" in page.inner_text("#week"))
-        check("home: trouble table lists empty / slow / 8s timeout / link / court ledger states (10 rows)",
-              page.locator("#trouble tbody tr").count() == 10 and "1.2초" in page.inner_text("#trouble")
-              and "8초 타임아웃" in page.inner_text("#trouble") and "판결 장부" in page.inner_text("#trouble"))
+        check("home: trouble table lists empty / slow / 8s timeout / link / court ledger / copy fallback states (11 rows)",
+              page.locator("#trouble tbody tr").count() == 11 and "1.2초" in page.inner_text("#trouble")
+              and "8초 타임아웃" in page.inner_text("#trouble") and "판결 장부" in page.inner_text("#trouble")
+              and "단톡방 문구 복사 실패" in page.inner_text("#trouble"))
         open_box = page.locator("#agree-open").bounding_box()
         score_box = page.locator("#hero-score").bounding_box()
         chips_box = page.locator("#hero-chips .chip-grid").bounding_box()
@@ -329,6 +405,20 @@ def main() -> int:
         rmctx.close()
         page.evaluate("window.scrollTo(0, 0)")
         page.wait_for_timeout(80)
+        # ---- v16.5 문 버튼 바로 아래: 6개 카테고리 미니 요약 (숫자가 GenRank.com 원본 직링크) + 바로 이동 링크
+        cat_links = page.locator("#knock-cats a[target=_blank]")
+        check("v16.5 knock-cats: 6 category measured-r links right under the door button + direct jump links",
+              page.locator("#knock-cats").is_visible() and cat_links.count() == 6
+              and all(cat_links.nth(i).get_attribute("href").startswith("https://www.genrank.com/ko-kr/c/") for i in range(6))
+              and page.locator("#knock-cats a[href='#data']").count() == 1
+              and page.locator("#knock-cats a[href='#start']").count() == 1
+              and "6개 카테고리 실측 위험 r" in page.inner_text("#knock-cats")
+              and "23.9" in page.inner_text("#knock-cats") and "16.8" in page.inner_text("#knock-cats"), cat_links.count())
+        cat_box = page.locator("#knock-cats").bounding_box()
+        btn_box = page.locator("#knock-btn").bounding_box()
+        check("v16.5 knock-cats: sits directly below the door button, above the hero title",
+              0 <= cat_box["y"] - (btn_box["y"] + btn_box["height"]) <= 40 and cat_box["y"] < title_box["y"],
+              (btn_box, cat_box, title_box))
 
         # ---- v16.3 10초 방 침범 시뮬레이터
         check("sim: 6 intrusion chips with Korean labels",
@@ -359,6 +449,9 @@ def main() -> int:
               and "새벽 2시 치킨" in page.inner_text("#hero-summary") and page.locator("#hero-clause-list li").count() == 3)
         check("sim: summary and clause count update immediately",
               page.inner_text("#hero-summary") != first_summary and "3개" in page.inner_text(".hero-clause-kicker"))
+        check("v16.6 sense units: 새벽 2시 치킨 line adds 도면 추정 2.8m + 냄새로 15분 가정",
+              "침대 1까지 2.8m(도면 추정) · 냄새로 다시 잠들기 15분 가정" in page.inner_text("#hero-summary")
+              and page.locator("#hero-summary .sense-unit").count() == 3)
         page.click("#chip-chicken")
         page.wait_for_timeout(60)
         check("sim: toggling 치킨 off returns to 51 and ×2 tape",
@@ -557,6 +650,16 @@ def main() -> int:
         check("labels: 침대 1 caption hides under the caution tape and returns when tape is off",
               page.locator("#hero-plan .plan-cap-bed1.is-off").count() == 1
               and "침대 1 충돌" in page.text_content("#tape-bed1-text"))
+        check("v16.6 color restraint: active fx that do not reach 침대 1 (친구·라면) stay neutral gray; hit fx (영상·치킨) are red",
+              page.eval_on_selector("#hero-plan [data-fx=friends]", "e => e.classList.contains('is-on') && !e.classList.contains('is-hit')")
+              and page.eval_on_selector("#hero-plan [data-fx=ramyeon]", "e => e.classList.contains('is-on') && !e.classList.contains('is-hit')")
+              and page.eval_on_selector("#hero-plan [data-fx=friends] .fx-person circle", "e => getComputedStyle(e).stroke") == "rgb(110, 107, 100)"
+              and page.eval_on_selector("#hero-plan [data-fx=ramyeon] .fx-vent", "e => getComputedStyle(e).stroke") == "rgb(110, 107, 100)"
+              and page.eval_on_selector("#hero-plan [data-fx=video] .fx-wave", "e => getComputedStyle(e).stroke") == RED
+              and page.eval_on_selector("#hero-plan [data-fx=chicken] .fx-smell", "e => getComputedStyle(e).stroke") == RED
+              and page.eval_on_selector("#hero-plan [data-fx-tag=friends]", "e => e.classList.contains('is-on') && !e.classList.contains('is-hit')")
+              and page.eval_on_selector("#hero-plan [data-fx-tag=video]", "e => e.classList.contains('is-hit')")
+              and page.eval_on_selector("#hero-plan [data-zone=sleep] .plan-obj.b2", "e => getComputedStyle(e).stroke") == "rgb(24, 24, 22)")
         page.click("#chip-reset")
         page.wait_for_timeout(100)
         check("labels: 모두 끄기 → 42, caption 침대 1 visible again, fx tag pills all off",
@@ -624,7 +727,8 @@ def main() -> int:
         check("share: clipboard holds the same link", clip == share_link)
 
         # ---- roommate opens the link in a fresh context (B)
-        rctx = browser.new_context(viewport={"width": 1280, "height": 800}, accept_downloads=True, locale="ko-KR")
+        rctx = browser.new_context(viewport={"width": 1280, "height": 800}, accept_downloads=True, locale="ko-KR",
+                                   permissions=["clipboard-read", "clipboard-write"])
         rpage = rctx.new_page()
         rerrs = attach_errors(rpage)
         rpage.goto(share_link, wait_until="networkidle")
@@ -700,6 +804,31 @@ def main() -> int:
               and rpage.locator(".cand .src-link").first.inner_text().strip() == "GenRank.com 원본 ↗")
         check("result: candidate GenRank links point to genrank.com",
               rpage.locator(".cand .src-link").first.get_attribute("href").startswith("https://www.genrank.com/"))
+        # ---- v16.5 결과 버튼 바로 아래 다음 행동 3단계
+        ns_gap = rpage.evaluate("() => { const a=document.querySelector('.actions').getBoundingClientRect(); const n=document.querySelector('#next-steps').getBoundingClientRect(); return Math.round(n.top - a.bottom); }")
+        check("v16.5 result: next action 3 steps right under the PNG/.ics buttons",
+              rpage.locator("#next-steps").count() == 1 and rpage.locator("#next-steps ol li").count() == 3
+              and "결과를 받은 다음 행동 3단계" in rpage.inner_text("#next-steps")
+              and "합의서 PNG 저장" in rpage.inner_text("#next-steps")
+              and "당번·재점검 .ics 저장" in rpage.inner_text("#next-steps")
+              and "이번 달 체크판에 저장" in rpage.inner_text("#next-steps")
+              and rpage.locator("#next-steps a[href='#court']").count() == 1 and 0 <= ns_gap <= 60, ns_gap)
+        # ---- v16.6 단톡방 문구 복사 원버튼
+        check("v16.6 result: single-button 단톡방 문구 복사 sits inside #next-steps; share button hidden without navigator.share",
+              rpage.locator("#next-steps #copy-chat-result").count() == 1
+              and rpage.inner_text("#copy-chat-result").strip() == "단톡방 문구 복사"
+              and rpage.locator("#next-steps #copy-chat-btn, #next-steps [data-action=copy-chat]").count() == 1
+              and rpage.locator("#copy-chat-result").bounding_box()["height"] >= 44
+              and rpage.evaluate("document.getElementById('share-chat-result').hidden") is True)
+        rpage.click("#copy-chat-result")
+        rpage.wait_for_selector("#copy-chat-msg.ok", timeout=4000)
+        result_clip = rpage.evaluate("navigator.clipboard.readText()")
+        check("v16.6 result: clipboard holds the group-chat summary (score 42 · 3 areas · 합의 1순위 · link) + clear feedback",
+              "단톡방 문구를 복사했어요" in rpage.inner_text("#copy-chat-msg")
+              and "[반씩 살기 · 방 규칙 합의서]" in result_clip and "싸움 위험 지수 42 / 100" in result_clip
+              and "부딪히는 3곳: 수면, 빨래·쓰레기, 소음" in result_clip and "합의 1순위: 수면 → 템퍼" in result_clip
+              and "측정 주 2026-12-20 · 출처: GenRank.com" in result_clip and "#me=v1." in result_clip,
+              (result_clip[:200], rpage.inner_text("#copy-chat-msg")))
         sleep_cand_names = [rpage.locator('#area-sleep .cand-name').nth(i).inner_text().strip() for i in range(3)]
         sleep_cat = next(c for c in snap["categories"] if c["key"] == "products-health-sleep")
         check("result: sleep candidates = GenRank 수면 용품 top 3",
@@ -1091,10 +1220,11 @@ def main() -> int:
               and "싸움 위험 지수" in guide and "실측 위험 가중치" in guide)
         page.goto(base + "/guide/trouble.html", wait_until="networkidle")
         trouble = page.inner_text(".doc")
-        check("trouble page: lists empty / slow / 8s timeout / link / storage / court-ledger states with code locations",
+        check("trouble page: lists empty / slow / 8s timeout / link / storage / court-ledger / clipboard states with code locations",
               "안 될 때 화면에 나오는 말" in page.inner_text("h1") and "빈 결과" in trouble and "느린 응답 (1.2초)" in trouble
               and "8초 타임아웃" in trouble and "localStorage 차단" in trouble and "판결 장부 손상" in trouble
-              and page.locator(".trouble-table tbody tr").count() == 11)
+              and "클립보드 복사 차단" in trouble
+              and page.locator(".trouble-table tbody tr").count() == 12)
         page.goto(base + "/404.html", wait_until="networkidle")
         check("404 page: Korean guidance + home link",
               "페이지를 찾을 수 없어요" in page.inner_text("h1") and page.locator('a[href="/ai-blind-draft/index.html"]').count() >= 1)
@@ -1219,7 +1349,8 @@ def main() -> int:
         # J. v16.3 10초 갈등 판결소 + 판결 영수증 PNG + localStorage 판결 장부
         # ============================================================
         ctmp = Path(tempfile.mkdtemp(prefix="bs-court-"))
-        cctx = browser.new_context(viewport={"width": 1280, "height": 800}, accept_downloads=True, locale="ko-KR")
+        cctx = browser.new_context(viewport={"width": 1280, "height": 800}, accept_downloads=True, locale="ko-KR",
+                                   permissions=["clipboard-read", "clipboard-write"])
         cp = cctx.new_page()
         cerrs = attach_errors(cp)
         cp.goto(base + "/index.html", wait_until="networkidle")
@@ -1245,6 +1376,28 @@ def main() -> int:
               and "5주 내내 1위 컬리 (Kurly)" in ev0 and cp.locator("#court-evidence li").count() == 3)
         check("court: static GenRank source link points to genrank.com",
               cp.locator("#court-verdict .court-source a").get_attribute("href").startswith("https://www.genrank.com/"))
+        # ---- v16.5 판결 영수증 버튼 바로 아래 다음 행동 3단계
+        cns_gap = cp.evaluate("() => { const a=document.querySelector('#court-actions, .court-actions').getBoundingClientRect(); const n=document.querySelector('#court-next-steps').getBoundingClientRect(); return Math.round(n.top - a.bottom); }")
+        check("v16.5 court: next action 3 steps right under the verdict receipt PNG button",
+              cp.locator("#court-next-steps").count() == 1 and cp.locator("#court-next-steps ol li").count() == 3
+              and "판결 영수증을 받은 뒤 다음 행동 3단계" in cp.inner_text("#court-next-steps")
+              and "판결 영수증 PNG 저장" in cp.inner_text("#court-next-steps")
+              and "이번 달 판결 장부 확인" in cp.inner_text("#court-next-steps")
+              and cp.locator("#court-next-steps a[href='#start']").count() == 1 and 0 <= cns_gap <= 120, cns_gap)
+        # ---- v16.6 판결 요약 복사 원버튼
+        check("v16.6 court: 판결 요약 복사 one button (≥44px) sits inside #court-next-steps",
+              cp.locator("#court-next-steps #copy-court-btn").count() == 1
+              and cp.inner_text("#copy-court-btn").strip() == "판결 요약 복사"
+              and cp.locator("#copy-court-btn").bounding_box()["height"] >= 44)
+        cp.click("#copy-court-btn")
+        cp.wait_for_selector("#court-copy-msg.ok", timeout=4000)
+        court_clip = cp.evaluate("navigator.clipboard.readText()")
+        check("v16.6 court: clipboard holds verdict, next action, 추천 합의 조항, evidence, week + feedback",
+              "판결 요약을 복사했어요" in cp.inner_text("#court-copy-msg")
+              and "[반씩 살기 · 10초 갈등 판결소]" in court_clip and "판결:" in court_clip
+              and "양보:" in court_clip and "다음 행동:" in court_clip and "추천 합의 조항:" in court_clip
+              and "근거:" in court_clip and "출처: GenRank.com · 측정 주 2026-12-20" in court_clip,
+              (court_clip[:200], cp.inner_text("#court-copy-msg")))
 
         # sleep case (high measured risk r 23.9) — A wins, B yields today
         cp.click("#court-case-sleep")
@@ -1444,6 +1597,61 @@ def main() -> int:
         gctx.close()
 
         # ============================================================
+        # K. v16.6 단톡방 문구 — navigator.share 지원 시 공유 버튼 + 클립보드 차단 시 수동 복사칸
+        # ============================================================
+        share_ctx = browser.new_context(viewport={"width": 1280, "height": 800}, locale="ko-KR")
+        share_ctx.add_init_script("Object.defineProperty(navigator,'share',{value:function(d){window.__shared=d; return Promise.resolve();}, configurable:true});")
+        sp2 = share_ctx.new_page()
+        sp2.goto(base + "/index.html#demo=owl", wait_until="networkidle")
+        sp2.wait_for_selector("#result-view", timeout=6000)
+        sp2.wait_for_timeout(200)
+        check("v16.6 share: 공유 시트로 보내기 is revealed only when navigator.share exists",
+              sp2.evaluate("document.getElementById('share-chat-result').hidden") is False
+              and sp2.inner_text("#share-chat-result").strip() == "공유 시트로 보내기")
+        sp2.click("#share-chat-result")
+        sp2.wait_for_timeout(200)
+        shared = sp2.evaluate("window.__shared || null")
+        check("v16.6 share: navigator.share receives the same 단톡방 문구 and shows shared feedback",
+              bool(shared) and shared.get("title") == "반씩 살기" and "[반씩 살기 · 방 규칙 합의서]" in shared.get("text", "")
+              and "공유 시트로 보냈어요." in sp2.inner_text("#copy-chat-msg"), shared)
+        load(sp2, base + "/index.html#court")
+        sp2.wait_for_timeout(250)
+        check("v16.6 court: 판결 요약 복사 + 공유 버튼 revealed with navigator.share",
+              sp2.locator("#court-next-steps #copy-court-btn").count() == 1
+              and sp2.inner_text("#copy-court-btn").strip() == "판결 요약 복사"
+              and sp2.evaluate("document.getElementById('share-court-btn').hidden") is False)
+        sp2.click("#share-court-btn")
+        sp2.wait_for_timeout(200)
+        cshared = sp2.evaluate("window.__shared || null")
+        check("v16.6 court share: navigator.share receives the court verdict summary",
+              bool(cshared) and "[반씩 살기 · 10초 갈등 판결소]" in cshared.get("text", "")
+              and "판결:" in cshared.get("text", "") and "추천 합의 조항:" in cshared.get("text", ""), cshared)
+        share_ctx.close()
+
+        fb_ctx = browser.new_context(viewport={"width": 1280, "height": 800}, locale="ko-KR")
+        fb_ctx.add_init_script("Object.defineProperty(navigator,'clipboard',{value:{writeText:function(){return Promise.reject(new Error('denied'));}}, configurable:true}); document.execCommand=function(){return false;};")
+        fp = fb_ctx.new_page()
+        fp.goto(base + "/index.html#demo=owl", wait_until="networkidle")
+        fp.wait_for_selector("#result-view", timeout=6000)
+        fp.wait_for_timeout(200)
+        fp.click("#copy-chat-result")
+        fp.wait_for_timeout(300)
+        check("v16.6 copy fallback: blocked clipboard shows a clear warning + readable manual-copy textarea",
+              fp.inner_text("#copy-chat-msg").strip() == "복사가 안 됐어요. 아래 문구를 길게 눌러 직접 복사해 주세요."
+              and "warn" in (fp.get_attribute("#copy-chat-msg", "class") or "")
+              and fp.evaluate("!document.getElementById('chat-fallback').hidden")
+              and "[반씩 살기 · 방 규칙 합의서]" in fp.input_value("#chat-fallback"))
+        load(fp, base + "/index.html#court")
+        fp.wait_for_timeout(250)
+        fp.click("#copy-court-btn")
+        fp.wait_for_timeout(300)
+        check("v16.6 copy fallback: court 판결 요약 also falls back to a manual-copy textarea",
+              fp.inner_text("#court-copy-msg").strip() == "복사가 안 됐어요. 아래 문구를 길게 눌러 직접 복사해 주세요."
+              and fp.evaluate("!document.getElementById('court-chat-fallback').hidden")
+              and "판결:" in fp.input_value("#court-chat-fallback"))
+        fb_ctx.close()
+
+        # ============================================================
         # I. Mobile 390×844
         # ============================================================
         mctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=1,
@@ -1491,6 +1699,11 @@ def main() -> int:
               mp.inner_text("#hero-score").strip() == "51" and mp.text_content("#tape-bed1-text") == "침대 1 충돌 ×2"
               and all(mp.locator("#hero-chips .chip").nth(i).bounding_box()["height"] >= 44 for i in range(6))
               and all(mp.locator("#hero-chips .chip").nth(i).bounding_box()["width"] >= 44 for i in range(6)))
+        check("mobile home v16.6: sense units + red-only-on-hit plan render at 390px",
+              mp.locator("#hero-summary .sense-unit").count() == 2
+              and "침대 1까지 2.2m(도면 추정)" in mp.inner_text("#hero-summary")
+              and mp.eval_on_selector("#hero-plan [data-fx=stand] .fx-light", "e => getComputedStyle(e).stroke") == "rgb(185, 28, 28)"
+              and mp.eval_on_selector("#hero-plan [data-zone=sleep] .plan-obj.b2", "e => getComputedStyle(e).stroke") == "rgb(24, 24, 22)")
         mp.locator("#preset-clean").tap()
         mp.wait_for_timeout(120)
         check("mobile home: tapping 깔끔주의 with default chips → 41, hot zones sleep/clean/noise",
@@ -1524,6 +1737,8 @@ def main() -> int:
         no_overflow(mp, "mobile court section")
         check("mobile court: case/side/situation chips ≥ 44px",
               all(mp.locator("#court .chip").nth(i).bounding_box()["height"] >= 44 for i in range(mp.locator("#court .chip").count())))
+        check("mobile court v16.6: 판결 요약 복사 button visible and ≥ 44px",
+              mp.locator("#copy-court-btn").is_visible() and mp.locator("#copy-court-btn").bounding_box()["height"] >= 44)
         mp.locator("#court-case-sleep").tap()
         mp.wait_for_timeout(120)
         check("mobile court: tapping 수면 소음·조명 renders high-risk verdict r 23.9",
@@ -1566,6 +1781,8 @@ def main() -> int:
               mp.inner_text("#verdict-score").strip() == "42" and mp.locator(".cand").count() == 9)
         check("mobile result: action buttons ≥ 44px",
               all(mp.locator(".actions .btn").nth(i).bounding_box()["height"] >= 44 for i in range(mp.locator(".actions .btn").count())))
+        check("mobile result v16.6: 단톡방 문구 복사 button visible and ≥ 44px",
+              mp.locator("#copy-chat-result").is_visible() and mp.locator("#copy-chat-result").bounding_box()["height"] >= 44)
         # open more areas details on mobile
         mp.locator("details.more-areas summary").click()
         mp.wait_for_timeout(100)

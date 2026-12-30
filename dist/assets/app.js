@@ -432,7 +432,7 @@
     for (var i = 0; i < pair.items.length; i++) {
       var it = pair.items[i];
       var r = { id: it.area.id, idx: i, area: it.area, nav: it.area.nav, hazard: it.weighted, dist: it.dist,
-                w: it.w, line: it.line, summary: it.line, chips: [] };
+                w: it.w, line: it.line, summary: it.line, sense: '', chips: [] };
       rows.push(r); byId[r.id] = r;
     }
     var active = activeIntrusions();
@@ -445,7 +445,7 @@
       var mult = Number(app.fx[ch.id]) || 1;
       var add = ch.c * mult * w;
       row.hazard += add;
-      row.chips.push({ id: ch.id, label: ch.label, c: ch.c, mult: mult, add: add, line: ch.line, tape: ch.tape || '' });
+      row.chips.push({ id: ch.id, label: ch.label, c: ch.c, mult: mult, add: add, line: ch.line, tape: ch.tape || '', sense: ch.sense || '' });
       extraW += w; extraNum += add;
     }
     var wsum = 0, num = 0;
@@ -459,6 +459,8 @@
         var parts = [];
         for (var q = 0; q < rr.chips.length; q++) parts.push(rr.chips[q].line);
         rr.summary = parts.join(' / ') + ' · ' + simChipText(rr.chips, rr.w);
+        // v16.6 — 도면 눈금 기준 체감 단위(추정 거리 · 방해 시간 가정 예시). GenRank 실측은 w뿐이에요.
+        rr.sense = rr.chips.map(function (cc) { return cc.sense; }).filter(Boolean).join(' / ');
       }
     }
     var sorted = rows.slice().sort(function (x, y) { return (y.hazard - x.hazard) || (x.idx - y.idx); });
@@ -472,12 +474,22 @@
              hits: hits, hitCount: hits.length, active: active, tapeText: tapeText };
   }
 
+  function areaSourceLink(areaId) {
+    // v16.5 — clickable GenRank.com original link right next to the measured weight number.
+    var ra = riskOf(areaId);
+    if (!ra || !ra.gr_url) return '';
+    var nm = ra.cat_name || 'GenRank.com';
+    return ' <a class="num-src sim-src" href="' + esc(ra.gr_url) + '" target="_blank" rel="noopener" title="' + esc(nm + ' GenRank.com 원본') + '">' + esc(nm) + ' 원본 <span aria-hidden="true">↗</span></a>';
+  }
+
   function simSummaryHtml(top) {
     return top.map(function (r) {
       var strong = !!r.strong;
+      // v16.6 — 도면 기준 추정 거리·가정 시간을 한 줄 아래에 따로 표기 (실측 w와 섞지 않음)
+      var sense = r.sense ? '<span class="sense-unit">' + esc(r.sense) + '</span>' : '';
       return '<li class="' + (strong ? 'is-strong' : 'is-mild') + '">' +
         '<span class="tag ' + (strong ? 'tag-hot' : 'tag-mute') + '">' + esc(r.nav) + '</span>' +
-        '<span class="sum-line">' + esc(r.summary) + '</span></li>';
+        '<span class="sum-line">' + esc(r.summary) + areaSourceLink(r.area.id) + sense + '</span></li>';
     }).join('');
   }
 
@@ -510,8 +522,17 @@
     if (sumEl) sumEl.innerHTML = simSummaryHtml(sim.top);
     if (openEl) openEl.setAttribute('href', '#demo=' + preset.id);
     if (noteEl) {
-      noteEl.textContent = '이 샘플의 싸움 위험 1~3순위는 GenRank 실측 위험 가중치로 계산했어요 — ' +
-        sim.top.map(function (t) { return t.nav + ' w ' + t.w.toFixed(2); }).join(' · ') + ' · 측정 주 ' + (META.week || '');
+      var noteParts = sim.top.map(function (t) {
+        var ra = riskOf(t.area.id);
+        var txt = t.nav + ' w ' + t.w.toFixed(2);
+        if (ra && ra.gr_url) {
+          return '<a class="num-src" href="' + esc(ra.gr_url) + '" target="_blank" rel="noopener" title="' +
+            esc((ra.cat_name || '') + ' GenRank.com 원본') + '">' + esc(txt) + ' <span aria-hidden="true">↗</span></a>';
+        }
+        return esc(txt);
+      });
+      noteEl.innerHTML = '이 샘플의 싸움 위험 1~3순위는 GenRank 실측 위험 가중치로 계산했어요 — ' +
+        noteParts.join(' · ') + ' · 측정 주 ' + esc(META.week || '');
     }
     if (simNote) {
       simNote.innerHTML = '기본 <strong id="hero-base-score">' + sim.baseScore + '</strong> · 침범 <span id="hero-active-count">' +
@@ -524,16 +545,31 @@
     if (plan) {
       var onIds = {};
       for (var a = 0; a < sim.active.length; a++) onIds[sim.active[a].id] = true;
+      // v16.6 — 붉은색(is-hit)은 침대 1에 닿은 활성 침범(hits)의 파동·부채꼴·냄새에만. 나머지 활성 fx는 무채색.
+      var hitIds = {};
+      for (var hh = 0; hh < sim.hits.length; hh++) hitIds[sim.hits[hh].id] = true;
       var fxs = plan.querySelectorAll('[data-fx]');
-      for (var f = 0; f < fxs.length; f++) fxs[f].classList.toggle('is-on', !!onIds[fxs[f].getAttribute('data-fx')]);
+      for (var f = 0; f < fxs.length; f++) {
+        var fid = fxs[f].getAttribute('data-fx');
+        var fon = !!onIds[fid];
+        fxs[f].classList.toggle('is-on', fon);
+        fxs[f].classList.toggle('is-hit', fon && !!hitIds[fid]);
+      }
       var ftags = plan.querySelectorAll('[data-fx-tag]');
-      for (var tg = 0; tg < ftags.length; tg++) ftags[tg].classList.toggle('is-on', !!onIds[ftags[tg].getAttribute('data-fx-tag')]);
+      for (var tg = 0; tg < ftags.length; tg++) {
+        var tid = ftags[tg].getAttribute('data-fx-tag');
+        var ton = !!onIds[tid];
+        ftags[tg].classList.toggle('is-on', ton);
+        ftags[tg].classList.toggle('is-hit', ton && !!hitIds[tid]);
+      }
       var tape = document.getElementById('tape-bed1');
       var tapeText = document.getElementById('tape-bed1-text');
       if (tape) tape.classList.toggle('is-on', sim.hitCount > 0);
       if (tapeText) tapeText.textContent = sim.tapeText || '침대 1 충돌';
       var sleepZone = plan.querySelector('[data-zone="sleep"]');
       if (sleepZone) sleepZone.classList.toggle('is-invaded', sim.hitCount > 0);
+      var sleepLabel = plan.querySelector('[data-lzone="sleep"]');
+      if (sleepLabel) sleepLabel.classList.toggle('is-invaded', sim.hitCount > 0);
       var bedCap = plan.querySelector('.plan-cap-bed1');
       if (bedCap) bedCap.classList.toggle('is-off', sim.hitCount > 0);
     }
@@ -780,6 +816,8 @@
       var a = act.getAttribute('data-action');
       if (a === 'court-save') { saveCourtVerdict(); return; }
       if (a === 'court-ledger-reset') { courtLedgerReset(); return; }
+      if (a === 'copy-court') { copyChatText('court'); return; }
+      if (a === 'share-court') { shareChatText('court'); return; }
     }
   }
 
@@ -825,6 +863,7 @@
         '<div class="stage-head"><a class="brand-mini" href="#home">← 첫 화면</a>' +
         '<span class="stage-tag">' + esc(stageTag()) + '</span></div>' +
         inner + '</div>';
+      syncShareButtons();
       if (app._lastStage !== app.stage) {
         app._lastStage = app.stage;
         try { window.scrollTo(0, 0); } catch (e) { /* ignore */ }
@@ -1096,6 +1135,20 @@
       '<button type="button" class="btn" data-action="save-board" id="save-board">이번 달 체크판에 저장</button>' +
       '</div>' +
       '<p class="save-msg" id="save-msg" role="status" aria-live="polite"></p>' +
+      '<div class="next-steps" id="next-steps">' +
+      '<p class="next-kicker">결과를 받은 다음 행동 3단계</p>' +
+      '<ol class="next-list">' +
+      '<li><strong>합의서 PNG 저장</strong> → 룸메에게 단톡·메시지로 보내 서명 이름을 같이 확인해요.</li>' +
+      '<li><strong>당번·재점검 .ics 저장</strong> → 휴대폰 캘린더에 추가하면 8주 당번, 1개월 뒤 재점검, 밤 10시 55분 소등 전 체크가 알려 줘요.</li>' +
+      '<li><strong>이번 달 체크판에 저장</strong> → 입주 후 매주 체크하고, 싸울 때는 <a href="#court">10초 갈등 판결소</a>에서 판결 영수증을 받아요.</li>' +
+      '</ol>' +
+      '<div class="chat-copy-row">' +
+      '<button type="button" class="btn btn-primary" data-action="copy-chat" id="copy-chat-result">단톡방 문구 복사</button>' +
+      '<button type="button" class="btn btn-quiet" data-action="share-chat" id="share-chat-result" data-share-when-supported hidden>공유 시트로 보내기</button>' +
+      '</div>' +
+      '<p class="copy-msg" id="copy-chat-msg" role="status" aria-live="polite"></p>' +
+      '<textarea class="chat-fallback" id="chat-fallback" readonly hidden aria-label="단톡방 문구"></textarea>' +
+      '</div>' +
       '<div class="contract-preview"><h2>합의서 미리보기</h2>' +
       '<canvas id="contract-canvas" width="1080" height="1500" aria-label="서명란 있는 방 규칙 합의서 미리보기"></canvas>' +
       '<p class="small">아래 [합의서 PNG 저장]을 누르면 이 이미지를 파일로 받아요. 서명란에 두 사람의 이름이 들어가요.</p></div>' +
@@ -1310,7 +1363,7 @@
     var n1 = (app.names.a || '룸메').trim() || '룸메';
     var n2 = (app.names.b || '나').trim() || '나';
     var week = (app.snapshot && app.snapshot.week_start) || META.week || '';
-    var docNo = '제 v16.3-' + String(week).replace(/-/g, '') + '-' + score + '호';
+    var docNo = '제 v16.6-' + String(week).replace(/-/g, '') + '-' + score + '호';
     var y = 64;
 
     // top header row + thick ink rule + document number
@@ -2123,6 +2176,10 @@
     if (act === 'start-b') { startQuiz('B', app.quizContext || 'shared'); return; }
     if (act === 'same-device') { startQuiz('B', 'same-device'); return; }
     if (act === 'copy-link') { copyShareLink(); return; }
+    if (act === 'copy-chat') { copyChatText('result'); return; }
+    if (act === 'share-chat') { shareChatText('result'); return; }
+    if (act === 'copy-court') { copyChatText('court'); return; }
+    if (act === 'share-court') { shareChatText('court'); return; }
     if (act === 'retry-data') { loadSnapshot(); return; }
     if (act === 'save-png') { saveContractPng(); return; }
     if (act === 'save-ics-duty') { saveDutyIcs(app.names, app.me, app.you); return; }
@@ -2216,6 +2273,120 @@
     } else fallback();
   }
 
+  /* ------------------------------------------------------------ v16.6 단톡방 문구 복사 · 공유 시트 */
+  function recommendedBrandName(area) {
+    if (!area || !area.category || !app.snapshot || !app.snapshot.categories) return '';
+    var cat = categoryOf(area);
+    var rk = catRisk(area.category);
+    if (!cat || !rk || rk.recommend_rank == null) return '';
+    for (var i = 0; i < cat.brands.length; i++) {
+      if (cat.brands[i].rank === rk.recommend_rank) return cat.brands[i].name;
+    }
+    return '';
+  }
+
+  function resultChatText(pair) {
+    var a = (app.names && app.names.a) || '룸메';
+    var b = (app.names && app.names.b) || '나';
+    var lines = [];
+    lines.push('[반씩 살기 · 방 규칙 합의서]');
+    lines.push('서명 1 ' + a + ' · 서명 2 ' + b);
+    lines.push('싸움 위험 지수 ' + pair.score + ' / 100 · ' + pair.band);
+    lines.push('부딪히는 3곳: ' + pair.top.map(function (it) { return it.area.nav; }).join(', '));
+    var recs = [];
+    for (var i = 0; i < pair.top.length; i++) {
+      var rec = recommendedBrandName(pair.top[i].area);
+      if (rec) recs.push(pair.top[i].area.nav + ' → ' + rec);
+    }
+    if (recs.length) lines.push('합의 1순위: ' + recs.join(' / '));
+    lines.push('측정 주 ' + currentWeek() + ' · 출처: GenRank.com');
+    if (location.hash && location.hash.indexOf('#') === 0 && location.hash.length > 1) {
+      lines.push('합의서 보기: ' + location.origin + location.pathname + location.hash);
+    }
+    lines.push('합의서 PNG와 .ics를 같이 확인해 줘.');
+    return lines.join('\n');
+  }
+
+  function courtChatText() {
+    var c = courtCase(app.court.caseId);
+    if (!c) return '';
+    var v = courtVerdict(c, app.court.side, app.court.situation);
+    var lines = [];
+    lines.push('[반씩 살기 · 10초 갈등 판결소]');
+    lines.push('사건: ' + c.label + ' · 주장: ' + v.claimant + '가 더 양보하기 억울 · 상황: ' + situationLabel(app.court.situation));
+    lines.push('판결: ' + v.headline);
+    lines.push('양보: ' + v.decision);
+    lines.push('다음 행동: ' + v.action);
+    lines.push('추천 합의 조항: ' + c.rule);
+    if (c.facts && c.facts.length) lines.push('근거: ' + c.facts[0]);
+    lines.push('출처: GenRank.com · 측정 주 ' + (c.week || currentWeek()));
+    return lines.join('\n');
+  }
+
+  function setCopyMsg(elId, text, warn) {
+    var el = document.getElementById(elId);
+    if (!el) return;
+    el.className = 'copy-msg ' + (warn ? 'warn' : 'ok');
+    el.textContent = text;
+  }
+
+  function chatTextFor(kind) {
+    if (kind === 'court') return courtChatText();
+    var pair = currentPair();
+    return pair ? resultChatText(pair) : '';
+  }
+
+  function copyChatText(kind) {
+    var isCourt = kind === 'court';
+    var text = chatTextFor(kind);
+    if (!text) return;
+    var msgId = isCourt ? 'court-copy-msg' : 'copy-chat-msg';
+    var fbId = isCourt ? 'court-chat-fallback' : 'chat-fallback';
+    var fb = document.getElementById(fbId);
+    function ok() {
+      var okText = isCourt
+        ? '판결 요약을 복사했어요. 단톡방·스토리에 그대로 붙여넣으면 돼요. (' + text.length + '자)'
+        : '단톡방 문구를 복사했어요. 카카오톡·문자에 그대로 붙여넣으면 돼요. (' + text.length + '자)';
+      setCopyMsg(msgId, okText, false);
+      if (fb) fb.hidden = true;
+      syncShareButtons();
+    }
+    function fallback() {
+      try {
+        if (fb) { fb.value = text; fb.hidden = false; fb.focus(); fb.select(); try { fb.setSelectionRange(0, text.length); } catch (e0) { /* ignore */ } }
+        var done = fb && document.execCommand && document.execCommand('copy');
+        if (done) { ok(); return; }
+      } catch (e) { /* ignore */ }
+      setCopyMsg(msgId, '복사가 안 됐어요. 아래 문구를 길게 눌러 직접 복사해 주세요.', true);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(ok).catch(fallback);
+    } else fallback();
+  }
+
+  function shareChatText(kind) {
+    if (typeof navigator.share !== 'function') return;
+    var isCourt = kind === 'court';
+    var text = chatTextFor(kind);
+    if (!text) return;
+    var msgId = isCourt ? 'court-copy-msg' : 'copy-chat-msg';
+    try {
+      var p = navigator.share({ title: '반씩 살기', text: text });
+      if (p && p.then) {
+        p.then(function () { setCopyMsg(msgId, '공유 시트로 보냈어요.', false); })
+         .catch(function () { setCopyMsg(msgId, '공유 시트를 열지 못했어요. 문구 복사로 보내 주세요.', true); });
+      }
+    } catch (e) {
+      setCopyMsg(msgId, '공유 시트를 열지 못했어요. 문구 복사로 보내 주세요.', true);
+    }
+  }
+
+  function syncShareButtons() {
+    var supported = typeof navigator.share === 'function';
+    var btns = document.querySelectorAll('[data-share-when-supported]');
+    for (var i = 0; i < btns.length; i++) btns[i].hidden = !supported;
+  }
+
   /* ------------------------------------------------------------ boot */
   if (appEl) {
     appEl.addEventListener('click', onClick);
@@ -2233,6 +2404,7 @@
     if (rn > 0) { app.fx = restoredSim.fx; app.quick = restoredSim.quick; app.simRestored = true; }
   }
   initQuickSwipe();
+  syncShareButtons();
   route();
   applyHeroPreset(app.heroPreset);
   initCourt();

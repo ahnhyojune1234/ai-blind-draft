@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure the built v16.4 site at six widths and write docs/phone.md.
+"""Measure the built v16.6 site at six widths and write docs/phone.md (+ docs/phone-v166.json).
 
 For every width (320, 360, 390, 412, 768, 1280) and page:
   * horizontal overflow (documentElement.scrollWidth - innerWidth)
@@ -146,6 +146,8 @@ COORD_SELECTORS = [
     (".hero-title", "제목 (h1 반씩 살기)"),
     ("#knock-finding", "한 줄 발견 (똑똑 카드)"),
     ("#knock-btn", "문 버튼 (똑똑, 방 침범 바로 보기)"),
+    ("#knock-cats", "6개 카테고리 미니 요약 (문 아래)"),
+    ("#start-btn", "내 답 고르기 시작 버튼"),
     ("#hero-plan svg", "평면도 SVG"),
     ("#quick-card", "4방향 카드"),
     ("#quick-up", "4방향 버튼 ↑ 절대 안 돼 ×3"),
@@ -207,7 +209,7 @@ def main() -> int:
     min_ratio = min((m["minContrast"]["ratio"], w, label, m["minContrast"]["label"]) for _, label, m in rows if m["minContrast"])
 
     out = []
-    out.append("# 폭별 측정 — 휴대폰 5개 폭 + 데스크톱 (v16.4)\n")
+    out.append("# 폭별 측정 — 휴대폰 5개 폭 + 데스크톱 (v16.6)\n")
     out.append("Playwright(Chromium)로 폭 **320 · 360 · 390 · 412 · 768 · 1280**에서 화면 8장(첫 화면 · 결과 · 판결소 홈 #court · 판결소 안내 · 상황 · 카테고리 · 사용 안내 · 안 될 때 안내)을 쟀습니다 "
                f"(총 {len(rows)}회). 표의 숫자는 `python3 scripts/measure_phone.py`가 매번 다시 잽니다.\n")
     out.append("## 요약\n")
@@ -232,11 +234,11 @@ def main() -> int:
         out.append(f"| {w} | {label} | {m['overflow']}px | {t['h']}px ({t['label']}) | "
                    f"{c['ratio']}:1 ({c['need']}:1 기준, {c['label']}) | {m['h1']}px | {m['body']}px |")
     out.append("")
-    out.append("## v16.4 390×844 실측 좌표표 (첫 화면 · 똑똑 문 · 한 줄 발견 · 4방향 카드)\n")
+    out.append("## v16.6 390×844 실측 좌표표 (첫 화면 · 똑똑 문 · 6개 카테고리 미니 요약 · 4방향 카드)\n")
     if coords390:
         els = coords390["elements"]
         out.append("`390×844` 뷰포트에서 실제로 그려진 픽셀 좌표입니다 (top = 문서 맨 위부터의 y, px). "
-                   "`python3 scripts/measure_phone.py`가 매번 다시 재고 `docs/phone-v164.json`에도 저장합니다.\n")
+                   "`python3 scripts/measure_phone.py`가 매번 다시 재고 `docs/phone-v166.json`에도 저장합니다.\n")
         out.append("| 요소 | 셀렉터 | top (y) | 높이 | 글꼴 크기 | 행간 | 대비 |")
         out.append("|---|---|---:|---:|---:|---:|---:|")
         for sel, lab in COORD_SELECTORS:
@@ -256,9 +258,9 @@ def main() -> int:
         out.append(f"- 첫 화면 최소 터치 높이: **{coords390['minTapHeight']}px** · 첫 화면 최소 글자 대비: **{coords390['minContrast']}:1**")
     out.append("")
     out.append("## 다시 재기\n")
-    out.append("```bash\npython3 scripts/build_site.py\npython3 scripts/measure_phone.py   # docs/phone.md · docs/phone-v164.json을 다시 씀\n```\n")
+    out.append("```bash\npython3 scripts/build_site.py\npython3 scripts/measure_phone.py   # docs/phone.md · docs/phone-v166.json을 다시 씀\n```\n")
     Path(args.out).write_text("\n".join(out) + "\n", encoding="utf-8")
-    json_path = Path(args.out).with_name("phone-v164.json")
+    json_path = Path(args.out).with_name("phone-v166.json")
     json_path.write_text(json.dumps(coords390, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {args.out}: overflow {over}/{len(rows)}, min target {min_t[0]}px, min contrast {min_ratio[0]}:1")
     print(f"wrote {json_path}: 390 coords {len(coords390.get('elements', {}))} elements")

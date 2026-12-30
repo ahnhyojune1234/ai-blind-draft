@@ -25,9 +25,10 @@
 /* 반씩 살기 v16.2 화면 규칙 — 이 페이지의 꾸밈 규칙은 첫 HTML의 이 <style> 안에 전부 들어 있다.
    종이 #FAF9F6 · 먹 #181816 · 헤어라인 #DDDAD2 · 붉은 도장 #B03A2E · 청록 #1F5C58
    그림자 0 · 그라데이션 0 · 둥근 모서리 0 · 이모지 0 · 숫자 타일 격자 0 */
-/* 반씩 살기 v16.1 — 인쇄된 차림표 / 종이 합의서 미학
+/* 반씩 살기 v16.1 → v16.6 — 인쇄된 차림표 / 종이 합의서 미학
    paper #FAF9F6 · ink #181816 · hairline #DDDAD2
-   stamp red #B03A2E (충돌·도장) · teal #1F5C58 (합의 완료·GenRank 연결에만 소량)
+   stamp red #B03A2E (도장·딱지) · teal #1F5C58 (합의 완료·GenRank 연결에만 소량)
+   v16.6 danger red #b91c1c — 방 평면도·시뮬레이터에서 침대 1에 닿은 활성 침범(파동·부채꼴·냄새·테이프)에만
    카드 박스 0 · 그림자 0 · 그라데이션 0 · 이모지 0 · 숫자 타일 격자 0 */
 
 :root {
@@ -38,6 +39,7 @@
   --hair: #DDDAD2;
   --hair-strong: #B9B5A9;
   --stamp: #B03A2E;
+  --danger: #b91c1c;
   --teal: #1F5C58;
   --display: "Hahmlet", "Noto Serif KR", "Noto Serif CJK KR", "Nanum Myeongjo", "AppleMyungjo", Georgia, serif;
   --sans: "Pretendard", "Noto Sans KR", "Noto Sans CJK KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
@@ -113,7 +115,7 @@ p { margin: 0 0 12px; }
 .btn-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 
 /* ---------- home hero (2-column interactive) ---------- */
-.hero { padding: 24px 0 30px; border-bottom: 1px solid var(--hair); }
+.hero { padding: 8px 0 30px; border-bottom: 1px solid var(--hair); }
 .hero-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
@@ -127,7 +129,7 @@ p { margin: 0 0 12px; }
   font-weight: 900;
   line-height: 0.96;
   letter-spacing: -0.045em;
-  margin: 0 0 14px;
+  margin: 0 0 10px;
 }
 .hero-sub {
   font-family: var(--display);
@@ -135,9 +137,9 @@ p { margin: 0 0 12px; }
   font-weight: 600;
   line-height: 1.35;
   letter-spacing: -0.02em;
-  margin: 0 0 18px;
+  margin: 0 0 10px;
 }
-.hero-line { font-size: 17px; color: var(--muted); max-width: 470px; margin-bottom: 20px; }
+.hero-line { font-size: 17px; color: var(--muted); max-width: 520px; margin-bottom: 12px; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
 .hero-note { font-size: 13.5px; color: var(--muted); margin: 0; }
 
@@ -171,7 +173,7 @@ p { margin: 0 0 12px; }
 .hero-open { margin: 0; }
 .hero-open .btn { width: 100%; }
 
-/* ---------- floor plan SVG ---------- */
+/* ---------- floor plan SVG — v16.6 achromatic base (ink · gray · paper) ---------- */
 .plan { display: block; width: 100%; height: auto; max-width: 560px; }
 .plan-wall { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linejoin: miter; stroke-linecap: square; }
 .plan-door { fill: none; stroke: var(--hair-strong); stroke-width: 1.5; stroke-dasharray: 3 3; }
@@ -183,15 +185,22 @@ p { margin: 0 0 12px; }
 .zone-bg { fill: transparent; stroke: #D2CEC4; stroke-width: 1; stroke-dasharray: 4 3; }
 .zone-tag rect { fill: var(--paper); stroke: #D2CEC4; stroke-width: 1; }
 .zone-tag text { font-family: var(--sans); font-size: 10.5px; font-weight: 700; fill: var(--muted); text-anchor: middle; }
-.zone.is-hot .zone-bg { fill: rgba(176, 58, 46, 0.10); stroke: var(--stamp); stroke-width: 2; stroke-dasharray: none; }
-.zone.is-hot .plan-obj { stroke: var(--stamp); fill: rgba(176, 58, 46, 0.16); }
-.zone.is-hot .plan-caption, .zone.is-hot .plan-ghost { fill: var(--stamp); }
-.zone.is-hot .zone-tag rect { fill: var(--stamp); stroke: var(--stamp); }
+/* v16.6 — answer top-3 zones are emphasised only in ink and gray (never red) */
+.zone.is-hot .zone-bg { fill: rgba(24, 24, 22, 0.05); stroke: #6E6B64; stroke-width: 1.6; stroke-dasharray: none; }
+.zone.is-hot .plan-obj { stroke: var(--ink); fill: var(--paper-2); stroke-width: 1.8; }
+.zone.is-hot .plan-caption, .zone.is-hot .plan-ghost { fill: var(--ink); font-weight: 700; }
+.zone.is-hot .zone-tag rect { fill: #4A4741; stroke: #4A4741; }
 .zone.is-hot .zone-tag text { fill: var(--paper); }
 /* v16.4 — labels moved to the top .plan-labels layer (above the fx shapes) */
-.zone-labels.is-hot .plan-caption, .zone-labels.is-hot .plan-ghost { fill: var(--stamp); }
-.zone-labels.is-hot .zone-tag rect { fill: var(--stamp); stroke: var(--stamp); }
+.zone-labels.is-hot .plan-caption, .zone-labels.is-hot .plan-ghost { fill: var(--ink); font-weight: 700; }
+.zone-labels.is-hot .zone-tag rect { fill: #4A4741; stroke: #4A4741; }
 .zone-labels.is-hot .zone-tag text { fill: var(--paper); }
+/* v16.6 — the ONLY red: 침대 1 (.b1, left bed) when an active intrusion reaches it — 침대 2 stays achromatic */
+.zone.is-invaded .zone-bg.b1 { fill: rgba(185, 28, 28, 0.10); stroke: var(--danger); stroke-width: 2.4; stroke-dasharray: none; }
+.zone.is-invaded .plan-obj.b1 { stroke: var(--danger); fill: rgba(185, 28, 28, 0.14); }
+.zone-labels.is-invaded .cap-b1 { fill: var(--danger); font-weight: 700; }
+.zone-labels.is-invaded .zone-tag rect { fill: var(--danger); stroke: var(--danger); }
+.zone-labels.is-invaded .zone-tag text { fill: #FFFFFF; }
 .plan-labels .plan-caption, .plan-labels .plan-ghost { paint-order: stroke; stroke: var(--paper); stroke-width: 3px; stroke-linejoin: round; }
 
 /* ---------- home sections ---------- */
@@ -450,7 +459,7 @@ details.faq p { margin: 8px 0 0 16px; font-size: 15px; color: var(--muted); }
 
 
 /* ---------- v16.2 — 실측 발견 · 측정 주 · 위험 가중치 ---------- */
-.hero-risk-note { font-size: 13px; line-height: 1.5; color: var(--ink); border-left: 3px solid var(--stamp); padding: 2px 0 2px 10px; margin: 0 0 14px; max-width: 500px; }
+.hero-risk-note { font-size: 13px; line-height: 1.5; color: var(--ink); border-left: 3px solid var(--stamp); padding: 2px 0 2px 10px; margin: 0 0 10px; max-width: 500px; }
 .hero-score-label { font-family: var(--sans); font-size: 12.5px; font-weight: 700; letter-spacing: 0.08em; color: var(--muted); }
 .verdict-score-label { font-family: var(--sans); font-size: 12.5px; font-weight: 700; letter-spacing: 0.08em; color: var(--muted); align-self: flex-end; padding-bottom: 14px; }
 .verdict-formula { font-size: 12.5px; color: var(--muted); margin: 4px 0 0; }
@@ -519,14 +528,14 @@ details.faq p { margin: 8px 0 0 16px; font-size: 15px; color: var(--muted); }
 .chip-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .chip {
   display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 8px;
-  background: transparent; color: var(--ink);
-  border: 1px solid var(--hair-strong); border-radius: 0;
+  background: var(--paper); color: var(--ink);
+  border: 2px solid #6E6B64; border-radius: 0;
   font-family: var(--sans); font-size: 13px; font-weight: 700; line-height: 1.25; text-align: left; cursor: pointer;
   transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 .chip:hover { border-color: var(--ink); background: var(--paper-2); }
-.chip.is-active { background: var(--stamp); border-color: var(--stamp); color: #FFFFFF; }
-.chip-no { flex: 0 0 auto; font-family: var(--display); font-size: 13px; font-weight: 800; color: var(--muted); }
+.chip.is-active { background: var(--danger); border-color: var(--danger); color: #FFFFFF; }
+.chip-no { flex: 0 0 auto; font-family: var(--display); font-size: 13px; font-weight: 800; color: #4A4741; }
 .chip.is-active .chip-no { color: #FFFFFF; }
 .chip-label { min-width: 0; }
 .hero-sim-note { margin: 0 0 4px; font-size: 12.5px; color: var(--muted); }
@@ -537,27 +546,32 @@ details.faq p { margin: 8px 0 0 16px; font-size: 15px; color: var(--muted); }
 .fx.is-on { display: inline; }
 .fx-tape { display: none; }
 .fx-tape.is-on { display: inline; }
-.fx-box { fill: var(--paper); stroke: var(--stamp); stroke-width: 1.5; }
-.fx-line { fill: none; stroke: var(--stamp); stroke-width: 1; }
-.fx-smell { fill: none; stroke: var(--stamp); stroke-width: 1.6; stroke-dasharray: 7 4; opacity: 0.85; }
-.fx-wave { fill: none; stroke: var(--stamp); stroke-width: 1.3; stroke-dasharray: 5 4; opacity: 0.8; }
-.fx-light { fill: rgba(176, 58, 46, 0.14); stroke: var(--stamp); stroke-width: 1.2; stroke-dasharray: 6 4; }
-.fx-lamp { fill: var(--stamp); }
-.fx-ray { stroke: var(--stamp); stroke-width: 1; opacity: 0.6; }
-.fx-person circle { fill: var(--paper); stroke: var(--stamp); stroke-width: 1.6; }
-.fx-person path { fill: none; stroke: var(--stamp); stroke-width: 1.6; }
-.fx-vent { fill: none; stroke: var(--stamp); stroke-width: 1.8; }
-.fx-label { font-family: var(--sans); font-size: 9.5px; font-weight: 700; fill: var(--stamp); paint-order: stroke; stroke: var(--paper); stroke-width: 2px; stroke-linejoin: round; }
-.fx-tag rect { fill: var(--paper); stroke: var(--stamp); stroke-width: 0.9; }
+/* v16.6 — active fx that do NOT reach 침대 1 stay neutral ink/gray; .is-hit alone turns danger red */
+.fx-box { fill: var(--paper); stroke: #6E6B64; stroke-width: 1.5; }
+.fx-line { fill: none; stroke: #6E6B64; stroke-width: 1; }
+.fx-smell { fill: none; stroke: #6E6B64; stroke-width: 1.6; stroke-dasharray: 7 4; opacity: 0.9; }
+.fx-wave { fill: none; stroke: #6E6B64; stroke-width: 1.3; stroke-dasharray: 5 4; opacity: 0.9; }
+.fx-light { fill: rgba(24, 24, 22, 0.06); stroke: #6E6B64; stroke-width: 1.2; stroke-dasharray: 6 4; }
+.fx-lamp { fill: #6E6B64; }
+.fx-ray { stroke: #6E6B64; stroke-width: 1; opacity: 0.7; }
+.fx-person circle { fill: var(--paper); stroke: #6E6B64; stroke-width: 1.6; }
+.fx-person path { fill: none; stroke: #6E6B64; stroke-width: 1.6; }
+.fx-vent { fill: none; stroke: #6E6B64; stroke-width: 1.8; }
+.fx.is-hit .fx-box, .fx.is-hit .fx-line, .fx.is-hit .fx-smell, .fx.is-hit .fx-wave,
+.fx.is-hit .fx-ray, .fx.is-hit .fx-person circle, .fx.is-hit .fx-person path, .fx.is-hit .fx-vent { stroke: var(--danger); }
+.fx.is-hit .fx-light { fill: rgba(185, 28, 28, 0.14); stroke: var(--danger); }
+.fx.is-hit .fx-lamp { fill: var(--danger); }
+.fx-label { font-family: var(--sans); font-size: 9.5px; font-weight: 700; fill: #4A4741; paint-order: stroke; stroke: var(--paper); stroke-width: 2px; stroke-linejoin: round; }
+.fx-tag rect { fill: var(--paper); stroke: #6E6B64; stroke-width: 0.9; }
+.fx-tag.is-hit rect { stroke: var(--danger); }
+.fx-tag.is-hit .fx-label { fill: var(--danger); }
 .fx-tag { display: none; }
 .fx-tag.is-on { display: inline; }
 .plan-pill rect { fill: var(--paper); }
-.zone-labels.is-hot .plan-pill rect { fill: #F3E6E2; }
 .plan-cap-bed1.is-off { display: none; }
 .fx-ink { font-family: var(--sans); font-size: 10px; font-weight: 700; fill: var(--ink); }
-.fx-tape rect { fill: var(--stamp); }
+.fx-tape rect { fill: var(--danger); }
 .fx-tape text { font-family: var(--sans); font-size: 11.5px; font-weight: 800; fill: #FFFFFF; }
-.zone.is-invaded .zone-bg { fill: rgba(176, 58, 46, 0.16); stroke-width: 2.5; }
 
 .court-grid { display: grid; grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr); gap: 32px; align-items: start; margin-top: 14px; }
 .court-step { margin: 14px 0 6px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.12em; color: var(--muted); }
@@ -658,7 +672,7 @@ details.faq p { margin: 8px 0 0 16px; font-size: 15px; color: var(--muted); }
 }
 
 /* ---------- v16.4 — 똑똑 방 문 · 4방향 빠른 선택 · 재방문 안내 ---------- */
-.knock { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 14px; align-items: center; border-top: 3px solid var(--ink); border-bottom: 1px solid var(--hair); padding: 10px 0 12px; margin: 0 0 16px; }
+.knock { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 14px; align-items: center; border-top: 3px solid var(--ink); border-bottom: 1px solid var(--hair); padding: 10px 0 12px; margin: 0 0 6px; }
 .knock-door { perspective: 420px; width: 78px; }
 .knock-door-svg { display: block; width: 78px; height: auto; }
 .kd-wall { fill: var(--paper-2); stroke: var(--ink); stroke-width: 2; }
@@ -694,9 +708,9 @@ details.faq p { margin: 8px 0 0 16px; font-size: 15px; color: var(--muted); }
 .quick-left { grid-area: left; }
 .quick-right { grid-area: right; }
 .quick-down { grid-area: down; }
-.quick-dir { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; padding: 6px 4px; background: transparent; color: var(--ink); border: 1px solid var(--hair-strong); border-radius: 0; font-family: var(--sans); font-size: 12.5px; font-weight: 700; line-height: 1.25; cursor: pointer; transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease; }
+.quick-dir { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; padding: 6px 4px; background: var(--paper); color: var(--ink); border: 2px solid #6E6B64; border-radius: 0; font-family: var(--sans); font-size: 12.5px; font-weight: 700; line-height: 1.25; cursor: pointer; transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease; }
 .quick-dir:hover { border-color: var(--ink); background: var(--paper-2); }
-.quick-dir.is-active { background: var(--stamp); border-color: var(--stamp); color: #FFFFFF; }
+.quick-dir.is-active { background: var(--danger); border-color: var(--danger); color: #FFFFFF; }
 .qd-arrow { font-family: var(--display); font-size: 16px; font-weight: 800; line-height: 1; }
 .qd-label { text-align: center; }
 .quick-card { grid-area: card; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; border: 2px solid var(--ink); padding: 10px 8px; min-height: 92px; touch-action: pan-y; }
@@ -710,12 +724,43 @@ details.faq p { margin: 8px 0 0 16px; font-size: 15px; color: var(--muted); }
 .quick-foot .link-btn { min-height: 44px; padding: 8px 2px; }
 
 @media (max-width: 720px) {
-  .knock { grid-template-columns: 64px minmax(0, 1fr); gap: 10px; padding: 8px 0 10px; margin-bottom: 14px; }
+  .knock { grid-template-columns: 64px minmax(0, 1fr); gap: 10px; padding: 8px 0 10px; margin-bottom: 6px; }
   .knock-door, .knock-door-svg { width: 64px; }
   .knock-finding { font-size: 17.5px; }
   .quick-card-label { font-size: 18px; }
   .quick-stage { grid-template-columns: minmax(62px, 1fr) minmax(0, 1.5fr) minmax(62px, 1fr); }
+  /* v16.5 — keep the 390×844 first screen inside 844px after adding the 6-category strip */
+  .hero { padding-top: 18px; }
+  .knock-cats { margin-bottom: 8px; }
+  .hero-sub { margin-bottom: 10px; }
+  .hero-line { margin-bottom: 12px; }
+  .hero-risk-note { margin-bottom: 10px; }
 }
+
+/* ---------- v16.5 — 다음 행동 3단계 · 숫자 옆 GenRank.com 원본 링크 · 6개 카테고리 미니 요약 ---------- */
+.next-steps { border-top: 2px solid var(--ink); border-bottom: 1px solid var(--hair); padding: 10px 0 8px; margin: 12px 0 18px; }
+.next-kicker { margin: 0 0 6px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.12em; color: var(--stamp); }
+.next-list { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.55; }
+.next-list li { margin-bottom: 4px; }
+.next-list li:last-child { margin-bottom: 0; }
+.next-list a { color: var(--teal); }
+.num-src { color: var(--teal); text-decoration: underline; text-underline-offset: 2px; }
+.num-src strong { color: inherit; }
+.num-src.sim-src { margin-left: 3px; }
+.knock-cats { margin: 0 0 8px; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.knock-cats a { color: var(--teal); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+.knock-cats-label { font-weight: 700; color: var(--ink); }
+
+/* ---------- v16.6 — 도면 기준 체감 단위(추정·가정 표기) · 단톡방 문구 복사 ---------- */
+.sense-unit { display: block; margin-top: 3px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.hero-sense-note { margin: 6px 0 8px; font-size: 12px; line-height: 1.5; color: var(--muted); border-left: 2px solid var(--hair-strong); padding-left: 8px; }
+.chat-copy-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 0; }
+.chat-copy-row .btn { min-height: 44px; }
+.copy-msg { margin: 6px 0 0; font-size: 13px; line-height: 1.5; }
+.copy-msg.ok { color: var(--teal); font-weight: 700; }
+.copy-msg.warn { color: var(--stamp); font-weight: 700; }
+.chat-fallback { display: block; width: 100%; min-height: 120px; margin-top: 8px; padding: 8px 10px; border: 1.5px solid var(--ink); border-radius: 0; background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; line-height: 1.5; }
+.chat-fallback[hidden] { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
