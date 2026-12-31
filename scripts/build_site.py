@@ -1085,6 +1085,26 @@ def floor_plan_svg(hot_ids=None, *, with_fx: bool = False, on_fx=None, tape_text
             + zones + fx + labels + tape + '</svg>')
 
 
+MINI_PLAN_SVG = '''<svg class="mini-plan-svg" viewBox="0 0 220 150" role="img" aria-label="미니 방 평면도 — 침대 1에 침범이 닿으면 붉게 켜져요">
+<title>미니 방 평면도</title>
+<rect class="mp-wall" x="6" y="6" width="208" height="138" />
+<rect class="mp-zone" x="14" y="40" width="52" height="58" />
+<rect class="mp-zone" x="154" y="40" width="52" height="58" />
+<rect class="mp-zone" x="76" y="14" width="68" height="24" />
+<rect class="mp-zone" x="72" y="66" width="76" height="30" />
+<rect class="mp-zone" x="14" y="104" width="52" height="32" />
+<rect class="mp-zone" x="72" y="104" width="76" height="32" />
+<rect class="mp-zone" x="154" y="104" width="52" height="32" />
+<rect class="mp-bed1" x="18" y="48" width="34" height="46" />
+<rect class="mp-pillow" x="21" y="51" width="28" height="10" />
+<rect class="mp-pillow mp-bed2" x="161" y="51" width="28" height="10" />
+<rect class="mp-bed2" x="158" y="48" width="34" height="46" />
+<circle class="mp-dot" cx="120" cy="26" r="3" />
+<text class="mp-label mp-l1" x="41" y="94" text-anchor="middle">침대 1</text>
+<text class="mp-label" x="181" y="94" text-anchor="middle">침대 2</text>
+</svg>'''
+
+
 class Site:
     def __init__(self, snapshot: dict, content: dict):
         self.snapshot = snapshot
@@ -1151,27 +1171,47 @@ class Site:
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@600;700;800;900&amp;display=swap">
 <style>
-/* 반씩 살기 v16.2 화면 규칙 — 이 페이지의 꾸밈 규칙은 첫 HTML의 이 <style> 안에 전부 들어 있다.
-   종이 #FAF9F6 · 먹 #181816 · 헤어라인 #DDDAD2 · 붉은 도장 #B03A2E · 청록 #1F5C58
-   그림자 0 · 그라데이션 0 · 둥근 모서리 0 · 이모지 0 · 숫자 타일 격자 0 */
+/* 반씩 살기 v17.0 대형 앱 UX 화면 규칙 — 이 페이지의 꾸밈 규칙은 첫 HTML의 <style> 안에 전부 들어 있다.
+   종이 #FAF9F6 · 흰 카드 #FFFFFF · 먹 #181816 · 헤어라인 #DDDAD2 · 붉은 도장 #B03A2E · 청록 #1F5C58 · danger #b91c1c
+   그림자 0 · 그라데이션 0 · 이모지 0 · 앱 카드 모서리(라운드) 사용 */
 {self.css}</style>
 {extra}"""
 
     def header(self, prefix: str) -> str:
+        # v17.0 — 대형 앱 셸: 50px 탑바(타이틀 + 측정 주/버전 칩) + 데스크톱 상단 탭. 모바일 탭은 하단 고정 탭바(tabbar).
         return f"""<a class="skip" href="#main">본문으로 건너뛰기</a>
-<header class="site-head">
-  <div class="wrap head-in">
+<header class="topbar" id="topbar">
+  <div class="wrap topbar-in">
     <a class="brand" href="{prefix}index.html">반씩 살기</a>
-    <nav class="head-nav" aria-label="주요 메뉴">
-      <a href="{prefix}index.html#start">3분 합의서</a>
-      <a href="{prefix}index.html#findings">실측 발견</a>
-      <a href="{prefix}index.html#week">측정 주</a>
-      <a href="{prefix}index.html#derived">교차 지표</a>
-      <a href="{prefix}index.html#data">실측 카테고리</a>
-      <a href="{prefix}guide/how-it-works.html">사용 안내</a>
+    <span class="top-chip" id="top-chip">v17.0 · {esc(self.week)}</span>
+    <nav class="top-tabs" aria-label="주요 화면">
+      <a href="{prefix}index.html#home" data-tab-link="home">홈</a>
+      <a href="{prefix}index.html#simulator" data-tab-link="sim">침범</a>
+      <a href="{prefix}index.html#start" data-tab-link="agree">합의</a>
+      <a href="{prefix}index.html#court" data-tab-link="court">판결</a>
     </nav>
   </div>
 </header>"""
+
+    TAB_ICONS = {
+        "home": '<svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.2 12 4.5l8 6.7V20h-5.4v-5.2h-5.2V20H4z"/></svg>',
+        "sim": '<svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M4 9h16M9 9v11"/><circle cx="16" cy="14.5" r="2.2"/></svg>',
+        "agree": '<svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h9l3.5 3.5v13.5H6z"/><path d="M9 12.5l2.2 2.2 4-4.4"/></svg>',
+        "court": '<svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14M7 20V9h10v11M4 9h16l-2-4H6z"/><path d="M10.5 13h3"/></svg>',
+    }
+
+    def tabbar(self, prefix: str, active: str = "") -> str:
+        tabs = [("home", "홈", f"{prefix}index.html#home"),
+                ("sim", "침범", f"{prefix}index.html#simulator"),
+                ("agree", "합의", f"{prefix}index.html#start"),
+                ("court", "판결", f"{prefix}index.html#court")]
+        items = "".join(
+            f'<a class="tab{" is-active" if key == active else ""}" href="{href}" data-tab="{key}"'
+            f'{" aria-current=\"page\"" if key == active else ""}>{self.TAB_ICONS[key]}<span class="tab-label">{label}</span></a>'
+            for key, label, href in tabs
+        )
+        return (f'<nav class="tabbar" id="tabbar" aria-label="하단 탭">'
+                f'<div class="tabbar-in">{items}</div></nav>')
 
     def footer(self, prefix: str) -> str:
         method_url = self.snapshot.get("methodology_url", "https://www.genrank.com/methodology?hl=ko")
@@ -1188,17 +1228,19 @@ class Site:
     def page(self, *, rel: str, title: str, desc: str, og_rel: str, body: str, prefix: str,
              extra_head: str = "", body_class: str = "", script: str = "") -> str:
         self.pages.append({"rel": rel, "title": title, "desc": desc})
+        bc = (body_class + " has-tabbar" + (" has-cta" if rel == "index.html" else "")).strip()
         return f"""<!doctype html>
 <html lang="ko">
 <head>
 {self.head(rel=rel, title=title, desc=desc, og_rel=og_rel, prefix=prefix, extra=extra_head)}
 </head>
-<body class="{body_class}">
+<body class="{bc}">
 {self.header(prefix)}
 <main id="main">
 {body}
 </main>
 {self.footer(prefix)}
+{self.tabbar(prefix, active="home" if rel == "index.html" else "")}
 {script}
 </body>
 </html>
@@ -1481,6 +1523,8 @@ class Site:
 
     # ---------------------------------------------------------------- v16.4 knock door + 4-direction quick select
     def _knock_html(self) -> str:
+        """v17.0 — 큰 실측 숫자 하이라이트 카드(수면 0개 · 위험 r 23.9 · 가중 격상 484조합) 안에 똑똑 방 문과
+        6개 카테고리 r 미니 요약을 담는다."""
         sleep = self.cats["products-health-sleep"]
         clean = self.cats["products-home-cleaning"]
         n_surf = self.risk["n_surfaces"]
@@ -1489,19 +1533,17 @@ class Site:
         sleep_full = sum(1 for b in sleep["brands"] if sleep_rc["coverage"].get(b["rank"], 0) == n_surf)
         clean_full = sum(1 for b in clean["brands"] if clean_rc["coverage"].get(b["rank"], 0) == n_surf)
         top_cat_key = max(self.risk["by_category"], key=lambda k: self.risk["by_category"][k]["r"])
-        top_cat = self.cats[top_cat_key]
         top_rc = self.risk["by_category"][top_cat_key]
         is_top = top_cat_key == "products-health-sleep"
         assert sleep_full == 0, "v16.4 knock finding expects 0 sleep brands covered by all surfaces"
         assert is_top, "v16.4 knock finding expects 수면 용품 to carry the highest measured r"
         n_cats = len(self.risk["by_category"])
-        # v16.5 — right below the door button: a one-line mini summary of all 6 measured categories,
-        # every r number itself a clickable GenRank.com original link, plus direct jump links.
+        rev = self.derived["corpus"]["strict_rev"]
         cat_short = {
-            "products-health-sleep": "수면 용품",
+            "products-health-sleep": "수면",
             "products-home-cleaning": "세제·청소",
-            "services-food": "음식 배달",
-            "places-study-cafes": "스터디카페",
+            "services-food": "배달",
+            "places-study-cafes": "스터디",
             "software-entertainment-videostreaming": "스트리밍",
             "products-home-air": "냉난방",
         }
@@ -1515,21 +1557,58 @@ class Site:
         cats_html = (
             '<p class="knock-cats" id="knock-cats" aria-label="6개 카테고리 실측 위험 r 미니 요약">'
             f'<span class="knock-cats-label">6개 카테고리 실측 위험 r:</span> {cat_links} · '
-            '<a href="#data">전체 표로 바로 가기</a> · <a href="#start">내 답 고르기 바로 시작</a></p>'
+            '<a href="#data">전체 표</a> · <a href="#start">답 고르기 시작</a></p>'
         )
-        return f'''<div class="knock" id="knock">
+        return f'''<div class="stat-card" id="hero-numbers">
+      <div class="knock" id="knock">
         <div class="knock-door" id="knock-door">
           {KNOCK_DOOR_SVG}
         </div>
         <div class="knock-copy">
           <p class="knock-kicker">똑똑 · GenRank 실측 한 줄</p>
-          <p class="knock-finding" id="knock-finding">수면 용품, {n_surf}개 화면 모두가 말한 브랜드 <strong>{sleep_full}개</strong> — 제일 많이 부딪히는 수면(실측 위험 r {top_rc["r"]:.1f}, {n_cats}개 카테고리 중 1위)이 AI 사각지대 1위</p>
-          <p class="knock-foot small" id="knock-foot">GenRank.com {esc(self.week)} 측정 주 · 수면 용품 상위 8개 중 {n_surf}개 화면 모두가 말한 브랜드 {sleep_full}개(세제 및 청소용품 {clean_full}개) · 출처: GenRank.com</p>
-          <button type="button" class="btn btn-primary knock-btn" id="knock-btn" aria-controls="hero-demo" aria-expanded="false">똑똑, 방 침범 바로 보기</button>
+          <p class="knock-finding" id="knock-finding">수면 용품, {n_surf}개 화면 모두가 말한 브랜드 <strong>{sleep_full}개</strong> — 제일 많이 부딪히는 수면(실측 위험 r {top_rc["r"]:.1f}, {n_cats}개 중 1위)이 AI 사각지대 1위</p>
+        </div>
+        <p class="knock-foot small" id="knock-foot">GenRank.com {esc(self.week)} 측정 주 · 수면 상위 8개 중 {n_surf}개 화면 모두 언급 {sleep_full}개(세제 및 청소용품 {clean_full}개) · 출처: GenRank.com</p>
+      </div>
+      <div class="stat-grid" id="home-stats" aria-label="GenRank 실측 숫자 하이라이트">
+        <div class="stat"><p class="stat-n"><strong>{sleep_full}</strong><span>개</span></p><p class="stat-l">수면 용품 · {n_surf}개 화면 모두가 말한 브랜드</p></div>
+        <div class="stat"><p class="stat-n">r <strong>{top_rc["r"]:.1f}</strong></p><p class="stat-l">수면 용품 실측 위험 · {n_cats}개 중 1위</p></div>
+        <div class="stat"><p class="stat-n"><strong>{rev}</strong><span>조합</span></p><p class="stat-l">실측 가중 w로 1순위가 바뀐 답 조합 (65,535개 중)</p></div>
+      </div>
+      <button type="button" class="btn btn-primary knock-btn" id="knock-btn" aria-controls="hero-demo" aria-expanded="false">똑똑, 방 침범 바로 보기</button>
+      {cats_html}
+    </div>'''
+
+    def _quickstart_html(self, sim: dict) -> str:
+        """v17.0 — 인터랙티브 미니 침범 미리보기/빠른 시작 카드 (홈 첫 화면 ③)."""
+        on = set(sim["active"])
+        def cls(cid: str) -> str:
+            return " is-active" if cid in on else ""
+        def pr(cid: str) -> str:
+            return "true" if cid in on else "false"
+        return f'''<div class="quickstart-card card" id="quickstart">
+      <div class="qs-head">
+        <p class="qs-kicker">10초 미니 침범 미리보기</p>
+        <p class="qs-live">지금 <strong id="mini-score">{sim["score"]}</strong> / 100</p>
+      </div>
+      <div class="qs-body">
+        <div class="qs-thumb mini-plan" id="mini-plan">{MINI_PLAN_SVG}</div>
+        <div class="qs-side">
+          <p class="qs-text">빠른 침범을 누르면 침대 1이 붉게 켜져요.<br>10초 시뮬레이터와 같은 계산이에요.</p>
         </div>
       </div>
-      {cats_html}
-      <div class="revisit" id="revisit" aria-live="polite" hidden></div>'''
+      <div class="qs-chips" role="group" aria-label="빠른 침범 토글 3개">
+        <button type="button" class="qs-chip{cls("stand")}" data-mini-intrusion="stand" id="mini-stand" aria-pressed="{pr("stand")}" aria-label="새벽 스탠드">스탠드</button>
+        <button type="button" class="qs-chip{cls("vacuum")}" data-mini-intrusion="vacuum" id="mini-vacuum" aria-pressed="{pr("vacuum")}" aria-label="주말 아침 청소기">청소기</button>
+        <button type="button" class="qs-chip{cls("chicken")}" data-mini-intrusion="chicken" id="mini-chicken" aria-pressed="{pr("chicken")}" aria-label="새벽 2시 치킨">치킨</button>
+      </div>
+      <div class="hero-actions qs-actions">
+        <a class="btn" id="sim-link" href="#simulator">전체 시뮬레이터</a>
+        <a class="btn" id="board-btn" href="#board">이번 달 체크판</a>
+        <a class="btn" id="court-btn" href="#court">10초 갈등 판결소</a>
+      </div>
+      <p class="hero-note">로그인 없이, 답은 링크에만 담겨요. 침범 강도는 질문 답처럼 우리 방 기준 입력값이고 가중치 w만 GenRank 실측이에요.</p>
+    </div>'''
 
     def _quick_html(self) -> str:
         choices = self.content.get("quickChoices", [])
@@ -1698,17 +1777,17 @@ class Site:
         hero_ids = [r["id"] for r in sim["top"]]
         plan = floor_plan_svg(hero_ids, with_fx=True, on_fx=sim["active"], tape_text=sim["tapeText"],
                               invaded=sim["hitCount"] > 0, hit_fx=[c["id"] for c in sim["hits"]])
-        hero_weights = sim["riskNote"]
         chip_buttons = self._chip_buttons_html(sim)
         hero_clause = self._hero_clause_html(sim)
-        knock_html = self._knock_html()
+        numbers_html = self._knock_html()
+        quickstart_html = self._quickstart_html(sim)
         quick_html = self._quick_html()
         sit_html = []
-        for a in self.areas:
+        for a_ in self.areas:
             sit_html.append(
-                f'<li><a class="sit-link" href="situations/{esc(a["id"])}.html">'
-                f'<span class="sit-name">{esc(a["title"])}</span>'
-                f'<span class="sit-hint">{esc(a["hint"])}</span></a></li>'
+                f'<li><a class="sit-link" href="situations/{esc(a_["id"])}.html">'
+                f'<span class="sit-name">{esc(a_["title"])}</span>'
+                f'<span class="sit-hint">{esc(a_["hint"])}</span></a></li>'
             )
         app_state = {
             "brand": brand,
@@ -1745,27 +1824,30 @@ class Site:
         }
         inline = json.dumps(app_state, ensure_ascii=False).replace("</", "<\\/")
         return f"""<div id="home-view">
-<section class="hero">
-  <div class="wrap hero-grid">
-    <div class="hero-copy">
-      {knock_html}
-      <p class="kicker">기숙사 · 자취 첫 입주 전날 밤</p>
-      <h1 class="hero-title">반씩 살기</h1>
-      <p class="hero-sub">입주 전날 밤, 둘이 3분 만에 끝내는 방 규칙 합의서</p>
-      <p class="hero-line">{esc(brand["oneLiner"])}</p>
-      <p class="hero-risk-note" id="hero-risk-note">이 샘플의 싸움 위험 1~3순위는 GenRank 실측 위험 가중치로 계산했어요 — {hero_risk_html} · 측정 주 {esc(self.week)}</p>
-      <div class="hero-actions">
-        <a class="btn btn-primary" id="start-btn" href="#start">내 답 고르기 시작 · 3분</a>
-        <a class="btn" href="#board">이번 달 체크판</a>
-        <a class="btn" id="court-btn" href="#court">10초 갈등 판결소</a>
-      </div>
-      <p class="hero-note">로그인 없이, 답은 링크에만 담겨요. 침범 강도는 질문 답처럼 우리 방 기준 입력값이고 가중치 w만 GenRank 실측이에요.</p>
-      <div class="hero-clause" id="hero-clause">{hero_clause}</div>
-    </div>
+<section class="app-home" id="home-top">
+  <div class="wrap">
+    <div class="revisit" id="revisit" aria-live="polite" hidden></div>
+    <p class="kicker">기숙사 · 자취 첫 입주 전날 밤</p>
+    <h1 class="hero-title">반씩 살기</h1>
+    <p class="hero-sub">입주 전날 밤, 둘이 3분 만에 끝내는 방 규칙 합의서</p>
+    {numbers_html}
+    {quickstart_html}
+  </div>
+</section>
+
+<section class="block block-sim" id="simulator">
+  <div class="wrap">
+    <p class="kicker">침범 탭 · 10초 방 침범 시뮬레이터</p>
+    <h2>방 평면도에 침범을 겹쳐 보세요</h2>
+    <p class="hero-line">{esc(brand["oneLiner"])}</p>
     <div class="hero-demo" id="hero-demo" tabindex="-1">
       <p class="kicker hero-demo-kicker">혼자 10초 만에 체험하기 — 10초 방 침범 시뮬레이터 · 생활 침범 칩을 눌러 보세요</p>
-      <div class="hero-plan" id="hero-plan">{plan}</div>
-      <div class="hero-chips" id="hero-chips">
+      <div class="hero-plan card" id="hero-plan">{plan}</div>
+      <div class="hero-readout card" aria-live="polite">
+        <p class="hero-score-row"><span class="hero-score" id="hero-score">{sim["score"]}</span><span class="hero-score-den"> / 100</span><span class="hero-band" id="hero-band">{esc(sim["band"])}</span><span class="hero-score-label">싸움 위험 지수</span></p>
+        <p class="hero-sim-note" id="hero-sim-note">기본 <strong id="hero-base-score">{sim["base_score"]}</strong> · 침범 <span id="hero-active-count">{len(sim["active"])}</span>개 켬 → <strong id="hero-sim-score">{sim["score"]}</strong> · 침대 1에 닿은 침범 <span id="hero-hit-bed">{sim["hitCount"]}</span>곳</p>
+      </div>
+      <div class="hero-chips card" id="hero-chips">
         <div class="hero-chips-head">
           <p class="hero-chips-kicker">생활 침범 칩 6개 — 눌러서 침대 1에 닿는지 보세요</p>
           <button type="button" class="link-btn chip-reset" data-intrusion-reset id="chip-reset">모두 끄기</button>
@@ -1773,12 +1855,13 @@ class Site:
         <div class="chip-grid" role="group" aria-label="생활 침범 칩 6개">{chip_buttons}</div>
       </div>
       <div class="hero-presets" role="group" aria-label="샘플 룸메 고르기">{''.join(preset_buttons)}</div>
-      <div class="hero-readout" aria-live="polite">
-        <p class="hero-score-row"><span class="hero-score" id="hero-score">{sim["score"]}</span><span class="hero-score-den"> / 100</span><span class="hero-band" id="hero-band">{esc(sim["band"])}</span><span class="hero-score-label">싸움 위험 지수</span></p>
-        <p class="hero-sim-note" id="hero-sim-note">기본 <strong id="hero-base-score">{sim["base_score"]}</strong> · 침범 <span id="hero-active-count">{len(sim["active"])}</span>개 켬 → <strong id="hero-sim-score">{sim["score"]}</strong> · 침대 1에 닿은 침범 <span id="hero-hit-bed">{sim["hitCount"]}</span>곳</p>
+      <div class="hero-clause card" id="hero-clause">{hero_clause}</div>
+      <div class="sim-feed card" id="sim-feed">
+        <p class="sim-feed-kicker">충돌 3곳 · 침범 카드 피드</p>
         <ol class="hero-summary" id="hero-summary">{hero_summary}</ol>
         <p class="hero-sense-note" id="hero-sense-note">거리·방해 시간은 표시용 도면 눈금(1칸 = 1cm, 방 안쪽 3.9m × 2.8m 가정)에서 잰 추정치와 가정 예시예요. GenRank 실측은 가중치 w뿐이에요.</p>
         <p class="hero-derived" id="hero-derived-compare" aria-live="polite">{hero_derived}</p>
+        <p class="hero-risk-note" id="hero-risk-note">이 샘플의 싸움 위험 1~3순위는 GenRank 실측 위험 가중치로 계산했어요 — {hero_risk_html} · 측정 주 {esc(self.week)}</p>
         <p class="hero-open"><a class="btn btn-primary" id="agree-open" href="#demo={esc(hero_preset["id"])}">이 룸메와 합의서 열기</a></p>
       </div>
       {quick_html}
@@ -1823,6 +1906,7 @@ class Site:
     <p class="lead">링크·합의서·캘린더 파일이 어떻게 만들어지는지, 답이 어디에 저장되는지 <a href="guide/how-it-works.html">사용 안내</a>에서 확인하세요.</p>
   </div>
 </section>
+<div class="cta-bar" id="home-cta"><a class="btn btn-primary" id="start-btn" href="#start">내 답 고르기 시작 · 3분</a></div>
 </div>
 
 <div id="app" class="app" hidden></div>

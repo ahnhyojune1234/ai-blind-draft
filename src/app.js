@@ -128,14 +128,52 @@
     return { view: 'anchor' };
   }
 
+  function homeAnchorId() {
+    var raw = location.hash.replace(/^#/, '');
+    if (!raw || raw === 'home' || raw === 'start' || raw === 'share' || raw === 'board' || raw.indexOf('demo=') === 0) return '';
+    if (raw.indexOf('=') >= 0 || raw.indexOf('&') >= 0) return '';
+    return raw;
+  }
+
+  /* v17.0 — 하단 고정 탭바(홈 · 침범 · 합의 · 판결)와 데스크톱 상단 탭의 활성 상태 */
+  function updateTabs() {
+    var active = 'home';
+    if (app.stage === 'quizA' || app.stage === 'quizB' || app.stage === 'share' || app.stage === 'shared-intro' || app.stage === 'result' || app.stage === 'board') active = 'agree';
+    else if (app.stage === 'home') {
+      var aid = homeAnchorId();
+      if (aid === 'simulator' || aid === 'hero-demo') active = 'sim';
+      else if (aid === 'court') active = 'court';
+    }
+    var tabs = document.querySelectorAll('[data-tab]');
+    for (var i = 0; i < tabs.length; i++) {
+      var on = tabs[i].getAttribute('data-tab') === active;
+      tabs[i].classList.toggle('is-active', on);
+      if (on) tabs[i].setAttribute('aria-current', 'page'); else tabs[i].removeAttribute('aria-current');
+    }
+    var tlinks = document.querySelectorAll('[data-tab-link]');
+    for (var j = 0; j < tlinks.length; j++) {
+      var on2 = tlinks[j].getAttribute('data-tab-link') === active;
+      tlinks[j].classList.toggle('is-active', on2);
+      if (on2) tlinks[j].setAttribute('aria-current', 'page'); else tlinks[j].removeAttribute('aria-current');
+    }
+  }
+
   function route() {
     var h = parseHash();
     if (h.view === 'home' || h.view === 'anchor') {
       app.stage = 'home'; render();
-      if (location.hash === '#court') {
+      updateTabs();
+      if (h.view === 'home') {
+        setTimeout(function () { try { window.scrollTo(0, 0); } catch (e0) { /* ignore */ } }, 0);
+        return;
+      }
+      var aid = homeAnchorId();
+      if (aid) {
         setTimeout(function () {
-          var el = document.getElementById('court');
-          if (el && el.scrollIntoView) el.scrollIntoView();
+          var el = document.getElementById(aid);
+          if (!el || !el.scrollIntoView) return;
+          try { el.scrollIntoView({ behavior: 'instant', block: 'start' }); }
+          catch (e1) { el.scrollIntoView(); }
         }, 0);
       }
       return;
@@ -237,9 +275,15 @@
     render();
   }
 
+  /* v17.0 — 1화면 1질문: 선택 카드는 즉시 하이라이트만 하고, 하단 [다음] 버튼으로 넘어간다. */
   function choose(idx) {
     if (busy) return;
     app.answers[app.step] = idx;
+    render();
+  }
+
+  function quizNext() {
+    if (app.answers[app.step] == null) return;
     if (app.step < AREAS.length - 1) { app.step += 1; render(); return; }
     finishQuiz();
   }
@@ -658,6 +702,16 @@
       btns[p].classList.toggle('is-active', pon);
       btns[p].setAttribute('aria-pressed', pon ? 'true' : 'false');
     }
+    var mScore = document.getElementById('mini-score');
+    if (mScore) mScore.textContent = String(sim.score);
+    var mPlan = document.getElementById('mini-plan');
+    if (mPlan) mPlan.classList.toggle('is-invaded', sim.hitCount > 0);
+    var mBtns = document.querySelectorAll('[data-mini-intrusion]');
+    for (var mb = 0; mb < mBtns.length; mb++) {
+      var mon = !!app.fx[mBtns[mb].getAttribute('data-mini-intrusion')];
+      mBtns[mb].classList.toggle('is-active', mon);
+      mBtns[mb].setAttribute('aria-pressed', mon ? 'true' : 'false');
+    }
     renderQuick(sim);
   }
 
@@ -907,6 +961,17 @@
       try { localStorage.removeItem(LS_SIM); } catch (e0) { /* ignore */ }
       updateHero(); renderRevisit(); return;
     }
+    var mini = el.closest('[data-mini-intrusion]');
+    if (mini) {
+      var mid = mini.getAttribute('data-mini-intrusion');
+      if (app.fx[mid]) delete app.fx[mid]; else app.fx[mid] = 1;
+      delete app.quick[mid];
+      app.simRestored = false;
+      updateHero();
+      saveSim();
+      renderRevisit();
+      return;
+    }
     var chip = el.closest('[data-intrusion]');
     if (chip) {
       var id = chip.getAttribute('data-intrusion');
@@ -962,10 +1027,12 @@
 
   function render() {
     try {
+      if (document.body) document.body.classList.toggle('stage-app', app.stage !== 'home');
       if (app.stage === 'home' || !appEl || !homeEl) {
         if (homeEl) homeEl.hidden = false;
         if (appEl) { appEl.hidden = true; appEl.innerHTML = ''; }
         app._lastStage = 'home';
+        updateTabs();
         return;
       }
       if (homeEl) homeEl.hidden = true;
@@ -983,6 +1050,7 @@
         '<span class="stage-tag">' + esc(stageTag()) + '</span></div>' +
         inner + '</div>';
       syncShareButtons();
+      updateTabs();
       if (app._lastStage !== app.stage) {
         app._lastStage = app.stage;
         try { window.scrollTo(0, 0); } catch (e) { /* ignore */ }
@@ -990,6 +1058,7 @@
       if (app.stage === 'result') {
         var rpair = currentPair();
         if (rpair) setHotZones(document.getElementById('result-plan'), rpair.top);
+        initCarousel();
         drawContract();
       }
     } catch (err) {
@@ -1005,24 +1074,29 @@
   function renderQuiz() {
     var area = AREAS[app.step];
     var cur = app.answers[app.step];
-    var pct = Math.round((app.step) / AREAS.length * 100);
+    var n = AREAS.length;
+    var pct = Math.round((app.step + 1) / n * 100);
     var opts = area.options.map(function (o, i) {
       var selected = cur === i + 1;
       return '<button type="button" class="opt' + (selected ? ' is-selected' : '') + '" data-action="pick" data-idx="' + (i + 1) + '" aria-pressed="' + (selected ? 'true' : 'false') + '">' +
-        '<span class="opt-no">' + (i + 1) + '</span><span>' + esc(o.label) + '</span></button>';
+        '<span class="opt-no">' + (i + 1) + '</span><span class="opt-text">' + esc(o.label) + '</span></button>';
     }).join('');
+    var last = app.step === n - 1;
     var back = app.step > 0
-      ? '<button type="button" class="link-btn" data-action="quiz-back">이전 질문으로</button>'
-      : '<a class="link-btn" href="#home">첫 화면으로</a>';
+      ? '<button type="button" class="btn btn-quiet" data-action="quiz-back" id="quiz-prev">이전</button>'
+      : '<a class="btn btn-quiet" href="#home" id="quiz-home">첫 화면</a>';
+    var nextLabel = last ? (app.role === 'A' ? '내 답 저장하고 링크 받기' : '결과 보기') : '다음';
+    var next = '<button type="button" class="btn btn-primary" data-action="quiz-next" id="quiz-next"' + (cur == null ? ' disabled' : '') + '>' + nextLabel + '</button>';
     return '<section class="quiz" aria-label="생활 패턴 질문">' +
-      '<div class="quiz-progress"><span class="quiz-step">' + (app.step + 1) + ' / ' + AREAS.length + '</span>' +
-      '<span class="quiz-bar"><span style="width:' + pct + '%"></span></span>' +
-      '<span>' + esc(area.nav) + '</span></div>' +
+      '<div class="quiz-progress">' +
+      '<span class="quiz-bar" id="quiz-bar" role="progressbar" aria-valuemin="1" aria-valuemax="' + n + '" aria-valuenow="' + (app.step + 1) + '" aria-label="설문 진행률"><span style="width:' + pct + '%"></span></span>' +
+      '<span class="quiz-meta"><span class="quiz-step">' + (app.step + 1) + ' / ' + n + '</span><span class="quiz-nav">' + esc(area.nav) + '</span></span></div>' +
       '<h2 class="quiz-q">' + esc(area.question) + '</h2>' +
       '<p class="quiz-hint">' + esc(area.hint) + '</p>' +
       '<div class="quiz-options" role="group" aria-label="' + esc(area.question) + '">' + opts + '</div>' +
-      '<div class="quiz-foot">' + back + '<span class="small">답은 링크에만 담겨요</span></div>' +
-      '</section>';
+      '<p class="quiz-foot small">아래 [다음]을 누르면 다음 질문으로 넘어가요. 답은 링크에만 담겨요.</p>' +
+      '</section>' +
+      '<div class="cta-bar quiz-cta" id="quiz-cta">' + back + next + '</div>';
   }
 
   function renderSharedIntro() {
@@ -1222,6 +1296,75 @@
     return html + '</div>';
   }
 
+  /* v17.0 — 인스타그램 캐러셀: 가로 스냅 슬라이드 4장 + 탭/점 인디케이터 */
+  function carSlides() {
+    var track = document.getElementById('car-track');
+    if (!track) return [];
+    return track.querySelectorAll('.slide');
+  }
+
+  function carOffset(track, idx) {
+    var slides = carSlides();
+    if (!slides[idx] || !track) return 0;
+    return slides[idx].getBoundingClientRect().left - track.getBoundingClientRect().left + track.scrollLeft;
+  }
+
+  function carSetActive(idx) {
+    var tabs = document.querySelectorAll('[data-slide-to], [data-car-dot]');
+    for (var i = 0; i < tabs.length; i++) {
+      var el = tabs[i];
+      var own = parseInt(el.getAttribute('data-slide-to') != null ? el.getAttribute('data-slide-to') : el.getAttribute('data-car-dot'), 10);
+      var on = own === idx;
+      el.classList.toggle('is-active', on);
+      if (el.hasAttribute('aria-selected') || el.getAttribute('role') === 'tab') el.setAttribute('aria-selected', on ? 'true' : 'false');
+      if (el.getAttribute('data-car-dot') != null) {
+        if (on) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
+      }
+    }
+    var live = document.getElementById('car-now');
+    if (live) live.textContent = (idx + 1) + ' / 4';
+    var track = document.getElementById('car-track');
+    if (track) {
+      var slides = track.querySelectorAll('.slide');
+      if (slides[idx] && slides[idx].offsetHeight > 0) track.style.height = slides[idx].offsetHeight + 'px';
+    }
+  }
+
+  function carGo(idx) {
+    var track = document.getElementById('car-track');
+    if (!track) return;
+    if (idx < 0) idx = 0; if (idx > 3) idx = 3;
+    var left = carOffset(track, idx);
+    try { track.scrollTo({ left: left, behavior: 'smooth' }); } catch (e) { track.scrollLeft = left; }
+    carSetActive(idx);
+  }
+
+  function initCarousel() {
+    var track = document.getElementById('car-track');
+    if (!track) return;
+    carSetActive(0);
+    track.addEventListener('scroll', function () {
+      var slides = carSlides();
+      var best = 0, bestD = Infinity;
+      for (var i = 0; i < slides.length; i++) {
+        var d = Math.abs(carOffset(track, i) - track.scrollLeft);
+        if (d < bestD) { bestD = d; best = i; }
+      }
+      carSetActive(best);
+    }, { passive: true });
+    track.addEventListener('keydown', function (e) {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      var slides = carSlides();
+      var cur = 0, bestD = Infinity;
+      for (var i = 0; i < slides.length; i++) {
+        var d = Math.abs(carOffset(track, i) - track.scrollLeft);
+        if (d < bestD) { bestD = d; cur = i; }
+      }
+      carGo(e.key === 'ArrowRight' ? Math.min(3, cur + 1) : Math.max(0, cur - 1));
+      e.preventDefault();
+    });
+  }
+
   function renderResult() {
     var pair = currentPair();
     if (!pair) {
@@ -1236,38 +1379,59 @@
     var verdictLine;
     if (pair.score === 0) verdictLine = '8가지가 모두 같아요. 그래도 규칙을 적어 두면 나중에 덜 부딪혀요.';
     else verdictLine = '가장 크게 부딪히는 곳은 ' + pair.top.map(function (it) { return it.area.nav; }).join(', ') + ' 3곳이에요. 아래에서 규칙을 골라 보세요.';
+    var topPills = pair.top.map(function (it, i) {
+      var hazard = Math.round(it.weighted * 10) / 10;
+      return '<li class="res-top-pill"><span class="res-top-no">' + (i + 1) + '위</span>' +
+        '<span class="res-top-name">' + esc(it.area.nav) + '</span>' +
+        '<span class="res-top-score">' + hazard.toFixed(1) + '</span></li>';
+    }).join('');
+    var tabs = [
+      ['요약·행동', '1) 요약·다음 행동'],
+      ['단순 vs 가중', '2) 단순 평균 vs 실측 가중'],
+      ['합의서', '3) 등기 합의서 미리보기'],
+      ['주간 체크', '4) 주간 체크·재점검']
+    ];
+    var tabHtml = tabs.map(function (tb, i) {
+      return '<button type="button" class="car-tab' + (i === 0 ? ' is-active' : '') + '" role="tab" id="car-tab-' + i + '"' +
+        ' data-slide-to="' + i + '" aria-selected="' + (i === 0 ? 'true' : 'false') + '" aria-controls="slide-' + (i + 1) + '"' +
+        ' aria-label="' + esc(tb[1]) + '">' + esc(tb[0]) + '</button>';
+    }).join('');
+    var dotsHtml = tabs.map(function (tb, i) {
+      return '<button type="button" class="car-dot' + (i === 0 ? ' is-active' : '') + '" data-car-dot="' + i + '"' +
+        ' aria-label="' + esc(tb[1] + ' 슬라이드로 이동') + '"' + (i === 0 ? ' aria-current="true"' : '') + '></button>';
+    }).join('');
 
     return '<div class="result" id="result-view">' +
       '<div class="result-head">' +
-      '<p class="kicker">2인 충돌 진단 · 싸움 위험 지수 · 방 규칙 합의서</p>' +
-      '<div class="result-title-row"><h2>우리 방 규칙 합의서가 나왔어요</h2><span class="stamp-mark" aria-hidden="true">반씩</span></div>' +
-      '<div class="result-top">' +
-      '<div class="verdict"><div class="verdict-score"><span class="num" id="verdict-score">' + pair.score + '</span><span class="den"> / 100</span><span class="verdict-score-label">싸움 위험 지수</span></div>' +
-      '<div class="verdict-band" id="verdict-band">' + esc(pair.band) + '</div>' +
-      '<p class="verdict-formula" id="verdict-formula">Σ(두 사람 답 차이 × GenRank 실측 위험 가중치 w) ÷ Σw · 측정 주 ' + esc(currentWeek()) + '</p>' +
-      '<p class="verdict-line">' + esc(verdictLine) + '</p>' +
-      derivedCompareHtml(pair) + '</div>' +
-      '<div class="result-plan" id="result-plan" aria-label="부딪히는 3곳을 표시한 방 평면도">' + PLAN_SVG + '</div>' +
+      '<div class="result-title-row"><div><p class="kicker">2인 충돌 진단 · 싸움 위험 지수 · 방 규칙 합의서</p><h2>우리 방 규칙 합의서가 나왔어요</h2></div>' +
+      '<span class="stamp-mark" aria-hidden="true">반씩</span></div>' +
       '</div>' +
-      weekTrackerHtml(pair) +
+      '<article class="res-card" id="res-card" aria-label="핵심 결과 요약 카드">' +
+      '<header class="res-card-head"><span class="res-avatar" aria-hidden="true">반</span>' +
+      '<div class="res-who"><p class="res-name">반씩 살기</p><p class="res-sub">측정 주 ' + esc(currentWeek()) + ' · 두 사람의 답 8개</p></div>' +
+      '<span class="res-tag">합의서</span></header>' +
+      '<div class="res-hero">' +
+      '<div class="verdict"><div class="verdict-score"><span class="num" id="verdict-score">' + pair.score + '</span><span class="den"> / 100</span></div>' +
+      '<div class="verdict-score-label">싸움 위험 지수</div>' +
+      '<div class="verdict-band" id="verdict-band">' + esc(pair.band) + '</div></div>' +
+      '<div class="res-plan-badge" id="result-plan" aria-label="부딪히는 3곳을 표시한 방 평면도">' + PLAN_SVG + '</div>' +
+      '</div>' +
+      '<ol class="res-top3" id="res-top3" aria-label="위험 1~3순위">' + topPills + '</ol>' +
+      '<p class="verdict-line" id="verdict-line">' + esc(verdictLine) + '</p>' +
+      '<p class="verdict-formula" id="verdict-formula">Σ(두 사람 답 차이 × GenRank 실측 위험 가중치 w) ÷ Σw · 측정 주 ' + esc(currentWeek()) + '</p>' +
       '<div class="names">' +
       '<label class="name-field" for="name-1">첫 번째 사람 (서명 1)<input id="name-1" type="text" maxlength="14" data-name="a" value="' + esc(app.names.a) + '"></label>' +
       '<label class="name-field" for="name-2">두 번째 사람 (서명 2)<input id="name-2" type="text" maxlength="14" data-name="b" value="' + esc(app.names.b) + '"></label>' +
       '</div>' +
-      '</div>' +
+      '</article>' +
+      dataStatusHtml() +
+      '<div class="carousel" id="result-carousel" aria-label="결과 상세 캐러셀">' +
+      '<div class="car-tabs" role="tablist" aria-label="결과 상세 슬라이드 4장">' + tabHtml + '</div>' +
+      '<div class="car-track" id="car-track" tabindex="0" aria-label="가로로 밀어 보세요 — 결과 상세 슬라이드 4장">' +
+      '<section class="slide" id="slide-1" data-slide="0" role="tabpanel" aria-label="1) 요약·다음 행동">' +
+      '<p class="slide-kicker">1 · 요약과 다음 행동</p>' +
       '<h3 class="summary-head">충돌 포인트 3줄 요약</h3>' +
       '<ol class="summary-list" id="conflict-summary">' + summary + '</ol>' +
-      dataStatusHtml() +
-      topHtml +
-      '<details class="more-areas"><summary>나머지 ' + pair.rest.length + '개 영역 규칙도 정하기</summary>' + restHtml + '</details>' +
-      '<div class="actions">' +
-      '<button type="button" class="btn btn-primary" data-action="save-png" id="save-png">합의서 PNG 저장</button>' +
-      '<button type="button" class="btn" data-action="save-ics-duty" id="save-ics-duty">당번 캘린더 .ics 저장</button>' +
-      '<button type="button" class="btn" data-action="save-ics-review" id="save-ics-review">1개월 뒤 재점검 .ics 저장</button>' +
-      '<button type="button" class="btn" data-action="save-ics-lights" id="save-ics-lights">밤 10시 55분 소등 전 체크 .ics 저장</button>' +
-      '<button type="button" class="btn" data-action="save-board" id="save-board">이번 달 체크판에 저장</button>' +
-      '</div>' +
-      '<p class="save-msg" id="save-msg" role="status" aria-live="polite"></p>' +
       '<div class="next-steps" id="next-steps">' +
       '<p class="next-kicker">결과를 받은 다음 행동 3단계</p>' +
       '<ol class="next-list">' +
@@ -1286,9 +1450,38 @@
       '<span class="small weekly-note">매주 월요일 08:00 반복 · RRULE:FREQ=WEEKLY · 새 측정 주는 월요일 03:00 KST에 갱신</span>' +
       '</div>' +
       '</div>' +
+      '</section>' +
+      '<section class="slide" id="slide-2" data-slide="1" role="tabpanel" aria-label="2) 단순 평균 vs 실측 가중">' +
+      '<p class="slide-kicker">2 · 단순 평균 vs 실측 가중 w</p>' +
+      derivedCompareHtml(pair) +
+      '<p class="small">가중치 미적용은 모든 w를 1로 두고 같은 식으로 다시 계산한 값이에요. 실측 가중은 GenRank.com 6개 화면의 4주 언급 표와 5주 순위 추이를 교차해 만든 w(0.5 + r/100)를 씁니다.</p>' +
+      '</section>' +
+      '<section class="slide" id="slide-3" data-slide="2" role="tabpanel" aria-label="3) 등기 합의서 미리보기">' +
+      '<p class="slide-kicker">3 · 등기 합의서 미리보기</p>' +
       '<div class="contract-preview"><h2>합의서 미리보기</h2>' +
       '<canvas id="contract-canvas" width="1080" height="1500" aria-label="서명란 있는 방 규칙 합의서 미리보기"></canvas>' +
       '<p class="small">아래 [합의서 PNG 저장]을 누르면 이 이미지를 파일로 받아요. 서명란에 두 사람의 이름이 들어가요.</p></div>' +
+      '</section>' +
+      '<section class="slide" id="slide-4" data-slide="3" role="tabpanel" aria-label="4) 주간 체크·재점검">' +
+      '<p class="slide-kicker">4 · 주간 체크와 재점검</p>' +
+      weekTrackerHtml(pair) +
+      '<div class="actions" id="result-actions">' +
+      '<button type="button" class="btn" data-action="save-ics-duty" id="save-ics-duty">당번 캘린더 .ics 저장</button>' +
+      '<button type="button" class="btn" data-action="save-ics-review" id="save-ics-review">1개월 뒤 재점검 .ics 저장</button>' +
+      '<button type="button" class="btn" data-action="save-ics-lights" id="save-ics-lights">밤 10시 55분 소등 전 체크 .ics 저장</button>' +
+      '<button type="button" class="btn" data-action="save-board" id="save-board">이번 달 체크판에 저장</button>' +
+      '</div>' +
+      '<p class="save-msg" id="save-msg" role="status" aria-live="polite"></p>' +
+      '</section>' +
+      '</div>' +
+      '<div class="car-dots" role="group" aria-label="슬라이드 위치">' + dotsHtml + '<span class="car-now" id="car-now" aria-live="polite">1 / 4</span></div>' +
+      '</div>' +
+      '<div class="res-feed" id="res-feed">' +
+      '<h3 class="feed-head">위험 1~3순위 — 타협 규칙 고르기</h3>' +
+      topHtml +
+      '<details class="more-areas"><summary>나머지 ' + pair.rest.length + '개 영역 규칙도 정하기</summary>' + restHtml + '</details>' +
+      '</div>' +
+      '<div class="cta-bar result-cta" id="result-cta"><button type="button" class="btn btn-primary" data-action="save-png" id="save-png">합의서 PNG 저장</button></div>' +
       '</div>';
   }
 
@@ -1501,7 +1694,7 @@
     var n1 = (app.names.a || '룸메').trim() || '룸메';
     var n2 = (app.names.b || '나').trim() || '나';
     var week = (app.snapshot && app.snapshot.week_start) || META.week || '';
-    var docNo = '제 v16.7-' + String(week).replace(/-/g, '') + '-' + score + '호';
+    var docNo = '제 v17.0-' + String(week).replace(/-/g, '') + '-' + score + '호';
     var y = 64;
 
     // top header row + thick ink rule + document number
@@ -2360,10 +2553,18 @@
 
   /* ------------------------------------------------------------ events */
   function onClick(e) {
+    var st = e.target.closest ? e.target.closest('[data-slide-to], [data-car-dot]') : null;
+    if (st) {
+      var sIdx = st.getAttribute('data-slide-to');
+      if (sIdx == null) sIdx = st.getAttribute('data-car-dot');
+      carGo(parseInt(sIdx, 10) || 0);
+      return;
+    }
     var t = e.target.closest ? e.target.closest('[data-action]') : null;
     if (!t) return;
     var act = t.getAttribute('data-action');
     if (act === 'pick') { choose(parseInt(t.getAttribute('data-idx'), 10)); return; }
+    if (act === 'quiz-next') { quizNext(); return; }
     if (act === 'quiz-back') { if (app.step > 0) { app.step -= 1; render(); } return; }
     if (act === 'start-b') { startQuiz('B', app.quizContext || 'shared'); return; }
     if (act === 'same-device') { startQuiz('B', 'same-device'); return; }

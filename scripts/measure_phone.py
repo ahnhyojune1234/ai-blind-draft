@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure the built v16.7 site at six widths and write docs/phone.md (+ docs/phone-v167.json).
+"""Measure the built v17.0 site at six widths and write docs/phone.md (+ docs/phone-v170.json).
 
 For every width (320, 360, 390, 412, 768, 1280) and page:
   * horizontal overflow (documentElement.scrollWidth - innerWidth)
@@ -42,7 +42,7 @@ MEASURE_JS = r"""() => {
     const s = getComputedStyle(el);
     return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
   };
-  const targets = document.querySelectorAll('a.btn, button, .chip, .preset, .opt, .rule-opt, input:not([type=hidden]):not([type=radio]):not([type=checkbox]), select, summary');
+  const targets = document.querySelectorAll('a.btn, button, .tab, .chip, .preset, .opt, .rule-opt, .qs-chip, input:not([type=hidden]):not([type=radio]):not([type=checkbox]), select, summary');
   let minTarget = null;
   targets.forEach((el) => {
     if (!isVisible(el)) return;
@@ -143,18 +143,19 @@ COORDS_JS = r"""(sels) => {
 }"""
 
 COORD_SELECTORS = [
+    ("#topbar", "상단 앱바 (반씩 살기 + v17.0 · 2026-12-20 칩)"),
     (".hero-title", "제목 (h1 반씩 살기)"),
+    (".hero-sub", "2줄 헤드라인"),
+    ("#hero-numbers", "큰 실측 숫자 하이라이트 카드"),
     ("#knock-finding", "한 줄 발견 (똑똑 카드)"),
     ("#knock-btn", "문 버튼 (똑똑, 방 침범 바로 보기)"),
-    ("#knock-cats", "6개 카테고리 미니 요약 (문 아래)"),
-    ("#start-btn", "내 답 고르기 시작 버튼"),
-    ("#hero-plan svg", "평면도 SVG"),
-    ("#quick-card", "4방향 카드"),
-    ("#quick-up", "4방향 버튼 ↑ 절대 안 돼 ×3"),
-    ("#quick-left", "4방향 버튼 ← 곤란 ×2"),
-    ("#quick-right", "4방향 버튼 → OK ×1"),
-    ("#quick-down", "4방향 버튼 ↓ 상관없음 0×"),
-    ("#hero-derived-compare", "가중치 미적용 vs 실측 가중 비교 줄"),
+    ("#knock-cats", "6개 카테고리 r 미니 요약"),
+    ("#quickstart", "미니 침범 미리보기 / 빠른 시작 카드"),
+    ("#mini-plan", "미니 방 평면도"),
+    (".qs-chips", "빠른 침범 토글 3개 (스탠드·청소기·치킨)"),
+    ("#home-cta", "하단 Sticky CTA 바"),
+    ("#start-btn", "내 답 고르기 시작 버튼 (Sticky CTA)"),
+    (".tabbar", "하단 고정 탭바 (홈·침범·합의·판결)"),
 ]
 
 
@@ -190,8 +191,9 @@ def main() -> int:
                 if path == "/index.html":
                     first_view[(w, "agree")] = page.evaluate(FIRST_VIEW_JS, "#agree-open")
                     first_view[(w, "start")] = page.evaluate(FIRST_VIEW_JS, "#start-btn")
-                    first_view[(w, "score")] = page.evaluate(FIRST_VIEW_JS, "#hero-score")
-                    first_view[(w, "chips")] = page.evaluate(FIRST_VIEW_JS, "#hero-chips .chip-grid")
+                    first_view[(w, "quick")] = page.evaluate(FIRST_VIEW_JS, "#quickstart")
+                    first_view[(w, "chips")] = page.evaluate(FIRST_VIEW_JS, ".qs-chips")
+                    first_view[(w, "sim")] = page.evaluate(FIRST_VIEW_JS, "#simulator")
                     if w == 390:
                         coords390 = {
                             "width": w, "height": 844, "overflow": max(0, m["overflow"]),
@@ -210,21 +212,22 @@ def main() -> int:
     min_ratio = min((m["minContrast"]["ratio"], w, label, m["minContrast"]["label"]) for _, label, m in rows if m["minContrast"])
 
     out = []
-    out.append("# 폭별 측정 — 휴대폰 5개 폭 + 데스크톱 (v16.7)\n")
+    out.append("# 폭별 측정 — 휴대폰 5개 폭 + 데스크톱 (v17.0)\n")
     out.append("Playwright(Chromium)로 폭 **320 · 360 · 390 · 412 · 768 · 1280**에서 화면 8장(첫 화면 · 결과 · 판결소 홈 #court · 판결소 안내 · 상황 · 카테고리 · 사용 안내 · 안 될 때 안내)을 쟀습니다 "
                f"(총 {len(rows)}회). 표의 숫자는 `python3 scripts/measure_phone.py`가 매번 다시 잽니다.\n")
     out.append("## 요약\n")
     out.append(f"- 가로로 넘친 화면: **{over} / {len(rows)}** (documentElement.scrollWidth − innerWidth ≤ 1px 기준)")
-    out.append("- 가장 낮은 단추·입력칸·접기 단추: **{}px** — {} · {} (주요 단추 `.btn`은 48px, 설문 선택지 `.opt`·샘플 룸메 `.preset`·침범 칩 `.chip`은 44px)".format(min_t[0], min_t[2], min_t[3]))
+    out.append("- 가장 낮은 단추·입력칸·탭·접기 단추: **{}px** — {} · {} (하단 탭바 `.tab` 60px, Sticky CTA `.cta-bar .btn` 54px, 주요 단추 `.btn` 48px, 설문 선택지 `.opt` 64px, 침범 칩 `.chip` 48px, 빠른 침범 `.qs-chip` 44px)".format(min_t[0], min_t[2], min_t[3]))
     out.append(f"- 가장 낮은 글자 대비: **{min_ratio[0]}:1** — {min_ratio[2]} · “{min_ratio[3]}” "
                f"(기준 대비 여유가 가장 적은 칸: {worst_c[0]}px {worst_c[1]} · {worst_c[2]['minContrast']['ratio']}:1 / "
                f"{worst_c[2]['minContrast']['need']}:1 기준)")
-    if first_view.get((1280, "agree")):
-        out.append(f"- 첫 화면 1280×800: `#start-btn` 위 **{first_view[(1280, 'start')]['top']}px**, 침범 칩 6개 아래 끝 **{first_view[(1280, 'chips')]['bottom']}px**, "
-                   f"`#hero-score` 아래 끝 **{first_view[(1280, 'score')]['bottom']}px** (800px 안에 점수까지 보임), "
-                   f"`#agree-open` 아래 끝 **{first_view[(1280, 'agree')]['bottom']}px** (충돌 3구역 요약·합의서 버튼은 스크롤 아래)")
+    if first_view.get((1280, "sim")):
+        out.append(f"- 첫 화면 1280×800: 상단 탭바 + 중앙 앱 컨테이너(760px) · `#quickstart` 아래 끝 **{first_view[(1280, 'quick')]['bottom']}px** · "
+                   f"`#simulator`(침범 탭) 위 **{first_view[(1280, 'sim')]['top']}px** · `#start-btn` 위 **{first_view[(1280, 'start')]['top']}px**")
     if first_view.get((390, "start")):
-        out.append(f"- 첫 화면 390×844: `#start-btn` 위 **{first_view[(390, 'start')]['top']}px** (844px 안에 들어옴)")
+        qs = first_view[(390, "quick")]
+        out.append(f"- 첫 화면 390×844: 2줄 헤드라인 → 실측 숫자 카드(#hero-numbers) → 미니 침범 미리보기 카드(#quickstart, 아래 끝 **{qs['bottom']}px**) → "
+                   f"Sticky CTA `#start-btn`(위 **{first_view[(390, 'start')]['top']}px**) → 하단 탭바")
     out.append("")
     out.append("## 폭 × 화면 표\n")
     out.append("| 폭 | 화면 | 가로 넘침 | 가장 낮은 단추·입력칸 | 가장 낮은 대비 | h1 | 본문 |")
@@ -235,11 +238,11 @@ def main() -> int:
         out.append(f"| {w} | {label} | {m['overflow']}px | {t['h']}px ({t['label']}) | "
                    f"{c['ratio']}:1 ({c['need']}:1 기준, {c['label']}) | {m['h1']}px | {m['body']}px |")
     out.append("")
-    out.append("## v16.7 390×844 실측 좌표표 (첫 화면 · 똑똑 문 · 6개 카테고리 미니 요약 · 4방향 카드)\n")
+    out.append("## v17.0 390×844 실측 좌표표 (상단 앱바 · 2줄 헤드라인 · 숫자 카드 · 미니 미리보기 · Sticky CTA · 하단 탭바)\n")
     if coords390:
         els = coords390["elements"]
         out.append("`390×844` 뷰포트에서 실제로 그려진 픽셀 좌표입니다 (top = 문서 맨 위부터의 y, px). "
-                   "`python3 scripts/measure_phone.py`가 매번 다시 재고 `docs/phone-v167.json`에도 저장합니다.\n")
+                   "`python3 scripts/measure_phone.py`가 매번 다시 재고 `docs/phone-v170.json`에도 저장합니다.\n")
         out.append("| 요소 | 셀렉터 | top (y) | 높이 | 글꼴 크기 | 행간 | 대비 |")
         out.append("|---|---|---:|---:|---:|---:|---:|")
         for sel, lab in COORD_SELECTORS:
@@ -251,17 +254,18 @@ def main() -> int:
             lh = f"{e['lineHeight']:g}px ({e['lineHeightRatio']:g})" if e.get("lineHeight") else "—"
             ct = f"{e['contrast']}:1" if e.get("contrast") else "—"
             out.append(f"| {lab} | `{sel}` | **{e['top']:g}px** | {e['height']:g}px | {fs} | {lh} | {ct} |")
-        dirs = [els.get(s) for s in ("#quick-up", "#quick-left", "#quick-right", "#quick-down")]
-        dirs = [d for d in dirs if d]
         out.append("")
         out.append(f"- 390px 첫 화면 가로 넘침: **{coords390['overflow']}px** (scrollWidth − innerWidth)")
-        out.append(f"- 4방향 단추 4개 최소 높이: **{min(d['height'] for d in dirs):g}px** · 최소 너비: **{min(d['width'] for d in dirs):g}px** (기준 44px+)")
+        tab = els.get(".tabbar") or {}
+        cta = els.get("#home-cta") or {}
+        stb = els.get("#start-btn") or {}
+        out.append(f"- 하단 탭바 높이: **{tab.get('height', 0):g}px** · Sticky CTA 바 높이: **{cta.get('height', 0):g}px** · Sticky CTA 버튼 높이: **{stb.get('height', 0):g}px**")
         out.append(f"- 첫 화면 최소 터치 높이: **{coords390['minTapHeight']}px** · 첫 화면 최소 글자 대비: **{coords390['minContrast']}:1**")
     out.append("")
     out.append("## 다시 재기\n")
-    out.append("```bash\npython3 scripts/build_site.py\npython3 scripts/measure_phone.py   # docs/phone.md · docs/phone-v167.json을 다시 씀\n```\n")
+    out.append("```bash\npython3 scripts/build_site.py\npython3 scripts/measure_phone.py   # docs/phone.md · docs/phone-v170.json을 다시 씀\n```\n")
     Path(args.out).write_text("\n".join(out) + "\n", encoding="utf-8")
-    json_path = Path(args.out).with_name("phone-v167.json")
+    json_path = Path(args.out).with_name("phone-v170.json")
     json_path.write_text(json.dumps(coords390, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {args.out}: overflow {over}/{len(rows)}, min target {min_t[0]}px, min contrast {min_ratio[0]}:1")
     print(f"wrote {json_path}: 390 coords {len(coords390.get('elements', {}))} elements")

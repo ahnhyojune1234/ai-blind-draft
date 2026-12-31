@@ -87,11 +87,13 @@ def attach_errors(page) -> list[str]:
 
 
 def answer_quiz(page, picks: list[int], stage: str = "quiz") -> None:
-    """Click option index (1-based) for each of the 8 questions in order."""
+    """v17.0 quiz: tap option card (1-based) then the sticky [다음] button for each of the 8 questions."""
     for i, pick in enumerate(picks):
         page.wait_for_selector(".quiz .opt", timeout=5000)
         page.locator(".quiz .opt").nth(pick - 1).click()
         page.wait_for_timeout(40)
+        page.click("#quiz-next")
+        page.wait_for_timeout(60)
 
 
 def png_size(path: Path) -> tuple[int, int]:
@@ -206,8 +208,11 @@ def main() -> int:
     check("content: presets are 8 answers each of 1..4",
           all(len(p["answers"]) == 8 and all(1 <= x <= 4 for x in p["answers"]) for p in content["presets"]))
     app_src = (DIST / "assets" / "app.js").read_text(encoding="utf-8")
-    check("v16.7 document number: 합의서 문서 번호 uses 제 v16.7- (v16.6-/v16.5- removed)",
-          "var docNo = '제 v16.7-'" in app_src and "v16.6-" not in app_src and "v16.5-" not in app_src)
+    check("v17.0 document number: 합의서 문서 번호 uses 제 v17.0- (v16.7-/v16.6-/v16.5- removed)",
+          "var docNo = '제 v17.0-'" in app_src and "v16.7-" not in app_src and "v16.6-" not in app_src and "v16.5-" not in app_src)
+    check("v17.0 app.js: app shell (updateTabs) + carousel (initCarousel/carGo/carSetActive) + quizNext + mini preview present",
+          all(fn in app_src for fn in ["function updateTabs", "function initCarousel", "function carGo", "function carSetActive",
+                                       "function quizNext", "data-mini-intrusion", "function homeAnchorId"]))
     check("v16.7 app.js: weekly reminder RRULE + last-visit record + derived compare functions present",
           all(fn in app_src for fn in ["function buildWeeklyIcs", "RRULE:FREQ=WEEKLY;BYDAY=MO", "function saveWeeklyIcs",
                                        "function readLast", "function writeLast", "banssik.v16.last",
@@ -262,12 +267,24 @@ def main() -> int:
         check("desktop home: static content shows GenRank week 2026-12-20", "2026-12-20" in page.inner_text("#data"))
         no_overflow(page, "desktop home")
 
-        # ---- v16.1 interactive hero: floor plan + sample roommate switcher
-        copy_box = page.locator(".hero-copy").bounding_box()
-        demo_box = page.locator(".hero-demo").bounding_box()
-        check("hero: 2-column layout on desktop (copy left, interactive demo right)",
-              demo_box["x"] >= copy_box["x"] + copy_box["width"] - 1 and abs(demo_box["y"] - copy_box["y"]) < 60,
-              (copy_box, demo_box))
+        # ---- v17.0 대형 앱 셸: 중앙 정렬 앱 컨테이너 + 데스크톱 상단 탭 (하단 탭바는 모바일 전용)
+        home_box = page.locator(".app-home .wrap").bounding_box()
+        sim_box = page.locator("#simulator").bounding_box()
+        check("v17.0 desktop: centered app container (≤760px) for the home tab, simulator tab section below it",
+              home_box["width"] <= 760 and abs((home_box["x"] + home_box["width"] / 2) - 640) <= 2
+              and sim_box["y"] >= home_box["y"] + home_box["height"] - 1,
+              (home_box, sim_box))
+        topbar_box = page.locator("#topbar").bounding_box()
+        check("v17.0 desktop: 51px sticky topbar with brand + version chip + 4 top tabs (bottom tab bar hidden on desktop)",
+              page.inner_text("#topbar .brand").strip() == "반씩 살기"
+              and "v17.0 · 2026-12-20" in page.inner_text("#top-chip")
+              and 48 <= topbar_box["height"] <= 52
+              and page.evaluate("getComputedStyle(document.getElementById('topbar')).position") == "sticky"
+              and page.locator(".top-tabs a").count() == 4
+              and page.locator(".top-tabs a").first.is_visible()
+              and not page.locator("#tabbar").is_visible()
+              and [page.locator(".top-tabs a").nth(i).inner_text().strip() for i in range(4)] == ["홈", "침범", "합의", "판결"],
+              (topbar_box, page.inner_text("#top-chip")))
         check("hero: floor plan SVG visible with 8 zones and 3 hot zones (sleep, noise, chores)",
               page.locator("#hero-plan svg").is_visible() and page.locator("#hero-plan .zone").count() == 8
               and page.eval_on_selector_all("#hero-plan .zone.is-hot", "els => els.map(e => e.dataset.zone)") == ["sleep", "noise", "chores"])
@@ -373,21 +390,70 @@ def main() -> int:
               and "8초 타임아웃" in page.inner_text("#trouble") and "판결 장부" in page.inner_text("#trouble")
               and "단톡방 문구 복사 실패" in page.inner_text("#trouble")
               and "지난 기록 손상" in page.inner_text("#trouble"))
+        page.evaluate("window.scrollTo(0, 0)")
+        page.wait_for_timeout(100)
         open_box = page.locator("#agree-open").bounding_box()
-        score_box = page.locator("#hero-score").bounding_box()
-        chips_box = page.locator("#hero-chips .chip-grid").bounding_box()
-        check("hero: agree CTA points to #demo=owl; chips + score sit inside the first 800px viewport",
+        cta_box = page.locator("#home-cta").bounding_box()
+        check("v17.0 home: sticky CTA bar (#home-cta, #start-btn 54px) stays fixed at the bottom of the first 800px viewport; #agree-open → #demo=owl",
               page.get_attribute("#agree-open", "href") == "#demo=owl"
-              and chips_box["y"] + chips_box["height"] <= 800 and score_box["y"] + score_box["height"] <= 800,
-              (chips_box, score_box, open_box))
+              and page.locator("#start-btn").is_visible()
+              and page.inner_text("#start-btn").strip() == "내 답 고르기 시작 · 3분"
+              and page.locator("#start-btn").bounding_box()["height"] >= 52
+              and cta_box["y"] + cta_box["height"] <= 800 and cta_box["y"] + cta_box["height"] >= 760
+              and page.evaluate("getComputedStyle(document.getElementById('home-cta')).position") == "fixed",
+              (cta_box, open_box))
+        page.evaluate("window.scrollTo(0, 900)")
+        page.wait_for_timeout(120)
+        cta_scrolled = page.locator("#home-cta").bounding_box()
+        check("v17.0 home: sticky CTA stays in the viewport while scrolled (single primary button)",
+              cta_scrolled["y"] + cta_scrolled["height"] <= 800 and cta_scrolled["y"] >= 600
+              and page.locator("#home-cta .btn").count() == 1,
+              cta_scrolled)
+        page.evaluate("window.scrollTo(0, 0)")
+        page.wait_for_timeout(120)
 
-        # ---- v16.4 똑똑 방 문 (원버튼 노크)
-        knock_box = page.locator("#knock").bounding_box()
+        # ---- v17.0 첫 화면 (Above-the-fold 앱 홈): 2줄 헤드라인 + 큰 실측 숫자 카드 + 미니 침범 미리보기
         title_box = page.locator(".hero-title").bounding_box()
-        check("v16.4 knock: closed door card sits above the title in the first viewport",
+        kn_box = page.locator("#hero-numbers").bounding_box()
+        qs_box = page.locator("#quickstart").bounding_box()
+        check("v17.0 home above-the-fold: headline → big numbers card (#hero-numbers: 수면 0개 · r 23.9 · 484조합) → mini preview card (#quickstart)",
+              title_box["y"] < kn_box["y"] < qs_box["y"]
+              and "0개" in page.inner_text("#home-stats") and "r 23.9" in page.inner_text("#home-stats") and "484조합" in page.inner_text("#home-stats")
+              and "수면 용품" in page.inner_text("#home-stats")
+              and page.locator("#mini-plan svg").is_visible() and page.locator("#quickstart [data-mini-intrusion]").count() == 3
+              and page.inner_text("#mini-score").strip() == "51", (title_box, kn_box, qs_box))
+        check("v17.0 mini preview: tapping 치킨 mirrors the shared simulator engine (#mini-score 55, 침대 1 invaded, #hero-score 55) and toggling back returns 51",
+              True)
+        page.locator("#mini-chicken").click()
+        page.wait_for_timeout(150)
+        mini_on = page.evaluate("""() => ({
+          mini: document.getElementById('mini-score').textContent.trim(),
+          hero: document.getElementById('hero-score').textContent.trim(),
+          inv: document.getElementById('mini-plan').classList.contains('is-invaded'),
+          pressed: document.getElementById('mini-chicken').getAttribute('aria-pressed'),
+          bedStroke: getComputedStyle(document.querySelector('#mini-plan .mp-bed1')).stroke
+        })""")
+        page.locator("#mini-chicken").click()
+        page.wait_for_timeout(150)
+        mini_off = page.evaluate("""() => ({
+          mini: document.getElementById('mini-score').textContent.trim(),
+          inv: document.getElementById('mini-plan').classList.contains('is-invaded'),
+          pressed: document.getElementById('mini-chicken').getAttribute('aria-pressed')
+        })""")
+        results.pop()  # replace the placeholder check above with the real result
+        check("v17.0 mini preview: tapping 치킨 mirrors the shared simulator engine (#mini-score 55, 침대 1 stroked #b91c1c, #hero-score 55) and toggling back returns 51",
+              mini_on["mini"] == "55" and mini_on["hero"] == "55" and mini_on["inv"] is True and mini_on["pressed"] == "true"
+              and mini_on["bedStroke"] == RED
+              and mini_off["mini"] == "51" and mini_off["pressed"] == "false"
+              and mini_off["inv"] is True, (mini_on, mini_off))
+
+        # ---- v16.4 똑똑 방 문 (원버튼 노크) — v17.0 숫자 카드 안, 제목 아래
+        knock_box = page.locator("#knock").bounding_box()
+        check("v17.0 knock: closed door card sits inside the numbers card #hero-numbers below the title, in the first viewport",
               page.locator("#knock svg.knock-door-svg").is_visible()
               and page.locator("#knock-door-panel").is_visible()
-              and knock_box["y"] < title_box["y"] and knock_box["y"] + knock_box["height"] <= 800,
+              and kn_box["y"] <= knock_box["y"] and knock_box["y"] + knock_box["height"] <= kn_box["y"] + kn_box["height"]
+              and knock_box["y"] + knock_box["height"] <= 800,
               (knock_box, title_box))
         finding = page.inner_text("#knock-finding")
         check("v16.4 knock: one-line reversal finding matches snapshot (sleep 0 brands on all 6 surfaces, r 23.9 top)",
@@ -407,7 +473,7 @@ def main() -> int:
               and page.get_attribute("#knock-btn", "aria-expanded") == "true"
               and page.eval_on_selector("#knock-door-panel", "e => getComputedStyle(e).transform") != "none"
               and page.evaluate("document.activeElement && document.activeElement.id") == "hero-demo"
-              and -5 <= demo_top <= 40, (page.get_attribute("#knock", "class"), demo_top))
+              and -5 <= demo_top <= 80, (page.get_attribute("#knock", "class"), demo_top))
 
         # v16.4 knock with prefers-reduced-motion: no transition, immediate scroll + focus
         rmctx = browser.new_context(viewport={"width": 1280, "height": 800}, locale="ko-KR", reduced_motion="reduce")
@@ -421,7 +487,7 @@ def main() -> int:
         check("v16.4 knock reduced-motion: door opens immediately and #hero-demo is focused without waiting",
               "is-open" in (rmp.get_attribute("#knock", "class") or "")
               and rmp.evaluate("document.activeElement && document.activeElement.id") == "hero-demo"
-              and rmp.evaluate("Math.round(document.getElementById('hero-demo').getBoundingClientRect().top)") <= 40)
+              and rmp.evaluate("Math.round(document.getElementById('hero-demo').getBoundingClientRect().top)") <= 80)
         rmctx.close()
         page.evaluate("window.scrollTo(0, 0)")
         page.wait_for_timeout(80)
@@ -436,9 +502,10 @@ def main() -> int:
               and "23.9" in page.inner_text("#knock-cats") and "16.8" in page.inner_text("#knock-cats"), cat_links.count())
         cat_box = page.locator("#knock-cats").bounding_box()
         btn_box = page.locator("#knock-btn").bounding_box()
-        check("v16.5 knock-cats: sits directly below the door button, above the hero title",
-              0 <= cat_box["y"] - (btn_box["y"] + btn_box["height"]) <= 40 and cat_box["y"] < title_box["y"],
-              (btn_box, cat_box, title_box))
+        qs_top = page.locator("#quickstart").bounding_box()["y"]
+        check("v17.0 knock-cats: sits directly below the door button inside the numbers card, above the mini preview card",
+              0 <= cat_box["y"] - (btn_box["y"] + btn_box["height"]) <= 40 and cat_box["y"] < qs_top,
+              (btn_box, cat_box, qs_top))
 
         # ---- v16.3 10초 방 침범 시뮬레이터
         check("sim: 6 intrusion chips with Korean labels",
@@ -727,15 +794,28 @@ def main() -> int:
         # answer Q1, go back, re-answer to test the back button
         page.locator(".quiz .opt").nth(0).click()
         page.wait_for_timeout(60)
-        check("quiz A: advances to question 2 / 8", page.inner_text(".quiz-step").strip() == "2 / 8")
+        check("v17.0 quiz A: option card highlights + stays on 1 / 8 until the sticky [다음] button is pressed",
+              page.inner_text(".quiz-step").strip() == "1 / 8"
+              and page.locator(".quiz .opt.is-selected").count() == 1
+              and page.locator("#quiz-next").is_enabled()
+              and page.get_attribute("#quiz-bar", "aria-valuenow") == "1")
+        page.click("#quiz-next")
+        page.wait_for_timeout(60)
+        check("v17.0 quiz A: [다음] advances to question 2 / 8 and the progress bar fills to 25%",
+              page.inner_text(".quiz-step").strip() == "2 / 8"
+              and "25%" in page.get_attribute("#quiz-bar span", "style"))
         page.click('[data-action="quiz-back"]')
         page.wait_for_timeout(60)
         check("quiz A: back returns to 1 / 8 with previous choice highlighted",
               page.inner_text(".quiz-step").strip() == "1 / 8" and page.locator(".quiz .opt.is-selected").count() == 1)
         page.locator(".quiz .opt").nth(a_answers[0] - 1).click()
+        page.wait_for_timeout(40)
+        page.click("#quiz-next")
         page.wait_for_timeout(60)
         for pick in a_answers[1:]:
             page.locator(".quiz .opt").nth(pick - 1).click()
+            page.wait_for_timeout(40)
+            page.click("#quiz-next")
             page.wait_for_timeout(60)
         page.wait_for_selector("#share-panel", timeout=5000)
         check("share: hash is #share after finishing my answers", page.evaluate("location.hash") == "#share")
@@ -767,6 +847,8 @@ def main() -> int:
         b_answers = content["baseline"]["answers"]  # [2,2,2,2,2,2,2,2]
         for pick in b_answers:
             rpage.locator(".quiz .opt").nth(pick - 1).click()
+            rpage.wait_for_timeout(40)
+            rpage.click("#quiz-next")
             rpage.wait_for_timeout(50)
         rpage.wait_for_selector("#result-view", timeout=5000)
         check("roommate result: hash carries both answers (#me=..&b=..)",
@@ -829,14 +911,14 @@ def main() -> int:
         check("result: candidate GenRank links point to genrank.com",
               rpage.locator(".cand .src-link").first.get_attribute("href").startswith("https://www.genrank.com/"))
         # ---- v16.5 결과 버튼 바로 아래 다음 행동 3단계
-        ns_gap = rpage.evaluate("() => { const a=document.querySelector('.actions').getBoundingClientRect(); const n=document.querySelector('#next-steps').getBoundingClientRect(); return Math.round(n.top - a.bottom); }")
-        check("v16.5 result: next action 3 steps right under the PNG/.ics buttons",
-              rpage.locator("#next-steps").count() == 1 and rpage.locator("#next-steps ol li").count() == 3
+        ns_gap = rpage.evaluate("() => { const a=document.querySelector('#conflict-summary').getBoundingClientRect(); const n=document.querySelector('#next-steps').getBoundingClientRect(); return Math.round(n.top - a.bottom); }")
+        check("v17.0 result: next action 3 steps sit inside carousel slide 1 under the 3-line summary (요약·다음 행동)",
+              rpage.locator("#slide-1 #next-steps").count() == 1 and rpage.locator("#next-steps ol li").count() == 3
               and "결과를 받은 다음 행동 3단계" in rpage.inner_text("#next-steps")
               and "합의서 PNG 저장" in rpage.inner_text("#next-steps")
               and "당번·재점검 .ics 저장" in rpage.inner_text("#next-steps")
               and "이번 달 체크판에 저장" in rpage.inner_text("#next-steps")
-              and rpage.locator("#next-steps a[href='#court']").count() == 1 and 0 <= ns_gap <= 60, ns_gap)
+              and rpage.locator("#next-steps a[href='#court']").count() == 1 and 0 <= ns_gap <= 40, ns_gap)
         # ---- v16.6 단톡방 문구 복사 원버튼
         check("v16.6 result: single-button 단톡방 문구 복사 sits inside #next-steps; share button hidden without navigator.share",
               rpage.locator("#next-steps #copy-chat-result").count() == 1
@@ -856,8 +938,9 @@ def main() -> int:
         # ---- v16.7 결과 화면 교차 비교 — 단순 평균 vs 실측 가중
         rc_box = rpage.locator("#derived-compare")
         rc_txt = rpage.inner_text("#derived-compare")
-        check("v16.7 result: unweighted(단순 평균) 42 vs weighted 42 compare block sits in the verdict header",
-              rc_box.count() == 1 and rc_box.get_attribute("data-plain-score") == "42"
+        check("v17.0 result: unweighted(단순 평균) 42 vs weighted 42 compare block sits in carousel slide 2 (단순 vs 가중)",
+              rc_box.count() == 1 and rpage.locator("#slide-2 #derived-compare").count() == 1
+              and rc_box.get_attribute("data-plain-score") == "42"
               and rc_box.get_attribute("data-weighted-score") == "42"
               and "가중치 미적용(단순 평균)" in rc_txt and "1~3순위 수면 · 소음 · 손님·귀가" in rc_txt
               and "1~3순위 수면 · 빨래·쓰레기 · 소음" in rc_txt, rc_txt)
@@ -1820,16 +1903,40 @@ def main() -> int:
         check("mobile home v16.4: 4방향 선택 지우기 restores the default 51 state", mp.inner_text("#hero-score").strip() == "51")
         mp.evaluate("window.scrollTo(0, 0)")
         mp.wait_for_timeout(80)
-        check("mobile home: hero + start button in first viewport",
+        check("mobile home: start button visible in first viewport",
               mp.locator("#start-btn").is_visible() and mp.locator("#start-btn").bounding_box()["y"] < 844)
         btns = mp.locator(".hero-actions .btn")
         check("mobile home: touch targets ≥ 44px",
               all(btns.nth(i).bounding_box()["height"] >= 44 for i in range(btns.count())))
         check("mobile home: 3 preset cards stacked and visible",
               mp.locator(".preset").count() == 3 and mp.locator("#preset-owl").is_visible())
-        mc = mp.locator(".hero-copy").bounding_box()
-        md = mp.locator(".hero-demo").bounding_box()
-        check("mobile home: hero stacks to 1 column (copy above floor plan)", md["y"] >= mc["y"] + mc["height"] - 1, (mc, md))
+        ht = mp.locator("#home-top").bounding_box()
+        md = mp.locator("#simulator").bounding_box()
+        check("v17.0 mobile home: single-column app home (#home-top) stacked above the simulator tab section (#simulator)",
+              md["y"] >= ht["y"] + ht["height"] - 1 and ht["width"] <= 390, (ht, md))
+        tabbar = mp.locator("#tabbar").bounding_box()
+        tabs = mp.locator("#tabbar .tab")
+        cta = mp.locator("#home-cta").bounding_box()
+        check("v17.0 mobile bottom tab bar: fixed at the bottom, 4 tabs 홈·침범·합의·판결 with 24px icons, each ≥ 48px tall, 홈 active",
+              mp.evaluate("getComputedStyle(document.getElementById('tabbar')).position") == "fixed"
+              and tabbar["y"] + tabbar["height"] >= 843 and tabbar["height"] >= 56
+              and tabs.count() == 4
+              and [tabs.nth(i).inner_text().strip() for i in range(4)] == ["홈", "침범", "합의", "판결"]
+              and mp.locator("#tabbar .tab-ic").count() == 4
+              and all(tabs.nth(i).bounding_box()["height"] >= 48 and tabs.nth(i).bounding_box()["width"] >= 44 for i in range(4))
+              and "is-active" in (mp.get_attribute("#tabbar .tab", "class") or "")
+              and mp.get_attribute("#tabbar .tab", "aria-current") == "page", tabbar)
+        check("v17.0 mobile sticky CTA: #home-cta sits right above the tab bar with one 54px primary button",
+              mp.evaluate("getComputedStyle(document.getElementById('home-cta')).position") == "fixed"
+              and abs((cta["y"] + cta["height"]) - tabbar["y"]) <= 2
+              and mp.locator("#start-btn").bounding_box()["height"] >= 52
+              and mp.inner_text("#start-btn").strip() == "내 답 고르기 시작 · 3분", (cta, tabbar))
+        chips_b = mp.locator("#quickstart .qs-chips").bounding_box()
+        qs_b = mp.locator("#quickstart").bounding_box()
+        check("v17.0 mobile above-the-fold: 2-line headline + numbers card + mini preview chips all fit above the sticky CTA in 390×844",
+              chips_b["y"] + chips_b["height"] <= cta["y"] + 1 and qs_b["y"] + qs_b["height"] <= cta["y"] + 72
+              and mp.locator("#quickstart [data-mini-intrusion]").count() == 3
+              and all(mp.locator("#quickstart .qs-chip").nth(i).bounding_box()["height"] >= 44 for i in range(3)), (chips_b, cta))
         check("mobile home: floor plan SVG visible + preset buttons ≥ 44px",
               mp.locator("#hero-plan svg").is_visible()
               and all(mp.locator(".preset").nth(i).bounding_box()["height"] >= 44 for i in range(3)))
@@ -1907,6 +2014,8 @@ def main() -> int:
         for pick in m_answers:
             mp.locator(".quiz .opt").nth(pick - 1).click()
             mp.wait_for_timeout(40)
+            mp.click("#quiz-next")
+            mp.wait_for_timeout(50)
         mp.wait_for_selector("#share-panel", timeout=5000)
         no_overflow(mp, "mobile share")
         check("mobile share: link input + copy button visible",
@@ -1916,6 +2025,8 @@ def main() -> int:
         for pick in content["baseline"]["answers"]:
             mp.locator(".quiz .opt").nth(pick - 1).click()
             mp.wait_for_timeout(40)
+            mp.click("#quiz-next")
+            mp.wait_for_timeout(50)
         mp.wait_for_selector("#result-view", timeout=5000)
         mp.wait_for_selector(".cand", timeout=6000)
         no_overflow(mp, "mobile result")
@@ -1966,6 +2077,170 @@ def main() -> int:
         no_overflow(mp, "mobile category page")
         check("mobile: zero JS errors across flow", not merrs, merrs)
         mctx.close()
+
+        # ============================================================
+        # J. v17.0 대형 앱 UX — 하단 고정 탭바 · 스티키 CTA · 1화면 1질문 · 스냅 캐러셀
+        # ============================================================
+        vctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=1,
+                                   is_mobile=True, has_touch=True, accept_downloads=True, locale="ko-KR")
+        vp = vctx.new_page()
+        verrs = attach_errors(vp)
+        vp.goto(base + "/index.html", wait_until="networkidle")
+        vp.wait_for_timeout(250)
+        check("v17.0 tab bar: 홈 active on first load, 4 tab labels and 24px icons",
+              "is-active" in (vp.get_attribute('[data-tab="home"]', "class") or "")
+              and vp.locator("#tabbar .tab").count() == 4
+              and vp.evaluate("getComputedStyle(document.querySelector('#tabbar .tab-ic')).width") == "24px")
+        vp.locator('#tabbar [data-tab="sim"]').tap()
+        vp.wait_for_timeout(700)
+        sim_top = vp.evaluate("Math.round(document.getElementById('simulator').getBoundingClientRect().top)")
+        check("v17.0 tab bar 침범: switches to #simulator, scrolls the simulator tab into view, active indicator moves",
+              vp.evaluate("location.hash") == "#simulator" and -5 <= sim_top <= 120
+              and "is-active" in (vp.get_attribute('[data-tab="sim"]', "class") or "")
+              and "is-active" not in (vp.get_attribute('[data-tab="home"]', "class") or ""), sim_top)
+        vp.locator('#tabbar [data-tab="court"]').tap()
+        vp.wait_for_timeout(700)
+        court_top = vp.evaluate("Math.round(document.getElementById('court').getBoundingClientRect().top)")
+        check("v17.0 tab bar 판결: switches to #court, scrolls the court tab into view, 판결 active",
+              vp.evaluate("location.hash") == "#court" and -5 <= court_top <= 120
+              and "is-active" in (vp.get_attribute('[data-tab="court"]', "class") or ""), court_top)
+        vp.locator('#tabbar [data-tab="agree"]').tap()
+        vp.wait_for_selector(".quiz", timeout=5000)
+        vp.wait_for_timeout(200)
+        check("v17.0 tab bar 합의: opens the 1-question-per-screen quiz, 합의 active, tab bar stays visible",
+              vp.locator(".quiz").is_visible() and vp.locator("#tabbar").is_visible()
+              and "is-active" in (vp.get_attribute('[data-tab="agree"]', "class") or "")
+              and vp.inner_text(".quiz-step").strip() == "1 / 8"
+              and vp.locator("#quiz-next").is_disabled())
+        bar0 = vp.evaluate("document.querySelector('#quiz-bar span').style.width")
+        check("v17.0 quiz progress bar: role=progressbar, 1/8 → width 13% (round 12.5) and nav label 수면",
+              vp.get_attribute("#quiz-bar", "role") == "progressbar" and vp.get_attribute("#quiz-bar", "aria-valuenow") == "1"
+              and bar0 == "13%" and "수면" in vp.inner_text(".quiz-meta"), bar0)
+        qbtn = vp.locator(".quiz .opt").first.bounding_box()
+        check("v17.0 quiz option cards: 4 big cards ≥ 60px tall with 30px number bubbles + sticky 이전/다음 CTA buttons ≥ 48px",
+              vp.locator(".quiz .opt").count() == 4 and qbtn["height"] >= 60
+              and vp.evaluate("getComputedStyle(document.getElementById('quiz-cta')).position") == "fixed"
+              and vp.locator("#quiz-next").bounding_box()["height"] >= 48
+              and vp.locator("#quiz-home").bounding_box()["height"] >= 48
+              and vp.locator('[data-action="quiz-back"]').count() == 0)
+        vp.locator(".quiz .opt").nth(2).tap()
+        vp.wait_for_timeout(150)
+        check("v17.0 quiz feedback: tapped card gets is-selected + '선택됨' badge and enables [다음] (still 1 / 8)",
+              vp.locator(".quiz .opt.is-selected").count() == 1
+              and "선택됨" in vp.evaluate("getComputedStyle(document.querySelector('.quiz .opt.is-selected'), '::after').content")
+              and vp.locator("#quiz-next").is_enabled() and vp.inner_text(".quiz-step").strip() == "1 / 8")
+        vp.locator("#quiz-next").tap()
+        vp.wait_for_timeout(200)
+        check("v17.0 quiz next: moves to 2 / 8, progress bar 25%, [이전] button appears with data-action=quiz-back and is ≥ 48px",
+              vp.inner_text(".quiz-step").strip() == "2 / 8"
+              and vp.evaluate("document.querySelector('#quiz-bar span').style.width") == "25%"
+              and vp.locator('[data-action="quiz-back"]').count() == 1
+              and vp.locator("#quiz-prev").bounding_box()["height"] >= 48)
+        vp.locator("#quiz-prev").tap()
+        vp.wait_for_timeout(150)
+        check("v17.0 quiz back: returns to 1 / 8 with the earlier pick still highlighted",
+              vp.inner_text(".quiz-step").strip() == "1 / 8" and vp.locator(".quiz .opt.is-selected").count() == 1)
+        vp.locator('#tabbar [data-tab="home"]').tap()
+        vp.wait_for_timeout(500)
+        check("v17.0 tab bar 홈: returns to the home view at the top with 홈 active again",
+              vp.locator("#home-view").is_visible() and vp.locator("#app").is_hidden()
+              and "is-active" in (vp.get_attribute('[data-tab="home"]', "class") or "")
+              and vp.evaluate("Math.round(window.scrollY)") <= 2)
+
+        # ---- result: Instagram-style summary card + horizontal snap carousel
+        vp.goto(base + "/index.html#demo=owl", wait_until="networkidle")
+        vp.wait_for_selector("#result-view", timeout=6000)
+        vp.wait_for_selector(".cand", timeout=6000)
+        vp.wait_for_timeout(300)
+        snap = vp.evaluate("""() => {
+          const t = document.getElementById('car-track');
+          const cs = getComputedStyle(t);
+          const slides = Array.from(t.querySelectorAll('.slide'));
+          const s0 = getComputedStyle(slides[0]);
+          return { snapType: cs.scrollSnapType, overflowX: cs.overflowX, n: slides.length,
+                   align: s0.scrollSnapAlign, basis: s0.flexBasis, ids: slides.map(s => s.id) };
+        }""")
+        check("v17.0 result summary card: Instagram feed-style #res-card with avatar, score, 1~3위 pills, one-line verdict and small floor-plan badge",
+              vp.locator("#res-card").is_visible() and vp.locator("#res-card .res-avatar").inner_text().strip() == "반"
+              and vp.locator("#res-top3 .res-top-pill").count() == 3
+              and "1위" in vp.locator("#res-top3").inner_text() and "수면" in vp.locator("#res-top3").inner_text()
+              and vp.locator("#res-card #verdict-score").inner_text().strip() == "42"
+              and vp.locator("#res-card #verdict-line").is_visible()
+              and vp.locator("#res-card #result-plan svg").is_visible()
+              and vp.locator("#verdict-line").bounding_box()["y"] < 700)
+        check("v17.0 result carousel: 4 slides in one horizontal scroll-snap track (x mandatory), each slide 100% wide with snap-align start",
+              snap["snapType"] == "x mandatory" and snap["n"] == 4 and snap["align"] == "start"
+              and snap["ids"] == ["slide-1", "slide-2", "slide-3", "slide-4"]
+              and vp.locator("#car-tab-0").get_attribute("aria-selected") == "true"
+              and vp.inner_text("#car-now").strip() == "1 / 4"
+              and vp.locator("#car-dots, .car-dots").locator(".car-dot").count() == 4
+              and vp.locator(".car-tab").count() == 4
+              and [vp.locator(".car-tab").nth(i).inner_text().strip() for i in range(4)] == ["요약·행동", "단순 vs 가중", "합의서", "주간 체크"], snap)
+        h1_before = vp.evaluate("document.getElementById('car-track').style.height")
+        vp.locator("#car-tab-1").tap()
+        vp.wait_for_timeout(800)
+        s2 = vp.evaluate("""() => { const t = document.getElementById('car-track');
+          return { left: Math.round(t.scrollLeft), w: Math.round(t.clientWidth), h: t.style.height }; }""")
+        check("v17.0 carousel tab: tapping '단순 vs 가중' scrolls the track to slide 2 (scrollLeft > 0), activates tab + dot, shows 2 / 4 and swaps the track height",
+              s2["left"] > s2["w"] * 0.8 and vp.get_attribute("#car-tab-1", "aria-selected") == "true"
+              and vp.get_attribute("#car-tab-0", "aria-selected") == "false"
+              and vp.inner_text("#car-now").strip() == "2 / 4"
+              and "is-active" in (vp.get_attribute('[data-car-dot="1"]', "class") or "")
+              and s2["h"] != h1_before and vp.locator("#slide-2").is_visible(), (s2, h1_before))
+        vp.evaluate("""() => { const t = document.getElementById('car-track');
+          const sl = document.getElementById('slide-3');
+          t.scrollTo({ left: sl.getBoundingClientRect().left - t.getBoundingClientRect().left + t.scrollLeft, behavior: 'instant' }); }""")
+        vp.wait_for_timeout(500)
+        check("v17.0 carousel swipe: scrolling the track to slide 3 (합의서) updates the tab, dot and 3 / 4 counter via scroll listener",
+              vp.get_attribute("#car-tab-2", "aria-selected") == "true" and vp.inner_text("#car-now").strip() == "3 / 4"
+              and "is-active" in (vp.get_attribute('[data-car-dot="2"]', "class") or ""))
+        vp.locator('[data-car-dot="0"]').tap()
+        vp.wait_for_timeout(800)
+        check("v17.0 carousel dots: tapping dot 1 returns the track to slide 1 and 1 / 4",
+              vp.get_attribute("#car-tab-0", "aria-selected") == "true" and vp.inner_text("#car-now").strip() == "1 / 4")
+        check("v17.0 carousel: every slide holds its feature (1 next-steps, 2 derived compare, 3 contract canvas, 4 weekly tracker + .ics + board save)",
+              vp.locator("#slide-1 #next-steps").count() == 1 and vp.locator("#slide-2 #derived-compare").count() == 1
+              and vp.locator("#slide-3 #contract-canvas").count() == 1
+              and vp.locator("#slide-4 #week-tracker").count() == 1 and vp.locator("#slide-4 #save-ics-weekly").count() == 0
+              and vp.locator("#slide-4 #save-ics-duty").count() == 1 and vp.locator("#slide-4 #save-board").count() == 1
+              and vp.locator("#slide-1 #save-ics-weekly").count() == 1)
+        rcta = vp.locator("#result-cta").bounding_box()
+        rtab = vp.locator("#tabbar").bounding_box()
+        check("v17.0 result sticky CTA: #result-cta fixed above the tab bar with single [합의서 PNG 저장] (#save-png, 54px) and stays while scrolled",
+              vp.evaluate("getComputedStyle(document.getElementById('result-cta')).position") == "fixed"
+              and abs((rcta["y"] + rcta["height"]) - rtab["y"]) <= 2
+              and vp.locator("#result-cta .btn").count() == 1
+              and vp.locator("#save-png").bounding_box()["height"] >= 52
+              and vp.inner_text("#save-png").strip() == "합의서 PNG 저장", (rcta, rtab))
+        vp.evaluate("window.scrollTo(0, 1200)")
+        vp.wait_for_timeout(200)
+        rcta2 = vp.locator("#result-cta").bounding_box()
+        check("v17.0 result sticky CTA: still on screen after scrolling 1200px down the area feed",
+              abs(rcta2["y"] - rcta["y"]) <= 1 and rcta2["y"] + rcta2["height"] <= 845, (rcta, rcta2))
+        check("v17.0 result: zero JS errors across carousel + tab flow", not [e for e in verrs if e.startswith("pageerror")], verrs)
+        vctx.close()
+
+        # ---- desktop top tabs (no bottom tab bar at ≥900px)
+        dctx = browser.new_context(viewport={"width": 1280, "height": 800}, locale="ko-KR")
+        dp = dctx.new_page()
+        derrs = attach_errors(dp)
+        dp.goto(base + "/index.html", wait_until="networkidle")
+        dp.wait_for_timeout(200)
+        dp.locator('.top-tabs a[data-tab-link="sim"]').click()
+        dp.wait_for_timeout(700)
+        dsim_top = dp.evaluate("Math.round(document.getElementById('simulator').getBoundingClientRect().top)")
+        check("v17.0 desktop top tabs: 침범 tab scrolls to #simulator and marks the top tab active (no bottom tab bar)",
+              dp.evaluate("location.hash") == "#simulator" and -5 <= dsim_top <= 120
+              and "is-active" in (dp.get_attribute('.top-tabs a[data-tab-link="sim"]', "class") or "")
+              and not dp.locator("#tabbar").is_visible(), dsim_top)
+        dp.locator('.top-tabs a[data-tab-link="agree"]').click()
+        dp.wait_for_selector(".quiz", timeout=5000)
+        dp.wait_for_timeout(150)
+        check("v17.0 desktop top tabs: 합의 opens the quiz and marks 합의 active",
+              dp.locator(".quiz").is_visible()
+              and "is-active" in (dp.get_attribute('.top-tabs a[data-tab-link="agree"]', "class") or ""))
+        check("v17.0 desktop: zero JS errors", not derrs, derrs)
+        dctx.close()
 
         browser.close()
 

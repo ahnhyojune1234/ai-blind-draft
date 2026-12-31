@@ -252,8 +252,14 @@ def main() -> int:
     check("zero gradients in CSS", "gradient" not in css.lower())
     check("zero box-shadow in CSS", "box-shadow" not in css.lower())
     radii = re.findall(r"border-radius:\s*([^;]+);", css)
-    check("no rounded card corners (border-radius 0 only)",
-          len(radii) > 0 and all(v.strip() in ("0", "0px") for v in radii), radii[:5])
+    allowed_radii = {"0", "0px", "6px", "8px", "10px", "12px", "13px", "14px", "16px", "18px", "20px", "22px", "50%", "999px"}
+    check("v17.0 app card radii: every border-radius comes from the app radius scale (6~22px / 50% / 999px / 0)",
+          len(radii) > 0 and all(v.strip() in allowed_radii for v in radii),
+          [v for v in radii if v.strip() not in allowed_radii][:5])
+    check("v17.0 app surface palette: white cards on the paper canvas with 1px hairline borders, still zero gradient / zero box-shadow",
+          "--card: #FFFFFF" in css and "--line: #E7E4DC" in css and "--paper: #FAF9F6" in css
+          and ".card {\n  background: var(--card);\n  border: 1px solid var(--line);\n  border-radius: 18px;" in css
+          and "gradient" not in css.lower() and "box-shadow" not in css.lower())
     check("v16.1 palette tokens (paper/ink/stamp/teal) + v16.6 danger #b91c1c",
           all(tok in css for tok in ["--paper: #FAF9F6", "--ink: #181816", "--stamp: #B03A2E", "--teal: #1F5C58", "--danger: #b91c1c"]))
     hot_rule = re.search(r"\.tag-hot\s*\{([^}]*)\}", css)
@@ -341,8 +347,9 @@ def main() -> int:
     check("hero risk note shows the measured weights of the default sample",
           'id="hero-risk-note"' in hero and "수면 w 0.74" in hero and "빨래·쓰레기 w 0.67" in hero and "소음 w 0.55" in hero)
     check("hero has one-tap 합의서 열기 link to #demo=owl", 'id="agree-open"' in hero and 'href="#demo=owl"' in hero)
-    check("hero keeps both primary actions + adds 10초 갈등 판결소 button",
-          'id="start-btn"' in hero and 'href="#board"' in hero and 'id="court-btn"' in hero and 'href="#court"' in hero)
+    check("v17.0 home keeps both primary actions + adds 10초 갈등 판결소 button (sticky CTA #start-btn + quickstart #board-btn / #court-btn)",
+          'id="home-cta"><a class="btn btn-primary" id="start-btn" href="#start">내 답 고르기 시작 · 3분</a>' in home
+          and 'id="board-btn"' in hero and 'href="#board"' in hero and 'id="court-btn"' in hero and 'href="#court"' in hero)
     check("hero plan contains all 8 area zone labels",
           all(lbl in hero for lbl in ["냉난방", "수면·조명", "예산", "청소", "소음", "빨래·쓰레기", "야식", "손님·귀가"]))
 
@@ -435,7 +442,7 @@ def main() -> int:
           and "문서 번호 제 " in app_js_src and "침범 강도 " in app_js_src and "receiptMetrics" in app_js_src)
     check("app.js contract PNG upgraded: document number + fine grid + circular 반씩 seal",
           "문서 번호 ' + docNo" in app_js_src and "#F0EDE6" in app_js_src and "등기 방 규칙 합의서" in app_js_src
-          and "v16.7-'" in app_js_src and "v16.6-'" not in app_js_src and "v16.5-'" not in app_js_src)
+          and "v17.0-'" in app_js_src and "v16.7-'" not in app_js_src and "v16.6-'" not in app_js_src and "v16.5-'" not in app_js_src)
     css16 = (DIST / "assets" / "styles.css").read_text(encoding="utf-8")
     check("v16.6 CSS: chip active white on danger #b91c1c (≥5.5:1), neutral fx default + is-hit red + tape #b91c1c, court grid, invaded b1",
           ".chip.is-active { background: var(--danger); border-color: var(--danger); color: #FFFFFF; }" in css16
@@ -589,16 +596,16 @@ def main() -> int:
         check("README v16.7: zero FORBIDDEN comparison phrases", not any(f in rt for f in FORBIDDEN),
               [f for f in FORBIDDEN if f in rt])
         head = rt[:40000]
-        check("README top: title v16.7 + live URL + GitHub URL + participant 0249",
-              "반씩 살기 v16.7" in head[:300] and "라이브: https://ahnhyojune1234.github.io/ai-blind-draft/" in head[:800]
+        check("README top: title v17.0 + live URL + GitHub URL + participant 0249",
+              "반씩 살기 v17.0" in head[:300] and "라이브: https://ahnhyojune1234.github.io/ai-blind-draft/" in head[:800]
               and "https://github.com/ahnhyojune1234/ai-blind-draft" in head[:800] and "0249" in head[:800])
         check("README top: quick-run commands near the top",
               all(x in head for x in ["python3 scripts/build_site.py", "python3 scripts/verify_site.py",
                                       "python3 scripts/test_playwright.py", "python3 -m http.server 8000 --directory dist",
-                                      "python3 scripts/measure_phone.py", "python3 scripts/screenshots_v167.py"]))
+                                      "python3 scripts/measure_phone.py", "python3 scripts/screenshots_v170.py"]))
         secs = ["## 프로젝트 소개", "## 빠른 실행", "## 사용하는 GenRank API v2 경로", "## 모바일 화면 (390×844)",
                 "## 데이터 계산 방식 — 교차 파생 지표", "## 오류 처리", "## 주간 갱신 구조"]
-        check("README v16.7 section order: intro → quick run → API paths → mobile → derived data → errors → weekly refresh",
+        check("README v17.0 section order: intro → quick run → API paths → mobile → derived data → errors → weekly refresh (+ v17.0 대형 앱 UX section)",
               all(x in head for x in secs) and [head.find(x) for x in secs] == sorted(head.find(x) for x in secs),
               [(x, head.find(x)) for x in secs])
         check("README API section: 8 GET paths with method, call counts, total 28, snapshot field, screen usage",
@@ -613,17 +620,30 @@ def main() -> int:
                                       "이 영역은 이번 주 실측 후보가 없어요. 규칙과 반반 분담 계산만으로 정리해요.",
                                       "GenRank 실측 위험 가중치와 후보를 불러오는 데 시간이 걸리고 있어요. 잠시만 기다려 주세요.",
                                       "GenRank 실측 후보를 불러오지 못했어요. 응답이 오지 않아요(8초 초과)."]))
-        check("README mobile section: 4 mobile 390×844 captures side by side in one markdown image table row",
-              "| ![v16.7 홈 모바일](docs/screenshots/v16-7-home-mobile.png) | ![v16.7 시뮬레이터 3칩](docs/screenshots/v16-7-simulator-3chips.png) | ![v16.7 결과 주간 재방문](docs/screenshots/v16-7-result-weekly-mobile.png) | ![v16.7 재방문 비교](docs/screenshots/v16-7-revisit-mobile.png) |" in head)
+        check("README mobile section: 4 v17.0 mobile 390×844 captures side by side in one markdown image table row",
+              "| ![v17 홈 모바일](docs/screenshots/v17-home-mobile.png) | ![v17 1화면 1질문 설문](docs/screenshots/v17-quiz-mobile.png) | ![v17 침범 시뮬레이터](docs/screenshots/v17-simulator-mobile.png) | ![v17 결과 요약·캐러셀](docs/screenshots/v17-result-mobile.png) |" in head)
+        check("README mobile section: 2nd v17.0 mobile row (carousel slide 2 · 4-direction · verdict · revisit)",
+              all(f"docs/screenshots/{n}" in head for n in ["v17-carousel-mobile.png", "v17-swipe-mobile.png", "v17-verdict-mobile.png", "v17-revisit-mobile.png"]))
+        for shot in ["v17-home-mobile.png", "v17-quiz-mobile.png", "v17-simulator-mobile.png", "v17-swipe-mobile.png",
+                     "v17-result-mobile.png", "v17-carousel-mobile.png", "v17-verdict-mobile.png", "v17-revisit-mobile.png",
+                     "v17-home-desktop.png"]:
+            check(f"README top embeds docs/screenshots/{shot}",
+                  f"docs/screenshots/{shot}" in head and (ROOT / "docs" / "screenshots" / shot).is_file())
         for shot in ["v16-7-home-mobile.png", "v16-7-simulator-3chips.png", "v16-7-result-weekly-mobile.png",
                      "v16-7-revisit-mobile.png", "v16-7-swipe-mobile.png", "v16-7-verdict-receipt.png",
                      "v16-7-home-desktop.png", "v16-7-derived-desktop.png", "v16-7-exported-contract.png",
                      "v16-7-result-nextsteps.png"]:
-            check(f"README top embeds docs/screenshots/{shot}",
-                  f"docs/screenshots/{shot}" in head and (ROOT / "docs" / "screenshots" / shot).is_file())
-        check("README mobile section: measure_phone table (6 widths × 8 screens = 48, overflow 0 / 48, min touch 44px, min contrast 5.71:1)",
+            check(f"README keeps v16.7 archive capture docs/screenshots/{shot}",
+                  f"docs/screenshots/{shot}" in rt and (ROOT / "docs" / "screenshots" / shot).is_file())
+        check("README v17.0 mobile section: measure_phone table (6 widths × 8 screens = 48, overflow 0 / 48, min touch 44px, min contrast 5.71:1, phone-v170.json, v17.0 coords)",
               all(x in head for x in ["320", "360", "390", "412", "768", "1280", "48회", "0 / 48", "44px", "5.71:1",
-                                      "docs/phone.md", "docs/phone-v167.json"]))
+                                      "docs/phone.md", "docs/phone-v170.json", "87.2px", "189.4px", "546.7px",
+                                      "708px", "719px", "783px"]))
+        check("README v17.0 UX section: topbar · bottom tab bar 4 tabs · sticky CTA · above-the-fold numbers card · 1-question quiz · snap carousel 4 slides",
+              all(x in head for x in ["## v17.0 대형 앱 UX", "#topbar", "#tabbar", "#home-cta", "#quiz-cta", "#result-cta",
+                                      "#hero-numbers", "#quickstart", "수면 0개", "r 23.9", "484조합", "#quiz-bar",
+                                      "#res-card", "#res-top3", "#result-carousel", "#car-track", "#slide-1", "#slide-4",
+                                      "scroll", "홈 · 침범 · 합의 · 판결", "env(safe-area-inset-bottom)", "51px"]))
         check("README derived data section: r/w formulas, 6-category split·vol·solo·r·w cross table, unweighted vs weighted comparison, corpus stats",
               all(x in head for x in ["r = (split + vol + solo) ÷ 3 × 100", "w = 0.5 + r ÷ 100", "23.9", "0.739",
                                       "16.8", "0.668", "35.4", "23.8", "12.5", "44,111", "16,166", "38,285", "484",
@@ -638,8 +658,9 @@ def main() -> int:
         check("README features: v16.7 weekly reminder .ics + revisit comparison + existing v16.6/v16.5 features",
               all(x in rt for x in ["주간 재점검 리마인더", "buildWeeklyIcs", "revisit-delta", "result-last-delta",
                                     "단톡방 문구 복사", "판결 요약 복사", "navigator.share", "1080×1350", "1080×1718",
-                                    "제 v16.7-20261220-42호", "sense-unit", "6.47:1", "#b91c1c", "knock-cats",
-                                    "next-steps", "court-next-steps", "똑똑, 방 침범 바로 보기"]))
+                                    "제 v17.0-20261220-42호", "sense-unit", "6.47:1", "#b91c1c", "knock-cats",
+                                    "next-steps", "court-next-steps", "똑똑, 방 침범 바로 보기",
+                                    "v17.0 대형 앱 UX", "initCarousel", "updateTabs", "quizNext", "#quickstart", "#mini-plan"]))
         check("README error handling section: real code locations + 1.2s/8s + AbortController + localStorage last record",
               all(x in head for x in ["src/app.js", "renderResult", "loadSnapshot", "dataStatusHtml", "readLast",
                                       "1.2초", "8초", "AbortController"]))
@@ -647,9 +668,9 @@ def main() -> int:
               all(x in head for x in ["67개", "66", "65장", "고유 `<title>` 67 / 67", "canonical", "og:image",
                                       "sitemap.xml", "situations/sleep.html", "c/products-health-sleep.html",
                                       "guide/court.html", "404.html"]))
-        check("README: style tokens quoted (paper/ink/stamp/danger/teal/Hahmlet)",
-              all(tok in rt for tok in ["--paper: #FAF9F6", "--ink: #181816", "--stamp: #B03A2E",
-                                         "--danger: #b91c1c", "--teal: #1F5C58", "Hahmlet"]))
+        check("README: style tokens quoted (paper/card/line/ink/stamp/danger/teal/Hahmlet)",
+              all(tok in rt for tok in ["--paper: #FAF9F6", "--card: #FFFFFF", "--line: #E7E4DC", "--ink: #181816",
+                                         "--stamp: #B03A2E", "--danger: #b91c1c", "--teal: #1F5C58", "Hahmlet"]))
         check("README: phone measurements quoted (0 / 48 overflow, 44px, 5.71:1)",
               "0 / 48" in rt and "44px" in rt and "5.71:1" in rt)
         check("README: verify/test results filled in", "__VERIFY__" not in rt and "__PLAYWRIGHT__" not in rt
@@ -664,11 +685,12 @@ def main() -> int:
                   f"docs/screenshots/{shot}" in rt and (ROOT / "docs" / "screenshots" / shot).is_file())
 
     # ---------- v16.4: 똑똑 방 문 · 4방향 빠른 선택 · 라벨 겹침 0 · 소등 전 체크 .ics · 재방문
-    check("v16.4 home: closed-door knock block above the title — door SVG, one-line finding, single 똑똑 button, revisit box",
+    check("v17.0 home: closed-door knock block lives inside the big numbers card #hero-numbers below the title — door SVG, one-line finding, single 똑똑 button, revisit box",
           'id="knock"' in hero and 'class="knock-door-svg"' in hero and 'id="knock-door-panel"' in hero
           and 'id="knock-btn"' in hero and "똑똑, 방 침범 바로 보기" in hero
           and 'id="knock-finding"' in hero and 'id="revisit"' in hero and 'id="hero-demo" tabindex="-1"' in hero
-          and hero.find('id="knock"') < hero.find('class="hero-title"'))
+          and home.find('class="hero-title"') < home.find('id="hero-numbers"') < home.find('id="knock"')
+          and home.find('id="knock"') < home.find('id="knock-btn"') < home.find('id="knock-cats"'))
     sleep_cat = next(c for c in cats if c["key"] == "products-health-sleep")
     clean_cat = next(c for c in cats if c["key"] == "products-home-cleaning")
 
@@ -735,7 +757,7 @@ def main() -> int:
     check("v16.5 home: 6-category measured-r mini summary right under the door button — 6 GenRank.com category links + #data + #start",
           'id="knock-cats"' in hero and len(set(knock_cats_links)) == 6
           and 'href="#data"' in cats_seg and 'href="#start"' in cats_seg
-          and hero.find('id="knock-btn"') < hero.find('id="knock-cats"') < hero.find('class="hero-title"')
+          and hero.find('id="knock-btn"') < hero.find('id="knock-cats"') < hero.find('id="quickstart"')
           and all(f"<strong>{d_risk_cat[k]['r']:.1f}</strong>" in cats_seg for k in d_risk_cat), (len(set(knock_cats_links)), cats_seg[:120]))
     check("v16.5 home: GenRank.com original links sit next to the simulator numbers (hero summary 3 + risk note 3)",
           hero.count('class="num-src sim-src"') == 3 and len(re.findall(r'id="hero-risk-note".*?</p>', hero, re.S)[0].split('class="num-src"')) - 1 == 3
@@ -754,7 +776,7 @@ def main() -> int:
           and court_html.find('id="court-save"') < court_html.find('id="court-next-steps"') < court_html.find('id="court-ledger"'))
     check("v16.5 app.js: result next-steps box + areaSourceLink (GenRank link beside numbers) + v16.7 doc number",
           'id="next-steps"' in app_js_src and "function areaSourceLink" in app_js_src and "결과를 받은 다음 행동 3단계" in app_js_src
-          and "v16.7-" in app_js_src and "v16.6-" not in app_js_src and "v16.5-" not in app_js_src and "gr_url" in app_js_src)
+          and "v17.0-" in app_js_src and "v16.7-" not in app_js_src and "v16.6-" not in app_js_src and "v16.5-" not in app_js_src and "gr_url" in app_js_src)
     check("v16.5 CSS: next-steps box, num-src link, knock-cats strip styles",
           ".next-steps {" in css16 and ".num-src {" in css16 and ".knock-cats {" in css16 and ".num-src.sim-src" in css16)
     check("v16.5 bs-state: risk.by_area carries gr_url/cat_name so the browser draws the same GenRank links",
@@ -884,23 +906,30 @@ def main() -> int:
     check("v16.7 refresh-data.workflow.yml keeps weekly Monday 03:00 KST cron + secrets-only key + commit/push",
           'cron: "0 18 * * 0"' in wt and "secrets.GENRANK_API_KEY" in wt and "git add data/snapshot.json dist" in wt and "git push" in wt)
 
-    pj = ROOT / "docs" / "phone-v167.json"
-    check("docs/phone-v167.json exists", pj.is_file())
+    pj_old = ROOT / "docs" / "phone-v167.json"
+    check("docs/phone-v167.json (v16.7 390×844 coords) kept as archive", pj_old.is_file())
+    pj = ROOT / "docs" / "phone-v170.json"
+    check("docs/phone-v170.json exists", pj.is_file())
     if pj.is_file():
         pjd = json.loads(pj.read_text(encoding="utf-8"))
         els = pjd.get("elements", {})
-        need = [".hero-title", "#knock-finding", "#knock-btn", "#knock-cats", "#start-btn", "#hero-plan svg", "#quick-card",
-                "#quick-up", "#quick-left", "#quick-right", "#quick-down", "#hero-derived-compare"]
-        check("docs/phone-v167.json: 390×844 coords for title, finding, door button, 6-category strip, start button, floor plan, 4-direction card and 4 buttons",
+        need = ["#topbar", ".hero-title", ".hero-sub", "#hero-numbers", "#knock-finding", "#knock-btn", "#knock-cats",
+                "#quickstart", "#mini-plan", ".qs-chips", "#home-cta", "#start-btn", ".tabbar"]
+        check("v17.0 phone-v170.json: 390×844 coords for topbar, headline, numbers card, knock, mini preview, chips, sticky CTA and bottom tab bar",
               pjd.get("width") == 390 and pjd.get("height") == 844 and pjd.get("overflow") == 0
               and all(isinstance(els.get(k), dict) and els[k].get("top") is not None for k in need), list(els))
-        check("docs/phone-v167.json: min tap >= 44px, contrast >= 5.5:1, 4 direction buttons >= 44px high, start button inside 844px",
+        check("v17.0 phone-v170.json: min tap >= 44px, contrast >= 5.5:1, title < numbers card < mini preview, chips end above the sticky CTA, CTA above tab bar, #start-btn 54px",
               (pjd.get("minTapHeight") or 0) >= 44 and (pjd.get("minContrast") or 0) >= 5.5
-              and all(els[k]["height"] >= 44 for k in ("#quick-up", "#quick-left", "#quick-right", "#quick-down"))
-              and els["#start-btn"]["top"] + els["#start-btn"]["height"] <= 844)
-        check("docs/phone.md quotes the same 390×844 numbers (finding, button, title, strip, start, plan, card, derived line) + v16.7",
-              all(f"**{els[k]['top']:g}px**" in pt for k in (".hero-title", "#knock-finding", "#knock-btn", "#knock-cats", "#start-btn", "#hero-plan svg", "#quick-card"))
-              and "390×844 실측 좌표표" in pt and "**52px**" in pt and "v16.7" in pt and "#hero-derived-compare" in pt)
+              and els[".hero-title"]["top"] < els["#hero-numbers"]["top"] < els["#quickstart"]["top"]
+              and els[".qs-chips"]["top"] + els[".qs-chips"]["height"] <= els["#home-cta"]["top"] + 1
+              and abs((els["#home-cta"]["top"] + els["#home-cta"]["height"]) - els[".tabbar"]["top"]) <= 2
+              and els[".tabbar"]["top"] + els[".tabbar"]["height"] >= 843
+              and els["#start-btn"]["height"] >= 52
+              and els["#quickstart"]["top"] + els["#quickstart"]["height"] <= 844,
+              {k: els.get(k) for k in (".qs-chips", "#home-cta", ".tabbar")})
+        check("v17.0 docs/phone.md quotes the same 390×844 numbers (topbar, title, numbers card, knock, quickstart, chips, CTA, tabbar) + v17.0",
+              all(f"**{els[k]['top']:g}px**" in pt for k in need)
+              and "390×844 실측 좌표표" in pt and "v17.0" in pt and "phone-v170.json" in pt)
     check("docs/phone-v166.json and phone-v165.json kept as archive",
           (ROOT / "docs" / "phone-v166.json").is_file() and (ROOT / "docs" / "phone-v165.json").is_file())
 
@@ -992,11 +1021,120 @@ def main() -> int:
     else:
         check("v16.7 description draft (workspace tmp/ scratch) not in CI checkout — skipped", True)
 
+    draft17_p = ROOT.parents[1] / "tmp" / "genrank-v17-desc-draft.txt"
+    if not draft17_p.is_file():
+        draft17_p = ROOT / "tmp" / "genrank-v17-desc-draft.txt"
+    if draft17_p.is_file():
+        d17 = draft17_p.read_text(encoding="utf-8")
+        check("v17.0 description draft is 1,700~2,000 chars (target 1,800~1,990)", 1700 <= len(d17) <= 2000, len(d17))
+        check("v17.0 description draft: zero banned instruction-like phrases / zero FORBIDDEN phrases / zero emoji",
+              not any(b in d17 for b in banned) and not any(f in d17 for f in FORBIDDEN) and not EMOJI_RE.search(d17),
+              ([b for b in banned if b in d17], [f for f in FORBIDDEN if f in d17]))
+        check("v17.0 description draft: neutral tone without block-memo headers ([...] 9 blocks absent)",
+              not any(b in d17 for b in ["[첫 화면에서 바로]", "[쓴 API 데이터]", "[화면에서 쓴 곳]", "[찾은 것]"]))
+        check("v17.0 description draft [안 될 때]: quotes the 4 real code strings (empty result · empty candidates · slow 1.2s · 8s fetch fail)",
+              all(x in d17 for x in ["결과를 만들 답이 없어요. 두 사람의 답이 모두 있어야 결과를 만들 수 있어요.",
+                                     "이 영역은 이번 주 실측 후보가 없어요. 규칙과 반반 분담 계산만으로 정리해요.",
+                                     "GenRank 실측 위험 가중치와 후보를 불러오는 데 시간이 걸리고 있어요. 잠시만 기다려 주세요.",
+                                     "GenRank 실측 후보를 불러오지 못했어요. 응답이 오지 않아요(8초 초과)."]))
+        check("v17.0 description draft carries the v17.0 app UX + v16.7 data numbers (topbar/tab bar · sticky CTA · 1-question quiz · snap carousel · r 23.9 · w 0.739 · 65,535/44,111/16,166/38,285/484 · 0 / 48 · v17.0-20261220-42호 · weekly RRULE · 28회 · refresh-data.yml)",
+              all(x in d17 for x in ["하단 고정 4탭 탭바", "홈·침범·합의·판결", "Sticky CTA", "미니 침범 미리보기", "수면 0개", "r 23.9", "484조합",
+                                     "1화면 1질문", "진행률 바", "선택 카드 4개", "인스타", "가로 스냅 캐러셀", "#b91c1c",
+                                     "출처: GenRank.com", "2026-12-20", "w 0.739", "HTML 67", "sitemap 66", "390×844", "0 / 48",
+                                     "v17.0-20261220-42호", "28회", "RRULE:FREQ=WEEKLY", "65,535", "44,111", "16,166", "38,285", "484",
+                                     "/runs", "/methodology", "/models", "/categories", "/categories/{key}/rankings", "matrix",
+                                     "단톡방 문구 복사", "판결 요약 복사", "navigator.share", "scripts/fetch_snapshot.py", "refresh-data.yml"]))
+    else:
+        check("v17.0 description draft (workspace tmp/ scratch) not in CI checkout — skipped", True)
+
     if readme_p.is_file():
         rt2 = readme_p.read_text(encoding="utf-8")
         check("v16.7 README keeps the v16.4/v16.3 feature record (knock door · 4-direction · 0 label overlap · lights ics · revisit · fx-tag · plan-pill)",
               all(x in rt2 for x in ["똑똑, 방 침범 바로 보기", "절대 안 돼 ×3", "곤란 ×2", "OK ×1", "상관없음 0×",
                                      "밤 10시 55분 소등 전 체크", "banssik.v16.sim", "fx-tag", "plan-pill", "getBBox"]))
+
+    # ---------- v17.0: 대형 앱 UX (앱 셸 · 하단 고정 탭바 · 스티키 CTA · 1화면 1질문 · 스냅 캐러셀)
+    all_pages = {p.read_text(encoding="utf-8") for p in html_files}
+    check("v17.0 app shell: 51px sticky topbar with brand + version/week chip + 4 desktop top tabs on every page",
+          all('class="topbar" id="topbar"' in t for t in all_pages)
+          and 'class="top-chip" id="top-chip">v17.0 · 2026-12-20<' in home
+          and 'class="top-tabs"' in home and home.count("data-tab-link=") == 4)
+    check("v17.0 bottom tab bar: fixed 4 tabs 홈·침범·합의·판결 with 24px icons, labels and #home/#simulator/#start/#court on every page",
+          all(t.count('class="tabbar" id="tabbar"') == 1 for t in all_pages)
+          and all(f'data-tab="{k}"' in home for k in ("home", "sim", "agree", "court"))
+          and home.count('class="tab-ic"') == 4
+          and 'index.html#simulator' in home and 'index.html#start' in home and 'index.html#court' in home
+          and ".tabbar {" in css and "env(safe-area-inset-bottom)" in css
+          and "min-height: var(--tabbar-h)" in css and "--tabbar-h: 60px" in css)
+    check("v17.0 sticky CTA: home has a fixed bottom CTA bar with the single 54px primary button #start-btn (내 답 고르기 시작 · 3분)",
+          '<div class="cta-bar" id="home-cta"><a class="btn btn-primary" id="start-btn" href="#start">내 답 고르기 시작 · 3분</a></div>' in home
+          and ".cta-bar .btn { width: 100%; min-height: 54px;" in css
+          and "bottom: calc(var(--tabbar-h) + 1px + env(safe-area-inset-bottom))" in css)
+    check("v17.0 above-the-fold home: 2-line headline + big measured numbers card (수면 0개 · r 23.9 · 484조합) + interactive mini preview card",
+          'id="hero-numbers"' in hero and 'id="home-stats"' in hero
+          and '<p class="stat-n"><strong>0</strong><span>개</span></p>' in hero
+          and '<p class="stat-n">r <strong>23.9</strong></p>' in hero
+          and '<strong>484</strong><span>조합</span>' in hero
+          and 'id="quickstart"' in hero and 'id="mini-plan"' in hero and 'id="mini-score">51<' in hero
+          and hero.count("data-mini-intrusion=") == 3
+          and 'id="mini-stand"' in hero and 'id="mini-vacuum"' in hero and 'id="mini-chicken"' in hero
+          and home.find('class="hero-sub"') < home.find('id="hero-numbers"') < home.find('id="quickstart"') < home.find('id="simulator"'))
+    check("v17.0 simulator tab section: #simulator holds #hero-demo in the order floor plan card → big score → 2-col chip grid → 3-preset segmented control → clause card → intrusion feed → 4-direction quick card",
+          home.find('id="simulator"') < home.find('id="hero-demo"')
+          and home.find('id="hero-plan"') < home.find('id="hero-score"') < home.find('id="hero-chips"') < home.find('class="hero-presets"')
+          < home.find('id="hero-clause"') < home.find('id="sim-feed"') < home.find('id="hero-summary"') < home.find('id="quick"')
+          and ".chip-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }" in css
+          and ".hero-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));" in css)
+    check("v17.0 quiz (합의 탭): app.js renders a thin progress bar + 1 / 8 + 4 big option cards + sticky 이전/다음 CTA",
+          'function quizNext' in app_js_src and 'data-action="quiz-next" id="quiz-next"' in app_js_src
+          and 'id="quiz-cta"' in app_js_src and 'role="progressbar"' in app_js_src and "aria-valuenow" in app_js_src
+          and 'data-action="quiz-back" id="quiz-prev"' in app_js_src and 'class="opt' in app_js_src
+          and "is-selected" in app_js_src)
+    check("v17.0 result: Instagram-feed-style summary card (#res-card + #res-top3) + horizontal snap carousel 4 slides (요약·행동 / 단순 vs 가중 / 합의서 / 주간 체크) with tabs + dots",
+          'id="res-card"' in app_js_src and 'id="res-top3"' in app_js_src and 'id="result-carousel"' in app_js_src
+          and 'id="car-track"' in app_js_src and 'id="slide-1"' in app_js_src and 'id="slide-2"' in app_js_src
+          and 'id="slide-3"' in app_js_src and 'id="slide-4"' in app_js_src
+          and 'data-slide-to="' in app_js_src and 'data-car-dot="' in app_js_src and 'class="car-dots"' in app_js_src
+          and 'id="car-now"' in app_js_src
+          and "function initCarousel" in app_js_src and "function carGo" in app_js_src and "function carSetActive" in app_js_src
+          and "scroll-snap-type: x mandatory" in css and "flex: 0 0 100%" in css and "scroll-snap-align: start" in css
+          and ".car-tab {" in css and ".car-dot {" in css and ".slide {" in css)
+    check("v17.0 result sticky CTA: #save-png sits in the fixed bottom bar #result-cta (single primary action)",
+          'class="cta-bar result-cta" id="result-cta"' in app_js_src and 'data-action="save-png" id="save-png"' in app_js_src)
+    check("v17.0 interactive mini preview: updateHero mirrors score/chips/bed-1 red to #mini-score/#mini-plan and data-mini-intrusion chips",
+          "data-mini-intrusion" in app_js_src and "getElementById('mini-score')" in app_js_src and "getElementById('mini-plan')" in app_js_src
+          and ".mini-plan.is-invaded .mp-bed1" in css and 'class="qs-thumb mini-plan" id="mini-plan"' in hero)
+    check("v17.0 app.js: bottom tab bar active state follows hash/stage (updateTabs) + anchor routes #simulator/#court scroll instantly + footer hidden on app stages",
+          "function updateTabs" in app_js_src and "function homeAnchorId" in app_js_src and "data-tab-link" in app_js_src
+          and "body.classList.toggle('stage-app'" in app_js_src and "behavior: 'instant'" in app_js_src
+          and "body.stage-app .site-foot { display: none; }" in css)
+    check("v17.0 topbar / CTA CSS: 51px sticky topbar (--topbar-h), bottom tab bar hidden at ≥900px, top tabs shown, centered CTA on desktop",
+          "--topbar-h: 51px" in css and "position: sticky; top: 0; z-index: 80;" in css
+          and "min-height: var(--topbar-h); height: var(--topbar-h)" in css
+          and "@media (min-width: 900px)" in css and ".tabbar { display: none; }" in css and ".top-tabs { display: flex; }" in css)
+    check("v17.0 doc number: 합의서 uses 제 v17.0- and the v16.7- prefix is gone",
+          "var docNo = '제 v17.0-'" in app_js_src and "v16.7-" not in app_js_src)
+    shots_v170 = {"v17-home-mobile.png": (390, 844), "v17-quiz-mobile.png": (390, 844), "v17-simulator-mobile.png": (390, 844),
+                  "v17-swipe-mobile.png": (390, 844), "v17-result-mobile.png": (390, 844), "v17-carousel-mobile.png": (390, 844),
+                  "v17-verdict-mobile.png": (390, 844), "v17-revisit-mobile.png": (390, 844), "v17-home-desktop.png": (1280, 800)}
+    for name, want in shots_v170.items():
+        sp = ROOT / "docs" / "screenshots" / name
+        ok = sp.is_file()
+        if ok:
+            data = sp.read_bytes()
+            w_, h_ = struct.unpack(">II", data[16:24])
+            ok = (w_, h_) == want and len(data) > 20000
+        check(f"v17.0 screenshot docs/screenshots/{name} at {want[0]}×{want[1]}", ok)
+    dl_dir = ROOT.parents[1] / "downloads"
+    if dl_dir.is_dir():
+        check("v17.0 screenshots mirrored to downloads/v17-*.png (home-mobile, simulator-mobile, swipe-mobile, result-mobile, home-desktop, verdict-mobile)",
+              all((dl_dir / n).is_file() for n in ["v17-home-mobile.png", "v17-simulator-mobile.png", "v17-swipe-mobile.png",
+                                                    "v17-result-mobile.png", "v17-home-desktop.png", "v17-verdict-mobile.png"]))
+    else:
+        check("v17.0 downloads/ mirror (workspace only; not in a clean checkout) — skipped", True)
+    check("v17.0 scripts/screenshots_v170.py exists and captures the v17-*.png set", (ROOT / "scripts" / "screenshots_v170.py").is_file()
+          and "v17-home-mobile.png" in (ROOT / "scripts" / "screenshots_v170.py").read_text(encoding="utf-8"))
+
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)
     print(f"verify_site: {passed}/{total} checks passed")
