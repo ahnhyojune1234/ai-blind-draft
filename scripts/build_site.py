@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static site builder for 「반씩 살기」 v16.3 (GenRank 개발 트랙 0249).
+"""Static site builder for 「반씩 살기」 v16.7 (GenRank 개발 트랙 0249).
 
 Builds dist/ from:
   data/snapshot.json   GenRank.com API v2 real measurements (6 life-conflict categories, week 2026-12-20,
@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import datetime as dt
 import html
+import itertools
 import json
 import re
 import urllib.parse
@@ -250,6 +251,120 @@ def compute_risk(snapshot: dict, content: dict) -> dict:
                                 "cat_name": None, "gr_url": None}
     return {"by_category": by_cat, "by_area": by_area, "avg_r": avg_r, "n_surfaces": n_surf,
             "surfaces": [s.get("name") for s in surfaces], "avg_w": round(0.5 + avg_r / 100, 4)}
+
+
+# ---------------------------------------------------------------- v16.7 cross-derived indices
+CAT_SHORT = {
+    "products-health-sleep": "수면 용품",
+    "products-home-cleaning": "세제·청소",
+    "services-food": "음식 배달",
+    "places-study-cafes": "스터디카페",
+    "software-entertainment-videostreaming": "스트리밍",
+    "products-home-air": "냉난방",
+}
+
+
+def _dist_vec(content: dict, a_arr: list, b_arr: list) -> list[int]:
+    out = []
+    for k, area in enumerate(content["areas"]):
+        ia = (a_arr[k] or 1) - 1
+        ib = (b_arr[k] or 1) - 1
+        axes = [o["axis"] for o in area["options"]]
+        mn, mx = min(axes), max(axes)
+        out.append(0 if mx == mn else _round_half_up(abs(axes[ia] - axes[ib]) / (mx - mn) * 100))
+    return out
+
+
+def compute_derived(snapshot: dict, content: dict, risk: dict) -> dict:
+    """v16.7 — cross-derived indices that no single GenRank page shows.
+
+    r = (split + vol + solo) / 3 * 100  →  w = 0.5 + r / 100, then compare the weighted result
+    with a plain average (all w = 1) on the same answers:
+      * the three sample roommates against the baseline answers
+      * all 4^8 = 65,536 answer combinations against the baseline answers
+    """
+    areas = content["areas"]
+    w = [risk["by_area"][a["id"]]["w"] for a in areas]
+    ids = [a["id"] for a in areas]
+    navs = [a["nav"] for a in areas]
+    wsum = sum(w)
+    base = content["baseline"]["answers"]
+
+    rows = []
+    for cat in snapshot["categories"]:
+        rc = risk["by_category"][cat["key"]]
+        rows.append({"key": cat["key"], "name": cat["name"], "short": CAT_SHORT.get(cat["key"], cat["name"]),
+                     "split": rc["split"], "vol": rc["vol"], "solo": rc["solo"], "r": rc["r"], "w": rc["w"],
+                     "gr_url": cat["gr_url"]})
+    rows.sort(key=lambda x: (-x["r"], x["key"]))
+
+    def compare(b_answers):
+        d = _dist_vec(content, base, b_answers)
+        plain_score = _round_half_up(sum(d) / len(d))
+        wei_score = _round_half_up(sum(d[i] * w[i] for i in range(len(d))) / wsum)
+        plain_order = sorted(range(len(d)), key=lambda i: (-d[i], i))
+        wei_order = sorted(range(len(d)), key=lambda i: (-d[i] * w[i], i))
+        return {"d": d, "plain_score": plain_score, "wei_score": wei_score,
+                "plain_top": [navs[i] for i in plain_order[:3]], "wei_top": [navs[i] for i in wei_order[:3]],
+                "plain_order": plain_order, "wei_order": wei_order}
+
+    presets = []
+    for p in content["presets"]:
+        c = compare(p["answers"])
+        moves = []
+        for pos, i in enumerate(c["wei_order"][:3]):
+            ppos = c["plain_order"].index(i)
+            if ppos != pos:
+                moves.append(f"{navs[i]} {ppos + 1}위→{pos + 1}위")
+        for pos, i in enumerate(c["plain_order"][:3]):
+            if i not in c["wei_order"][:3]:
+                wpos = c["wei_order"].index(i)
+                moves.append(f"{navs[i]} {pos + 1}위→{wpos + 1}위")
+        presets.append({"id": p["id"], "tag": p["tag"], "name": p["name"], "d": c["d"],
+                        "plain_score": c["plain_score"], "wei_score": c["wei_score"],
+                        "plain_top": c["plain_top"], "wei_top": c["wei_top"], "moves": moves,
+                        "same": c["plain_score"] == c["wei_score"] and c["plain_top"] == c["wei_top"]})
+
+    sleep_idx = ids.index("sleep") if "sleep" in ids else -1
+    n = 0
+    score_diff = top1_diff = top1_tie_diff = top3_set_diff = top3_order_diff = strict_rev = sleep_up = tie_top = 0
+    for pick in itertools.product((1, 2, 3, 4), repeat=len(areas)):
+        d = _dist_vec(content, base, list(pick))
+        if sum(d) == 0:
+            continue
+        n += 1
+        plain_score = _round_half_up(sum(d) / len(d))
+        wei_score = _round_half_up(sum(d[i] * w[i] for i in range(len(d))) / wsum)
+        plain_order = sorted(range(len(d)), key=lambda i: (-d[i], i))
+        wei_order = sorted(range(len(d)), key=lambda i: (-d[i] * w[i], i))
+        if plain_score != wei_score:
+            score_diff += 1
+        if plain_order[0] != wei_order[0]:
+            top1_diff += 1
+            if d[plain_order[0]] == d[wei_order[0]]:
+                top1_tie_diff += 1
+            if wei_order[0] == sleep_idx:
+                sleep_up += 1
+            if d[plain_order[0]] > d[wei_order[0]]:
+                strict_rev += 1
+        if set(plain_order[:3]) != set(wei_order[:3]):
+            top3_set_diff += 1
+        if plain_order[:3] != wei_order[:3]:
+            top3_order_diff += 1
+        if d.count(max(d)) > 1:
+            tie_top += 1
+
+    def pct(x):
+        return round(x / n * 100, 1) if n else 0.0
+
+    corpus = {"n": n, "combos": 4 ** len(areas), "score_diff": score_diff, "score_diff_pct": pct(score_diff),
+              "top1_diff": top1_diff, "top1_diff_pct": pct(top1_diff), "top1_tie_diff": top1_tie_diff,
+              "top1_tie_pct": pct(top1_tie_diff), "top3_set_diff": top3_set_diff, "top3_set_pct": pct(top3_set_diff),
+              "top3_order_diff": top3_order_diff, "top3_order_pct": pct(top3_order_diff), "strict_rev": strict_rev,
+              "strict_rev_pct": pct(strict_rev), "sleep_up": sleep_up, "tie_top": tie_top, "tie_top_pct": pct(tie_top)}
+    ex = compare([1, 2, 1, 1, 1, 1, 1, 2])
+    ex["answers"] = [1, 2, 1, 1, 1, 1, 1, 2]
+    return {"rows": rows, "presets": presets, "corpus": corpus, "example": ex, "n_areas": len(areas)}
 
 
 def compute_findings(snapshot: dict, risk: dict) -> list[dict]:
@@ -498,6 +613,20 @@ def compute_sim(content: dict, risk: dict, preset_id: str, fx_ids, mults: dict |
         else:
             r["summary"] = r["line"]
     top = sorted(rows, key=lambda r: (-r["hazard"], r["idx"]))[:3]
+    # v16.7 — 가중치 미적용(단순 평균) 비교: 같은 입력에서 w를 모두 1로 두고 점수·순위를 다시 계산
+    plain_sum = sum(it["dist"] for it in pair["items"])
+    plain_den = len(pair["items"])
+    plain_rows = [{"id": r["id"], "idx": r["idx"], "nav": r["nav"], "plain": r["dist"]} for r in rows]
+    plain_by_id = {r["id"]: r for r in plain_rows}
+    for ch, mult in active:
+        pr = plain_by_id.get(ch["area"])
+        if not pr:
+            continue
+        pr["plain"] += ch["c"] * mult
+        plain_sum += ch["c"] * mult
+        plain_den += 1
+    plain_score = _round_half_up(plain_sum / plain_den)
+    plain_top = sorted(plain_rows, key=lambda r: (-r["plain"], r["idx"]))[:3]
     hits = [c for c, _m in active if c["hits"]]
     if len(hits) == 0:
         tape_text = ""
@@ -506,7 +635,8 @@ def compute_sim(content: dict, risk: dict, preset_id: str, fx_ids, mults: dict |
     else:
         tape_text = f"침대 1 충돌 ×{len(hits)}"
     clauses = [{"id": c["id"], "label": c["label"], "clause": c["clause"], "mult": m} for c, m in active]
-    return {"score": score, "base_score": pair["score"], "band": band_for(score), "rows": rows, "top": top,
+    return {"score": score, "base_score": pair["score"], "plain_score": plain_score, "plain_top": plain_top,
+            "band": band_for(score), "rows": rows, "top": top,
             "hits": hits, "hitCount": len(hits), "tapeText": tape_text, "clauses": clauses,
             "active": [c["id"] for c, _m in active], "clauseCount": len(clauses),
             "riskNote": " · ".join(f"{t['nav']} w {t['w']:.2f}" for t in top),
@@ -955,6 +1085,26 @@ def floor_plan_svg(hot_ids=None, *, with_fx: bool = False, on_fx=None, tape_text
             + zones + fx + labels + tape + '</svg>')
 
 
+MINI_PLAN_SVG = '''<svg class="mini-plan-svg" viewBox="0 0 220 150" role="img" aria-label="미니 방 평면도 — 침대 1에 침범이 닿으면 붉게 켜져요">
+<title>미니 방 평면도</title>
+<rect class="mp-wall" x="6" y="6" width="208" height="138" />
+<rect class="mp-zone" x="14" y="40" width="52" height="58" />
+<rect class="mp-zone" x="154" y="40" width="52" height="58" />
+<rect class="mp-zone" x="76" y="14" width="68" height="24" />
+<rect class="mp-zone" x="72" y="66" width="76" height="30" />
+<rect class="mp-zone" x="14" y="104" width="52" height="32" />
+<rect class="mp-zone" x="72" y="104" width="76" height="32" />
+<rect class="mp-zone" x="154" y="104" width="52" height="32" />
+<rect class="mp-bed1" x="18" y="48" width="34" height="46" />
+<rect class="mp-pillow" x="21" y="51" width="28" height="10" />
+<rect class="mp-pillow mp-bed2" x="161" y="51" width="28" height="10" />
+<rect class="mp-bed2" x="158" y="48" width="34" height="46" />
+<circle class="mp-dot" cx="120" cy="26" r="3" />
+<text class="mp-label mp-l1" x="41" y="94" text-anchor="middle">침대 1</text>
+<text class="mp-label" x="181" y="94" text-anchor="middle">침대 2</text>
+</svg>'''
+
+
 class Site:
     def __init__(self, snapshot: dict, content: dict):
         self.snapshot = snapshot
@@ -972,6 +1122,7 @@ class Site:
         self.pages: list[dict] = []
         self.css = (SRC / "styles.css").read_text(encoding="utf-8")
         self.risk = compute_risk(snapshot, content)
+        self.derived = compute_derived(snapshot, content, self.risk)
         self.findings = compute_findings(snapshot, self.risk)
         self.court = compute_court(snapshot, content, self.risk)
         self.court_cases = {c["id"]: c for c in self.court["cases"]}
@@ -1020,26 +1171,47 @@ class Site:
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@600;700;800;900&amp;display=swap">
 <style>
-/* 반씩 살기 v16.2 화면 규칙 — 이 페이지의 꾸밈 규칙은 첫 HTML의 이 <style> 안에 전부 들어 있다.
-   종이 #FAF9F6 · 먹 #181816 · 헤어라인 #DDDAD2 · 붉은 도장 #B03A2E · 청록 #1F5C58
-   그림자 0 · 그라데이션 0 · 둥근 모서리 0 · 이모지 0 · 숫자 타일 격자 0 */
+/* 반씩 살기 v17.0.1 대형 앱 UX 화면 규칙 — 이 페이지의 꾸밈 규칙은 첫 HTML의 <style> 안에 전부 들어 있다.
+   종이 #FAF9F6 · 흰 카드 #FFFFFF · 먹 #181816 · 헤어라인 #DDDAD2 · 붉은 도장 #B03A2E · 청록 #1F5C58 · danger #b91c1c
+   그림자 0 · 그라데이션 0 · 이모지 0 · 앱 카드 모서리(라운드) 사용 */
 {self.css}</style>
 {extra}"""
 
     def header(self, prefix: str) -> str:
+        # v17.0 — 대형 앱 셸: 50px 탑바(타이틀 + 측정 주/버전 칩) + 데스크톱 상단 탭. 모바일 탭은 하단 고정 탭바(tabbar).
         return f"""<a class="skip" href="#main">본문으로 건너뛰기</a>
-<header class="site-head">
-  <div class="wrap head-in">
+<header class="topbar" id="topbar">
+  <div class="wrap topbar-in">
     <a class="brand" href="{prefix}index.html">반씩 살기</a>
-    <nav class="head-nav" aria-label="주요 메뉴">
-      <a href="{prefix}index.html#start">3분 합의서</a>
-      <a href="{prefix}index.html#findings">실측 발견</a>
-      <a href="{prefix}index.html#week">측정 주</a>
-      <a href="{prefix}index.html#data">실측 카테고리</a>
-      <a href="{prefix}guide/how-it-works.html">사용 안내</a>
+    <span class="top-chip" id="top-chip">v17.0.1 · {esc(self.week)}</span>
+    <nav class="top-tabs" aria-label="주요 화면">
+      <a href="{prefix}index.html#home" data-tab-link="home">홈</a>
+      <a href="{prefix}index.html#simulator" data-tab-link="sim">침범</a>
+      <a href="{prefix}index.html#start" data-tab-link="agree">합의</a>
+      <a href="{prefix}index.html#court" data-tab-link="court">판결</a>
     </nav>
   </div>
 </header>"""
+
+    TAB_ICONS = {
+        "home": '<svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.2 12 4.5l8 6.7V20h-5.4v-5.2h-5.2V20H4z"/></svg>',
+        "sim": '<svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M4 9h16M9 9v11"/><circle cx="16" cy="14.5" r="2.2"/></svg>',
+        "agree": '<svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h9l3.5 3.5v13.5H6z"/><path d="M9 12.5l2.2 2.2 4-4.4"/></svg>',
+        "court": '<svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14M7 20V9h10v11M4 9h16l-2-4H6z"/><path d="M10.5 13h3"/></svg>',
+    }
+
+    def tabbar(self, prefix: str, active: str = "") -> str:
+        tabs = [("home", "홈", f"{prefix}index.html#home"),
+                ("sim", "침범", f"{prefix}index.html#simulator"),
+                ("agree", "합의", f"{prefix}index.html#start"),
+                ("court", "판결", f"{prefix}index.html#court")]
+        items = "".join(
+            f'<a class="tab{" is-active" if key == active else ""}" href="{href}" data-tab="{key}"'
+            f'{" aria-current=\"page\"" if key == active else ""}>{self.TAB_ICONS[key]}<span class="tab-label">{label}</span></a>'
+            for key, label, href in tabs
+        )
+        return (f'<nav class="tabbar" id="tabbar" aria-label="하단 탭">'
+                f'<div class="tabbar-in">{items}</div></nav>')
 
     def footer(self, prefix: str) -> str:
         method_url = self.snapshot.get("methodology_url", "https://www.genrank.com/methodology?hl=ko")
@@ -1048,6 +1220,7 @@ class Site:
     <p class="foot-brand">반씩 살기 — 기숙사·자취 첫 입주 전날 밤, 둘이 3분 만에 쓰는 방 규칙 합의서</p>
     <p class="small">GenRank 실측 데이터: GenRank.com API v2 · 측정 주 {esc(self.week)} (제{esc(self.edition)}주) · 측정 방법 v{esc(self.method)} · <a href="{esc(method_url)}" target="_blank" rel="noopener">방법론</a> · 출처: GenRank.com</p>
     <p class="small">순위와 지수는 GenRank.com이 매주 측정한 값이고, 금액은 사용자가 직접 넣는 참고용 값이에요. 응답은 서버로 보내지 않고 링크에만 담겨요.</p>
+    <p class="small"><strong>주간 갱신</strong> 매주 월요일 03:00 KST 자동 실행 구성 · <code>scripts/fetch_snapshot.py</code> → <code>scripts/build_site.py</code> → <code>scripts/verify_site.py</code> · <code>.github/workflows/refresh-data.yml</code>은 사본 <code>scripts/refresh-data.workflow.yml</code>로 준비해 두었고, GitHub Actions 시크릿 <code>GENRANK_API_KEY</code> 등록·활성화 후 매주 월요일 03:00 KST에 자동 실행돼요 · 기준 측정 주 {esc(self.week)} · 다음 주 {esc(self.next_week)}</p>
     <p class="small"><a href="{prefix}guide/how-it-works.html">사용 안내와 개인정보</a> · <a href="{prefix}guide/trouble.html">안 될 때 화면에 나오는 말</a></p>
   </div>
 </footer>"""
@@ -1055,17 +1228,19 @@ class Site:
     def page(self, *, rel: str, title: str, desc: str, og_rel: str, body: str, prefix: str,
              extra_head: str = "", body_class: str = "", script: str = "") -> str:
         self.pages.append({"rel": rel, "title": title, "desc": desc})
+        bc = (body_class + " has-tabbar" + (" has-cta" if rel == "index.html" else "")).strip()
         return f"""<!doctype html>
 <html lang="ko">
 <head>
 {self.head(rel=rel, title=title, desc=desc, og_rel=og_rel, prefix=prefix, extra=extra_head)}
 </head>
-<body class="{body_class}">
+<body class="{bc}">
 {self.header(prefix)}
 <main id="main">
 {body}
 </main>
 {self.footer(prefix)}
+{self.tabbar(prefix, active="home" if rel == "index.html" else "")}
 {script}
 </body>
 </html>
@@ -1168,12 +1343,85 @@ class Site:
                 f'<tbody>{"".join(rows)}</tbody></table></div>'
                 f'<p class="small">4주 순위 변동 = 이번 주와 4주 전({esc(str(self.snapshot["categories"][0]["history_weeks"][0]))})의 순위 차이를 브랜드마다 20계단 상한으로 평균한 값. '
                 f'실측 위험 가중치 r = (화면 분열 + 4주 변동 + 단독 언급) ÷ 3, w = 0.5 + r ÷ 100.</p>'
-                f'<p class="small"><strong>갱신:</strong> 매주 월요일 03:00 KST(UTC 일요일 18:00)에 GitHub Actions '
-                f'<code>.github/workflows/refresh-data.yml</code>이 <code>python3 scripts/build_data.py --refresh</code> → '
-                f'<code>python3 scripts/build_site.py</code> → <code>python3 scripts/verify_site.py</code> 순서로 돌리고, '
-                f'새 측정 주가 있으면 <code>data/snapshot.json</code>과 <code>dist/</code>를 커밋해 <code>deploy-pages.yml</code>이 배포합니다. '
+                f'<p class="small"><strong>주간 갱신(자동 실행 준비):</strong> 매주 월요일 03:00 KST(UTC 일요일 18:00)에 돌도록 GitHub Actions '
+                f'<code>.github/workflows/refresh-data.yml</code>의 저장소 사본 <code>scripts/refresh-data.workflow.yml</code>을 준비했어요. '
+                f'지금은 구 <code>weekly-snapshot.yml</code>만 있고 새 워크플로와 <code>GENRANK_API_KEY</code> 시크릿은 아직 등록 전이라, 시크릿 등록·활성화 후 매주 월요일 03:00 KST에 '
+                f'<code>python3 scripts/fetch_snapshot.py</code> → <code>python3 scripts/build_site.py</code> → '
+                f'<code>python3 scripts/verify_site.py</code> 순서로 자동 실행되도록 구성되어 있어요. '
+                f'돌면 새 측정 주가 있을 때 <code>data/snapshot.json</code>과 <code>dist/</code>를 커밋해 <code>deploy-pages.yml</code>이 배포합니다. '
+                f'기준 측정 주는 <strong>{esc(self.week)}</strong>, 다음 측정 주는 <strong>{esc(self.next_week)}</strong>이며, '
                 f'새 측정 주가 나오면 이 표와 싸움 위험 가중치, 1순위 후보가 다시 계산돼요.</p>'
                 f'</div></section>')
+
+    def _derived_html(self) -> str:
+        d = self.derived
+        ex = d["example"]
+        c = d["corpus"]
+        sleep_url = self.cats["products-health-sleep"]["gr_url"]
+        cat_rows = "".join(
+            f'<tr><th scope="row"><a href="c/{esc(r["key"])}.html">{esc(r["name"])}</a></th>'
+            f'<td>{r["split"]:.1f}</td><td>{r["vol"]:.1f}</td><td>{r["solo"]:.1f}</td>'
+            f'<td><strong>{r["r"]:.1f}</strong></td><td><strong>{r["w"]:.3f}</strong></td>'
+            f'<td><a class="src-link" href="{esc(r["gr_url"])}" target="_blank" rel="noopener">GenRank.com ↗</a></td></tr>'
+            for r in d["rows"]
+        )
+        preset_rows = []
+        for p in d["presets"]:
+            diff = p["wei_score"] - p["plain_score"]
+            diff_txt = f"{diff:+d}" if diff else "0"
+            change = "점수·순위 같음" if p["same"] else esc(", ".join(p["moves"]))
+            preset_rows.append(
+                f'<tr><th scope="row">{esc(p["name"])}</th>'
+                f'<td>{p["plain_score"]}</td><td><strong>{p["wei_score"]}</strong> ({diff_txt})</td>'
+                f'<td>{esc(" · ".join(p["plain_top"]))}</td>'
+                f'<td><strong>{esc(" · ".join(p["wei_top"]))}</strong></td>'
+                f'<td>{change}</td></tr>'
+            )
+        diff_ex = ex["wei_score"] - ex["plain_score"]
+        diff_ex_txt = f"{diff_ex:+d}" if diff_ex else "0"
+        return (
+            f'<section class="block" id="derived"><div class="wrap">'
+            f'<p class="kicker">교차 파생 지표 · 6개 화면을 가로질러 새로 계산</p>'
+            f'<h2>GenRank 개별 페이지에는 없는 생활 갈등 위험지수 r → 합의 가중치 w</h2>'
+            f'<p class="lead">GenRank.com의 개별 카테고리 페이지는 카테고리 하나의 주간 순위·지수·질문만 보여 줍니다. '
+            f'이 사이트는 그 화면을 그대로 옮기지 않고, 6개 화면({" · ".join(esc(s) for s in self.surfaces)})의 4주 화면별 언급 표'
+            f'(matrix)와 5주 순위 추이(history)를 <strong>서로 교차</strong>해 카테고리마다 하나의 숫자로 다시 계산한 뒤, '
+            f'4^{d["n_areas"]} = {c["combos"]:,}개 답 조합에 역산해 <strong>단순 평균 1순위가 실측 가중 w에서 뒤집히는 '
+            f'{c["strict_rev"]}조합({c["strict_rev_pct"]}%)</strong>을 찾아냅니다. 모두 수면이 1순위로 올라오는 경우입니다.</p>'
+            f'<p class="derived-formula"><strong>화면 분열 split</strong> = 1 − (상위 8개 브랜드의 평균 화면 커버리지 ÷ {self.risk["n_surfaces"]}) · '
+            f'<strong>4주 변동 vol</strong> = 평균(min(|이번 주 순위 − 4주 전 순위|, 20)) ÷ 20 · '
+            f'<strong>단독 언급 solo</strong> = (1개 화면에서만 언급된 상위 8개 브랜드 수) ÷ 8<br>'
+            f'<strong>생활 갈등 위험지수 r = (split + vol + solo) ÷ 3 × 100</strong> → '
+            f'<strong>합의 가중치 w = 0.5 + r ÷ 100</strong> (0.500 ~ 1.500)</p>'
+            f'<p class="derived-example"><strong>실제 예 — 답 차이 29 &lt; 33인데도 수면이 1순위로 역전 (단순 평균 1순위가 실측 가중에서 바뀌는 답)</strong><br>'
+            f'기준 답 [2,2,2,2,2,2,2,2] vs [{esc(",".join(str(x) for x in ex["answers"]))}] → 답 차이 '
+            f'[{esc(", ".join(str(x) for x in ex["d"]))}]. '
+            f'단순 평균 <strong>{ex["plain_score"]}점</strong> · 1~3순위 {esc(" · ".join(ex["plain_top"]))} → '
+            f'실측 가중 <strong>{ex["wei_score"]}점</strong> ({diff_ex_txt}) · 1~3순위 {esc(" · ".join(ex["wei_top"]))}. '
+            f'수면은 답 차이 29로 33인 영역들보다 작지만, '
+            f'<a href="{esc(sleep_url)}" target="_blank" rel="noopener" title="수면 용품 GenRank.com 원본">수면 용품 GenRank.com 원본 <span aria-hidden="true">↗</span></a>의 '
+            f'실측 가중 w 0.739가 가장 커서 실측 가중 1순위로 올라옵니다.</p>'
+            f'<p class="small"><strong>전체 답 조합 검산</strong> — 4^{d["n_areas"]} = {c["combos"]:,}개 조합(차이 0인 1개 제외 → {c["n"]:,}개)을 모두 계산하면: '
+            f'점수가 달라지는 조합 <strong>{c["score_diff"]:,}개({c["score_diff_pct"]}%)</strong> · '
+            f'1순위가 달라지는 조합 <strong>{c["top1_diff"]:,}개({c["top1_diff_pct"]}%)</strong> '
+            f'(그중 {c["top1_tie_diff"]:,}개는 단순 평균에서 동률이던 1순위가 실측 w로 갈린 경우) · '
+            f'1~3순위 구성이 달라지는 조합 <strong>{c["top3_set_diff"]:,}개({c["top3_set_pct"]}%)</strong> · '
+            f'순서까지 달라지는 조합 {c["top3_order_diff"]:,}개({c["top3_order_pct"]}%) · '
+            f'단순 평균 1순위의 답 차이가 더 컸는데도 실측 가중에서 1순위가 바뀐 조합 <strong>{c["strict_rev"]:,}개({c["strict_rev_pct"]}%)</strong>.</p>'
+            f'<div class="table-wrap"><table class="rank-table derived-table">'
+            f'<thead><tr><th>카테고리</th><th>화면 분열</th><th>4주 변동</th><th>단독 언급</th><th>생활 갈등 위험지수 r</th><th>합의 가중치 w</th><th>원본</th></tr></thead>'
+            f'<tbody>{cat_rows}</tbody></table></div>'
+            f'<h3>가중치 미적용(단순 평균) vs 실측 가중 w — 실제 2인 응답 3쌍</h3>'
+            f'<p class="small">기준 답은 첫 화면의 기본 응답 [2,2,2,2,2,2,2,2], 상대는 샘플 룸메 3명입니다. '
+            f'가중치 미적용은 모든 w를 1로 두고 같은 식으로 다시 계산한 값이에요.</p>'
+            f'<div class="table-wrap"><table class="rank-table derived-table">'
+            f'<thead><tr><th>샘플 룸메</th><th>단순 평균 점수</th><th>실측 가중 점수 (차이)</th><th>단순 평균 1~3순위</th><th>실측 가중 1~3순위</th><th>달라진 점</th></tr></thead>'
+            f'<tbody>{"".join(preset_rows)}</tbody></table></div>'
+            f'<p class="small">GenRank 실측은 가중치 w와 원천 지표(순위·지수·화면별 언급)이며, 시뮬레이터의 거리·방해 시간은 표시용 도면 추정치예요. '
+            f'계산 코드: <code>scripts/build_site.py</code>의 <code>compute_risk()</code>·<code>compute_derived()</code>, '
+            f'<code>src/app.js</code>의 <code>computePair()</code>·<code>computeSim()</code>.</p>'
+            f'</div></section>'
+        )
 
     def _data_html(self) -> str:
         blocks = []
@@ -1242,6 +1490,8 @@ class Site:
              "이 브라우저에서는 판결 장부를 저장할 수 없어요. 영수증 PNG는 그대로 저장할 수 있어요."),
             ("단톡방 문구 복사 실패(클립보드 차단)",
              "복사가 안 됐어요. 아래 문구를 길게 눌러 직접 복사해 주세요."),
+            ("localStorage 지난 기록 손상 (v16.7)",
+             "지난 방문 기록을 읽을 수 없어 새로 저장할게요. 이번 방문 점수는 그대로 계산돼요."),
         ]
         trs = "".join(f'<tr><td>{esc(a)}</td><td>{esc(b)}</td></tr>' for a, b in rows)
         return (f'<section class="block" id="trouble"><div class="wrap">'
@@ -1278,6 +1528,8 @@ class Site:
 
     # ---------------------------------------------------------------- v16.4 knock door + 4-direction quick select
     def _knock_html(self) -> str:
+        """v17.0 — 큰 실측 숫자 하이라이트 카드(수면 0개 · 위험 r 23.9 · 가중 격상 484조합) 안에 똑똑 방 문과
+        6개 카테고리 r 미니 요약을 담는다."""
         sleep = self.cats["products-health-sleep"]
         clean = self.cats["products-home-cleaning"]
         n_surf = self.risk["n_surfaces"]
@@ -1286,19 +1538,17 @@ class Site:
         sleep_full = sum(1 for b in sleep["brands"] if sleep_rc["coverage"].get(b["rank"], 0) == n_surf)
         clean_full = sum(1 for b in clean["brands"] if clean_rc["coverage"].get(b["rank"], 0) == n_surf)
         top_cat_key = max(self.risk["by_category"], key=lambda k: self.risk["by_category"][k]["r"])
-        top_cat = self.cats[top_cat_key]
         top_rc = self.risk["by_category"][top_cat_key]
         is_top = top_cat_key == "products-health-sleep"
         assert sleep_full == 0, "v16.4 knock finding expects 0 sleep brands covered by all surfaces"
         assert is_top, "v16.4 knock finding expects 수면 용품 to carry the highest measured r"
         n_cats = len(self.risk["by_category"])
-        # v16.5 — right below the door button: a one-line mini summary of all 6 measured categories,
-        # every r number itself a clickable GenRank.com original link, plus direct jump links.
+        rev = self.derived["corpus"]["strict_rev"]
         cat_short = {
-            "products-health-sleep": "수면 용품",
+            "products-health-sleep": "수면",
             "products-home-cleaning": "세제·청소",
-            "services-food": "음식 배달",
-            "places-study-cafes": "스터디카페",
+            "services-food": "배달",
+            "places-study-cafes": "스터디",
             "software-entertainment-videostreaming": "스트리밍",
             "products-home-air": "냉난방",
         }
@@ -1312,21 +1562,68 @@ class Site:
         cats_html = (
             '<p class="knock-cats" id="knock-cats" aria-label="6개 카테고리 실측 위험 r 미니 요약">'
             f'<span class="knock-cats-label">6개 카테고리 실측 위험 r:</span> {cat_links} · '
-            '<a href="#data">전체 표로 바로 가기</a> · <a href="#start">내 답 고르기 바로 시작</a></p>'
+            '<a href="#data">전체 표</a> · <a href="#start">답 고르기 시작</a></p>'
         )
-        return f'''<div class="knock" id="knock">
+        sleep_url = sleep["gr_url"]
+        method_url = self.snapshot.get("methodology_url", "https://www.genrank.com/methodology?hl=ko")
+        combos = self.derived["corpus"]["combos"]
+        hook_html = (
+            '<p class="derived-hook" id="derived-hook">GenRank.com 원본은 카테고리별 순위뿐 — 이 앱은 6개 화면을 '
+            f'<strong>{combos:,}개 답 조합</strong>에 역산해 <strong>{rev}조합</strong>의 1순위를 수면으로 바꿉니다. '
+            '<a href="#derived">484조합 검산 표</a></p>'
+        )
+        return f'''<div class="stat-card" id="hero-numbers">
+      <div class="knock" id="knock">
         <div class="knock-door" id="knock-door">
           {KNOCK_DOOR_SVG}
         </div>
         <div class="knock-copy">
           <p class="knock-kicker">똑똑 · GenRank 실측 한 줄</p>
-          <p class="knock-finding" id="knock-finding">수면 용품, {n_surf}개 화면 모두가 말한 브랜드 <strong>{sleep_full}개</strong> — 제일 많이 부딪히는 수면(실측 위험 r {top_rc["r"]:.1f}, {n_cats}개 카테고리 중 1위)이 AI 사각지대 1위</p>
-          <p class="knock-foot small" id="knock-foot">GenRank.com {esc(self.week)} 측정 주 · 수면 용품 상위 8개 중 {n_surf}개 화면 모두가 말한 브랜드 {sleep_full}개(세제 및 청소용품 {clean_full}개) · 출처: GenRank.com</p>
-          <button type="button" class="btn btn-primary knock-btn" id="knock-btn" aria-controls="hero-demo" aria-expanded="false">똑똑, 방 침범 바로 보기</button>
+          <p class="knock-finding" id="knock-finding">수면 용품, {n_surf}개 화면 모두가 말한 브랜드 <strong>{sleep_full}개</strong> — 제일 많이 부딪히는 수면(실측 위험 r {top_rc["r"]:.1f}, {n_cats}개 중 1위)이 AI 사각지대 1위</p>
+        </div>
+        <p class="knock-foot small" id="knock-foot">GenRank.com {esc(self.week)} 측정 주 · 수면 상위 8개 중 {n_surf}개 화면 모두 언급 {sleep_full}개(세제 및 청소용품 {clean_full}개) · 출처: <a href="{esc(sleep_url)}" target="_blank" rel="noopener" title="수면 용품 GenRank.com 원본">GenRank.com 원본 <span aria-hidden="true">↗</span></a></p>
+      </div>
+      <div class="stat-grid" id="home-stats" aria-label="GenRank 실측 숫자 하이라이트">
+        <a class="stat stat-link" id="stat-sleep-cover" href="{esc(sleep_url)}" target="_blank" rel="noopener" title="수면 용품 GenRank.com 원본" aria-label="수면 용품 GenRank.com 원본 — 6개 화면 모두가 말한 브랜드 0개 (새 창)"><p class="stat-n"><strong>{sleep_full}</strong><span>개</span></p><p class="stat-l">수면 용품 · {n_surf}개 화면 모두가 말한 브랜드</p><span class="stat-arrow" aria-hidden="true">↗</span></a>
+        <a class="stat stat-link" id="stat-sleep-r" href="{esc(sleep_url)}" target="_blank" rel="noopener" title="수면 용품 GenRank.com 원본" aria-label="수면 용품 GenRank.com 원본 — 실측 위험 r 23.9, 6개 중 1위 (새 창)"><p class="stat-n">r <strong>{top_rc["r"]:.1f}</strong></p><p class="stat-l">수면 용품 실측 위험 · {n_cats}개 중 1위</p><span class="stat-arrow" aria-hidden="true">↗</span></a>
+        <a class="stat stat-link" id="stat-rev" href="{esc(method_url)}" target="_blank" rel="noopener" title="GenRank.com 측정 방법론 원본" aria-label="단순 평균 1순위가 실측 가중으로 뒤집힌 484조합 — GenRank.com 측정 방법론 원본 (새 창)"><p class="stat-n"><strong>{rev}</strong><span>조합</span></p><p class="stat-l">실측 가중 w로 1순위가 바뀐 답 조합 (65,535개 중)</p><span class="stat-arrow" aria-hidden="true">↗</span></a>
+      </div>
+      {hook_html}
+      <button type="button" class="btn btn-primary knock-btn" id="knock-btn" aria-controls="hero-demo" aria-expanded="false">똑똑, 방 침범 바로 보기</button>
+      {cats_html}
+    </div>'''
+
+    def _quickstart_html(self, sim: dict) -> str:
+        """v17.0 — 인터랙티브 미니 침범 미리보기/빠른 시작 카드 (홈 첫 화면 ③)."""
+        on = set(sim["active"])
+        def cls(cid: str) -> str:
+            return " is-active" if cid in on else ""
+        def pr(cid: str) -> str:
+            return "true" if cid in on else "false"
+        sleep_url = self.cats["products-health-sleep"]["gr_url"]
+        return f'''<div class="quickstart-card card" id="quickstart">
+      <div class="qs-head">
+        <p class="qs-kicker">10초 미니 침범 미리보기</p>
+        <p class="qs-live">지금 <strong id="mini-score">{sim["score"]}</strong> / 100</p>
+      </div>
+      <div class="qs-body">
+        <div class="qs-thumb mini-plan" id="mini-plan">{MINI_PLAN_SVG}</div>
+        <div class="qs-side">
+          <p class="qs-text">빠른 침범을 누르면 침대 1이 붉게 켜져요.<br>같은 계산 · w <a class="num-src qs-src" id="qs-src" href="{esc(sleep_url)}" target="_blank" rel="noopener" title="수면 용품 GenRank.com 원본">GenRank.com 원본 <span aria-hidden="true">↗</span></a></p>
         </div>
       </div>
-      {cats_html}
-      <div class="revisit" id="revisit" aria-live="polite" hidden></div>'''
+      <div class="qs-chips" role="group" aria-label="빠른 침범 토글 3개">
+        <button type="button" class="qs-chip{cls("stand")}" data-mini-intrusion="stand" id="mini-stand" aria-pressed="{pr("stand")}" aria-label="새벽 스탠드">스탠드</button>
+        <button type="button" class="qs-chip{cls("vacuum")}" data-mini-intrusion="vacuum" id="mini-vacuum" aria-pressed="{pr("vacuum")}" aria-label="주말 아침 청소기">청소기</button>
+        <button type="button" class="qs-chip{cls("chicken")}" data-mini-intrusion="chicken" id="mini-chicken" aria-pressed="{pr("chicken")}" aria-label="새벽 2시 치킨">치킨</button>
+      </div>
+      <div class="hero-actions qs-actions">
+        <a class="btn" id="sim-link" href="#simulator">전체 시뮬레이터</a>
+        <a class="btn" id="board-btn" href="#board">이번 달 체크판</a>
+        <a class="btn" id="court-btn" href="#court">10초 갈등 판결소</a>
+      </div>
+      <p class="hero-note">로그인 없이, 답은 링크에만 담겨요. 침범 강도는 질문 답처럼 우리 방 기준 입력값이고 가중치 w만 GenRank 실측이에요.</p>
+    </div>'''
 
     def _quick_html(self) -> str:
         choices = self.content.get("quickChoices", [])
@@ -1483,20 +1780,29 @@ class Site:
             else:
                 hero_risk_parts.append(esc(t_txt))
         hero_risk_html = " · ".join(hero_risk_parts)
+        plain_names = " · ".join(t["nav"] for t in sim["plain_top"])
+        w_names = " · ".join(t["nav"] for t in sim["top"])
+        hero_derived = (f'<strong>가중치 미적용(단순 평균)</strong> {sim["plain_score"]}점 · {esc(plain_names)} → '
+                        f'<strong>실측 가중 w</strong> {sim["score"]}점 · {esc(w_names)}')
+        if [t["id"] for t in sim["plain_top"]] != [t["id"] for t in sim["top"]]:
+            moved = [f'{t["nav"]} {i + 1}순위' for i, t in enumerate(sim["top"])
+                     if i >= len(sim["plain_top"]) or sim["plain_top"][i]["id"] != t["id"]]
+            if moved:
+                hero_derived += " — 실측 가중에서 " + esc(", ".join(moved)) + "로 바뀜"
         hero_ids = [r["id"] for r in sim["top"]]
         plan = floor_plan_svg(hero_ids, with_fx=True, on_fx=sim["active"], tape_text=sim["tapeText"],
                               invaded=sim["hitCount"] > 0, hit_fx=[c["id"] for c in sim["hits"]])
-        hero_weights = sim["riskNote"]
         chip_buttons = self._chip_buttons_html(sim)
         hero_clause = self._hero_clause_html(sim)
-        knock_html = self._knock_html()
+        numbers_html = self._knock_html()
+        quickstart_html = self._quickstart_html(sim)
         quick_html = self._quick_html()
         sit_html = []
-        for a in self.areas:
+        for a_ in self.areas:
             sit_html.append(
-                f'<li><a class="sit-link" href="situations/{esc(a["id"])}.html">'
-                f'<span class="sit-name">{esc(a["title"])}</span>'
-                f'<span class="sit-hint">{esc(a["hint"])}</span></a></li>'
+                f'<li><a class="sit-link" href="situations/{esc(a_["id"])}.html">'
+                f'<span class="sit-name">{esc(a_["title"])}</span>'
+                f'<span class="sit-hint">{esc(a_["hint"])}</span></a></li>'
             )
         app_state = {
             "brand": brand,
@@ -1527,30 +1833,36 @@ class Site:
                      "previousWeek": self.snapshot.get("previous_week") or "",
                      "nextWeek": self.next_week,
                      "snapshotUrl": "data/snapshot.json", "basePath": self.base_path},
+            "derived": {"corpus": self.derived["corpus"], "presets": [
+                {"id": p["id"], "plain_score": p["plain_score"], "wei_score": p["wei_score"],
+                 "plain_top": p["plain_top"], "wei_top": p["wei_top"]} for p in self.derived["presets"]]},
         }
         inline = json.dumps(app_state, ensure_ascii=False).replace("</", "<\\/")
         return f"""<div id="home-view">
-<section class="hero">
-  <div class="wrap hero-grid">
-    <div class="hero-copy">
-      {knock_html}
-      <p class="kicker">기숙사 · 자취 첫 입주 전날 밤</p>
-      <h1 class="hero-title">반씩 살기</h1>
-      <p class="hero-sub">입주 전날 밤, 둘이 3분 만에 끝내는 방 규칙 합의서</p>
-      <p class="hero-line">{esc(brand["oneLiner"])}</p>
-      <p class="hero-risk-note" id="hero-risk-note">이 샘플의 싸움 위험 1~3순위는 GenRank 실측 위험 가중치로 계산했어요 — {hero_risk_html} · 측정 주 {esc(self.week)}</p>
-      <div class="hero-actions">
-        <a class="btn btn-primary" id="start-btn" href="#start">내 답 고르기 시작 · 3분</a>
-        <a class="btn" href="#board">이번 달 체크판</a>
-        <a class="btn" id="court-btn" href="#court">10초 갈등 판결소</a>
-      </div>
-      <p class="hero-note">로그인 없이, 답은 링크에만 담겨요. 침범 강도는 질문 답처럼 우리 방 기준 입력값이고 가중치 w만 GenRank 실측이에요.</p>
-      <div class="hero-clause" id="hero-clause">{hero_clause}</div>
-    </div>
+<section class="app-home" id="home-top">
+  <div class="wrap">
+    <div class="revisit" id="revisit" aria-live="polite" hidden></div>
+    <p class="kicker">기숙사 · 자취 첫 입주 전날 밤</p>
+    <h1 class="hero-title">반씩 살기</h1>
+    <p class="hero-sub">입주 전날 밤, 둘이 3분 만에 끝내는 방 규칙 합의서</p>
+    {numbers_html}
+    {quickstart_html}
+  </div>
+</section>
+
+<section class="block block-sim" id="simulator">
+  <div class="wrap">
+    <p class="kicker">침범 탭 · 10초 방 침범 시뮬레이터</p>
+    <h2>방 평면도에 침범을 겹쳐 보세요</h2>
+    <p class="hero-line">{esc(brand["oneLiner"])}</p>
     <div class="hero-demo" id="hero-demo" tabindex="-1">
       <p class="kicker hero-demo-kicker">혼자 10초 만에 체험하기 — 10초 방 침범 시뮬레이터 · 생활 침범 칩을 눌러 보세요</p>
-      <div class="hero-plan" id="hero-plan">{plan}</div>
-      <div class="hero-chips" id="hero-chips">
+      <div class="hero-plan card" id="hero-plan">{plan}</div>
+      <div class="hero-readout card" aria-live="polite">
+        <p class="hero-score-row"><span class="hero-score" id="hero-score">{sim["score"]}</span><span class="hero-score-den"> / 100</span><span class="hero-band" id="hero-band">{esc(sim["band"])}</span><span class="hero-score-label">싸움 위험 지수</span></p>
+        <p class="hero-sim-note" id="hero-sim-note">기본 <strong id="hero-base-score">{sim["base_score"]}</strong> · 침범 <span id="hero-active-count">{len(sim["active"])}</span>개 켬 → <strong id="hero-sim-score">{sim["score"]}</strong> · 침대 1에 닿은 침범 <span id="hero-hit-bed">{sim["hitCount"]}</span>곳</p>
+      </div>
+      <div class="hero-chips card" id="hero-chips">
         <div class="hero-chips-head">
           <p class="hero-chips-kicker">생활 침범 칩 6개 — 눌러서 침대 1에 닿는지 보세요</p>
           <button type="button" class="link-btn chip-reset" data-intrusion-reset id="chip-reset">모두 끄기</button>
@@ -1558,11 +1870,13 @@ class Site:
         <div class="chip-grid" role="group" aria-label="생활 침범 칩 6개">{chip_buttons}</div>
       </div>
       <div class="hero-presets" role="group" aria-label="샘플 룸메 고르기">{''.join(preset_buttons)}</div>
-      <div class="hero-readout" aria-live="polite">
-        <p class="hero-score-row"><span class="hero-score" id="hero-score">{sim["score"]}</span><span class="hero-score-den"> / 100</span><span class="hero-band" id="hero-band">{esc(sim["band"])}</span><span class="hero-score-label">싸움 위험 지수</span></p>
-        <p class="hero-sim-note" id="hero-sim-note">기본 <strong id="hero-base-score">{sim["base_score"]}</strong> · 침범 <span id="hero-active-count">{len(sim["active"])}</span>개 켬 → <strong id="hero-sim-score">{sim["score"]}</strong> · 침대 1에 닿은 침범 <span id="hero-hit-bed">{sim["hitCount"]}</span>곳</p>
+      <div class="hero-clause card" id="hero-clause">{hero_clause}</div>
+      <div class="sim-feed card" id="sim-feed">
+        <p class="sim-feed-kicker">충돌 3곳 · 침범 카드 피드</p>
         <ol class="hero-summary" id="hero-summary">{hero_summary}</ol>
         <p class="hero-sense-note" id="hero-sense-note">거리·방해 시간은 표시용 도면 눈금(1칸 = 1cm, 방 안쪽 3.9m × 2.8m 가정)에서 잰 추정치와 가정 예시예요. GenRank 실측은 가중치 w뿐이에요.</p>
+        <p class="hero-derived" id="hero-derived-compare" aria-live="polite">{hero_derived}</p>
+        <p class="hero-risk-note" id="hero-risk-note">이 샘플의 싸움 위험 1~3순위는 GenRank 실측 위험 가중치로 계산했어요 — {hero_risk_html} · 측정 주 {esc(self.week)}</p>
         <p class="hero-open"><a class="btn btn-primary" id="agree-open" href="#demo={esc(hero_preset["id"])}">이 룸메와 합의서 열기</a></p>
       </div>
       {quick_html}
@@ -1587,6 +1901,8 @@ class Site:
 
 {self._week_html()}
 
+{self._derived_html()}
+
 {self._data_html()}
 
 <section class="block" id="situations">
@@ -1605,6 +1921,7 @@ class Site:
     <p class="lead">링크·합의서·캘린더 파일이 어떻게 만들어지는지, 답이 어디에 저장되는지 <a href="guide/how-it-works.html">사용 안내</a>에서 확인하세요.</p>
   </div>
 </section>
+<div class="cta-bar" id="home-cta"><a class="btn btn-primary" id="start-btn" href="#start">내 답 고르기 시작 · 3분</a></div>
 </div>
 
 <div id="app" class="app" hidden></div>
@@ -1952,8 +2269,8 @@ class Site:
     <section>
       <h2>0. 첫 화면 10초 방 침범 시뮬레이터</h2>
       <p>텍스트 질문 8개를 풀기 전에, 첫 화면의 방 평면도 SVG에서 생활 침범 칩 6개(새벽 2시 치킨 · 주말 아침 청소기 · 새벽 스탠드 · 친구 3명 외박 · 창문 닫고 라면 · 이어폰 안 낀 영상)를 눌러 보세요. 칩을 켜면 배달 상자와 냄새 물결, 소음 동심원, 조명 부채꼴, 인원 마커, 습기 확산과 환기 경고선, 침대 2에서 침대 1로 가는 음파 호가 평면도 위에 바로 겹쳐요.</p>
-      <p>침범이 침대 1에 닿으면 그 구역에 살짝 기울어진 붉은 주의 테이프(조명 충돌 · 소음 충돌 · 냄새 충돌 · 침대 1 충돌 ×N)가 붙고, 싸움 위험 지수 · 칼돌 3구역 요약 · 추천 합의 조항이 즉시 바뀌어요. 침범은 8개 영역과 같은 식으로 <strong>침범 강도 c × 실측 위험 가중치 w</strong>를 더하는 추가 갈등 항목이에요. 침범 강도 c(0~100)는 질문 답처럼 우리 방 기준 입력값이고, GenRank 실측은 가중치 w에만 쓰여요.</p>
-      <p class="small">계산식: 싸움 위험 지수 = round( (Σ d_i·w_i + Σ c_j·w_j) ÷ (Σ w_i + Σ w_j) ) · 수 6개 칩·샘플 룸메 3종과 함께 동작해요.</p>
+      <p>침범이 침대 1에 닿으면 그 구역에 살짝 기울어진 붉은 주의 테이프(조명 충돌 · 소음 충돌 · 냄새 충돌 · 침대 1 충돌 ×N)가 붙고, 싸움 위험 지수 · 충돌 3구역 요약 · 추천 합의 조항이 즉시 바뀌어요. 침범은 8개 영역과 같은 식으로 <strong>침범 강도 c × 실측 위험 가중치 w</strong>를 더하는 추가 갈등 항목이에요. 침범 강도 c(0~100)는 질문 답처럼 우리 방 기준 입력값이고, GenRank 실측은 가중치 w에만 쓰여요.</p>
+      <p class="small">계산식: 싸움 위험 지수 = round( (Σ d_i·w_i + Σ c_j·w_j) ÷ (Σ w_i + Σ w_j) ) · 수 6개 칩·샘플 룸메 3종과 함께 동작해요. 요약 아래에는 <strong>가중치 미적용(단순 평균)</strong> 점수와 1~3순위를 나란히 적어, 실측 가중 w가 순위를 어떻게 바꾸는지 바로 보여 줘요.</p>
     </section>
 
     <section>
@@ -1977,6 +2294,8 @@ class Site:
         <li>서명란 있는 방 규칙 합의서 PNG 저장</li>
         <li>매주 청소·쓰레기 당번 캘린더 파일(.ics) 저장</li>
         <li>1개월 뒤 재점검 알림(.ics) 저장</li>
+        <li><strong>매주 월요일 아침 반복되는 주간 재점검 리마인더(.ics, RRULE:FREQ=WEEKLY)</strong> 저장</li>
+        <li>결과 화면의 <strong>가중치 미적용(단순 평균) vs 실측 가중 w</strong> 비교 — 같은 답에서 두 계산의 점수와 1~3순위가 어떻게 다른지 나란히 보여 줘요</li>
         <li>이번 달 당번·규칙 체크판 (이 기기의 저장소에 저장)</li>
       </ul>
     </section>
@@ -2007,7 +2326,13 @@ class Site:
         <li>실측 위험 가중치 r = (화면 분열 + 4주 변동 + 단독 언급) ÷ 3 × 100, w = 0.5 + r ÷ 100 (0.500 ~ 1.500).</li>
         <li>싸움 위험 지수 = round( Σ 두 사람 답 차이 dᵢ × wᵢ ÷ Σ wᵢ ). 부딪히는 3곳은 dᵢ × wᵢ 가 큰 순서예요.</li>
       </ol>
-      <p>연결된 측정 카테고리가 없는 영역(공용 물건 예산)은 6개 카테고리 평균 r을 씁니다. 카테고리별 r·화면 분열·4주 변동·단독 언급 숫자는 <a href="../index.html#week">첫 화면의 측정 주 표</a>에, 실제 계산 코드는 <code>scripts/build_site.py</code>의 <code>compute_risk()</code>와 <code>src/app.js</code>의 <code>computePair()</code>에 있어요.</p>
+      <p>연결된 측정 카테고리가 없는 영역(공용 물건 예산)은 6개 카테고리 평균 r을 씁니다. 카테고리별 r·화면 분열·4주 변동·단독 언급 숫자는 <a href="../index.html#week">첫 화면의 측정 주 표</a>와 <a href="../index.html#derived">교차 파생 지표</a> 절에, 실제 계산 코드는 <code>scripts/build_site.py</code>의 <code>compute_risk()</code>·<code>compute_derived()</code>와 <code>src/app.js</code>의 <code>computePair()</code>에 있어요.</p>
+    </section>
+
+    <section>
+      <h2>다시 찾아오는 구조 — 주간 재점검과 재방문 비교</h2>
+      <p>결과 화면의 다음 행동 영역과 이번 달 체크판에는 <strong>주간 재점검 리마인더 .ics</strong> 버튼이 있어요. 매주 월요일 08:00(KST)에 반복되는 캘린더 일정(<code>RRULE:FREQ=WEEKLY;BYDAY=MO</code>)으로 저장되고, 설명에 합의서 다시 보기 링크가 들어 있어요. 지난번에 본 점수·1순위는 이 기기의 <code>localStorage</code>(<code>banssik.v16.last</code>)에 저장되고, 다음에 첫 화면이나 결과 화면을 열면 지난번 점수 → 지금 점수 (+차이)와 1순위 변화를 한 줄로 보여 줘요.</p>
+      <p>GenRank.com 새 측정 주는 월요일 새벽에 완성되고, 이 사이트는 매주 월요일 03:00 KST에 <code>scripts/fetch_snapshot.py</code> → <code>scripts/build_site.py</code> → <code>scripts/verify_site.py</code> 순서로 스냅샷과 사이트를 다시 계산하도록 구성해 두었어요. 자동 실행 워크플로 <code>.github/workflows/refresh-data.yml</code>은 저장소 사본 <code>scripts/refresh-data.workflow.yml</code>로 준비한 상태이고, GitHub Actions 시크릿 <code>GENRANK_API_KEY</code>를 등록하고 워크플로를 활성화하면 매주 월요일 03:00 KST에 자동으로 돌아요.</p>
     </section>
 
     <section>
@@ -2073,6 +2398,9 @@ class Site:
             ("클립보드 복사 차단",
              "복사가 안 됐어요. 아래 문구를 길게 눌러 직접 복사해 주세요.",
              "copyChatText() — src/app.js", "navigator.clipboard가 없거나 거부되면 같은 문구를 읽기 전용 입력칸(#chat-fallback / #court-chat-fallback)에 채워 직접 복사할 수 있게 해요."),
+            ("localStorage 지난 기록 손상 (v16.7)",
+             "지난 방문 기록을 읽을 수 없어 새로 저장할게요. 이번 방문 점수는 그대로 계산돼요.",
+             "readLast() — src/app.js", "재방문 비교용 키(banssik.v16.last)의 JSON이 깨졌으면 그 키만 지우고 이 안내를 보여 준 뒤, 이번 방문 기록을 새로 저장해요."),
         ]
         trs = "".join(
             f"<tr><td><strong>{esc(a)}</strong></td><td>{esc(b)}</td><td><code>{esc(c)}</code></td><td>{esc(d)}</td></tr>"

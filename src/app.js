@@ -25,6 +25,7 @@
   var LS_BOARD = 'banssik.v16.board';
   var LS_COURT = 'banssik.v16.court';
   var LS_SIM = 'banssik.v16.sim';
+  var LS_LAST = 'banssik.v16.last';
   var SS_ME = 'banssik.v16.me';
 
   var app = {
@@ -46,6 +47,7 @@
     error: null,
     board: null,
     boardEmpty: null,
+    last: null,
     resetArmed: false,
     fx: {},
     quick: {},
@@ -126,14 +128,52 @@
     return { view: 'anchor' };
   }
 
+  function homeAnchorId() {
+    var raw = location.hash.replace(/^#/, '');
+    if (!raw || raw === 'home' || raw === 'start' || raw === 'share' || raw === 'board' || raw.indexOf('demo=') === 0) return '';
+    if (raw.indexOf('=') >= 0 || raw.indexOf('&') >= 0) return '';
+    return raw;
+  }
+
+  /* v17.0 — 하단 고정 탭바(홈 · 침범 · 합의 · 판결)와 데스크톱 상단 탭의 활성 상태 */
+  function updateTabs() {
+    var active = 'home';
+    if (app.stage === 'quizA' || app.stage === 'quizB' || app.stage === 'share' || app.stage === 'shared-intro' || app.stage === 'result' || app.stage === 'board') active = 'agree';
+    else if (app.stage === 'home') {
+      var aid = homeAnchorId();
+      if (aid === 'simulator' || aid === 'hero-demo') active = 'sim';
+      else if (aid === 'court') active = 'court';
+    }
+    var tabs = document.querySelectorAll('[data-tab]');
+    for (var i = 0; i < tabs.length; i++) {
+      var on = tabs[i].getAttribute('data-tab') === active;
+      tabs[i].classList.toggle('is-active', on);
+      if (on) tabs[i].setAttribute('aria-current', 'page'); else tabs[i].removeAttribute('aria-current');
+    }
+    var tlinks = document.querySelectorAll('[data-tab-link]');
+    for (var j = 0; j < tlinks.length; j++) {
+      var on2 = tlinks[j].getAttribute('data-tab-link') === active;
+      tlinks[j].classList.toggle('is-active', on2);
+      if (on2) tlinks[j].setAttribute('aria-current', 'page'); else tlinks[j].removeAttribute('aria-current');
+    }
+  }
+
   function route() {
     var h = parseHash();
     if (h.view === 'home' || h.view === 'anchor') {
       app.stage = 'home'; render();
-      if (location.hash === '#court') {
+      updateTabs();
+      if (h.view === 'home') {
+        setTimeout(function () { try { window.scrollTo(0, 0); } catch (e0) { /* ignore */ } }, 0);
+        return;
+      }
+      var aid = homeAnchorId();
+      if (aid) {
         setTimeout(function () {
-          var el = document.getElementById('court');
-          if (el && el.scrollIntoView) el.scrollIntoView();
+          var el = document.getElementById(aid);
+          if (!el || !el.scrollIntoView) return;
+          try { el.scrollIntoView({ behavior: 'instant', block: 'start' }); }
+          catch (e1) { el.scrollIntoView(); }
         }, 0);
       }
       return;
@@ -235,9 +275,15 @@
     render();
   }
 
+  /* v17.0 — 1화면 1질문: 선택 카드는 즉시 하이라이트만 하고, 하단 [다음] 버튼으로 넘어간다. */
   function choose(idx) {
     if (busy) return;
     app.answers[app.step] = idx;
+    render();
+  }
+
+  function quizNext() {
+    if (app.answers[app.step] == null) return;
     if (app.step < AREAS.length - 1) { app.step += 1; render(); return; }
     finishQuiz();
   }
@@ -333,12 +379,18 @@
     var score = Math.round(total / wsum);
     var weighted = function (it) { return it.weighted; };
     var sorted = items.slice().sort(function (x, y) { return (weighted(y) - weighted(x)) || (x.idx - y.idx); });
+    // v16.7 — 가중치 미적용(단순 평균) 비교: 같은 답에서 w를 모두 1로 두고 점수·순위를 다시 계산
+    var plainSum = 0;
+    for (var pj = 0; pj < items.length; pj++) plainSum += items[pj].dist;
+    var plainScore = Math.round(plainSum / items.length);
+    var plainSorted = items.slice().sort(function (x, y) { return (y.dist - x.dist) || (x.idx - y.idx); });
     var band;
     if (score <= 15) band = '거의 똑같아요 — 규칙 없이도 잘 맞는 사이';
     else if (score <= 35) band = '조금만 맞추면 편한 사이';
     else if (score <= 60) band = '규칙이 필요한 사이';
     else band = '합의서가 꼭 필요한 사이';
-    return { score: score, band: band, items: items, sorted: sorted, top: sorted.slice(0, 3), rest: sorted.slice(3) };
+    return { score: score, band: band, items: items, sorted: sorted, top: sorted.slice(0, 3), rest: sorted.slice(3),
+             plainScore: plainScore, plainSorted: plainSorted, plainTop: plainSorted.slice(0, 3) };
   }
 
   function currentPair() {
@@ -465,13 +517,94 @@
     }
     var sorted = rows.slice().sort(function (x, y) { return (y.hazard - x.hazard) || (x.idx - y.idx); });
     var top = sorted.slice(0, 3);
+    // v16.7 — 가중치 미적용(단순 평균) 비교: 침범 강도 c·mult 와 답 차이 d를 w 없이 같은 식으로 합산
+    var plainSum = 0, plainDen = pair.items.length;
+    var plainRows = [], plainById = {};
+    for (var pr = 0; pr < rows.length; pr++) {
+      var prow = { id: rows[pr].id, idx: rows[pr].idx, area: rows[pr].area, nav: rows[pr].nav, plain: rows[pr].dist };
+      plainRows.push(prow); plainById[prow.id] = prow;
+      plainSum += rows[pr].dist;
+    }
+    for (var pc = 0; pc < active.length; pc++) {
+      var pch = active[pc];
+      var pb = plainById[pch.area];
+      if (!pb) continue;
+      var pmult = Number(app.fx[pch.id]) || 1;
+      pb.plain += pch.c * pmult;
+      plainSum += pch.c * pmult;
+      plainDen += 1;
+    }
+    var plainScore = Math.round(plainSum / plainDen);
+    var plainTop = plainRows.slice().sort(function (x, y) { return (y.plain - x.plain) || (x.idx - y.idx); }).slice(0, 3);
     var hits = [];
     for (var h = 0; h < active.length; h++) if (active[h].hits) hits.push(active[h]);
     var tapeText = '';
     if (hits.length === 1) tapeText = hits[0].tape || '침대 1 충돌';
     else if (hits.length > 1) tapeText = '침대 1 충돌 ×' + hits.length;
-    return { score: score, baseScore: pair.score, band: bandFor(score), rows: rows, top: top,
+    return { score: score, baseScore: pair.score, plainScore: plainScore, plainTop: plainTop,
+             band: bandFor(score), rows: rows, top: top,
              hits: hits, hitCount: hits.length, active: active, tapeText: tapeText };
+  }
+
+  /* v16.7 — 가중치 미적용(단순 평균) vs 실측 가중 w 비교 문장 (홈 시뮬레이터 · 결과 화면 공용) */
+  function heroDerivedHtml(sim) {
+    var plainNames = sim.plainTop.map(function (r) { return r.nav; });
+    var wNames = sim.top.map(function (r) { return r.nav; });
+    var txt = '<strong>가중치 미적용(단순 평균)</strong> ' + sim.plainScore + '점 · ' + esc(plainNames.join(' · ')) +
+      ' → <strong>실측 가중 w</strong> ' + sim.score + '점 · ' + esc(wNames.join(' · '));
+    var moved = [];
+    for (var i = 0; i < wNames.length; i++) {
+      if (plainNames.indexOf(wNames[i]) !== i) moved.push(wNames[i] + ' ' + (i + 1) + '순위');
+    }
+    if (moved.length && plainNames.join('|') !== wNames.join('|')) txt += ' — 실측 가중에서 ' + esc(moved.join(', ')) + '로 바뀜';
+    return txt;
+  }
+
+  function derivedCompare(pair) {
+    var plainNames = pair.plainTop.map(function (it) { return it.area.nav; });
+    var wNames = pair.top.map(function (it) { return it.area.nav; });
+    var moves = [];
+    for (var i = 0; i < pair.top.length; i++) {
+      var plainPos = -1;
+      for (var j = 0; j < pair.plainSorted.length; j++) if (pair.plainSorted[j].area.id === pair.top[i].area.id) plainPos = j;
+      if (plainPos !== i) moves.push(pair.top[i].area.nav + ' ' + (plainPos + 1) + '위→' + (i + 1) + '위');
+    }
+    for (var k = 0; k < pair.plainTop.length; k++) {
+      var wPos = -1;
+      for (var m = 0; m < pair.sorted.length; m++) if (pair.sorted[m].area.id === pair.plainTop[k].area.id) wPos = m;
+      if (wPos >= 3) moves.push(pair.plainTop[k].area.nav + ' ' + (k + 1) + '위→' + (wPos + 1) + '위');
+    }
+    var same = pair.plainScore === pair.score && plainNames.join('|') === wNames.join('|');
+    return { plainNames: plainNames, wNames: wNames, moves: moves, same: same };
+  }
+
+  function derivedCompareHtml(pair) {
+    var d = derivedCompare(pair);
+    var line = '<p class="derived-line" id="derived-line"><strong>가중치 미적용(단순 평균)</strong> ' + pair.plainScore + '점 · 1~3순위 ' +
+      esc(d.plainNames.join(' · ')) + ' → <strong>실측 가중 w</strong> ' + pair.score + '점 · 1~3순위 ' + esc(d.wNames.join(' · ')) + '</p>';
+    var note = d.same
+      ? '이 답에서는 단순 평균과 실측 가중의 점수·1~3순위가 같아요. (GenRank 실측 w ' + pair.top.map(function (t) { return t.w.toFixed(3); }).join(' · ') + ')'
+      : '달라진 점: ' + esc(d.moves.join(', ')) + ' — GenRank 실측 w ' + pair.top.map(function (t) { return t.w.toFixed(3); }).join(' · ') + '에서 계산';
+    return '<div class="derived-compare" id="derived-compare" data-plain-score="' + pair.plainScore + '" data-weighted-score="' + pair.score + '">' +
+      line + '<p class="derived-note" id="derived-note">' + note + '</p></div>';
+  }
+
+  /* v17.0.1 — 결과 캐러셀 2번 슬라이드: GenRank 원본에 없는 교차 파생 역전(484조합)을 먼저 보여 주고 실측 w 원본 링크를 곁들인다 */
+  function slide2ContrastHtml() {
+    return '<p class="slide-contrast" id="slide2-contrast">GenRank.com 원본에는 카테고리별 주간 순위만 있지만, 이 앱은 6개 화면 분열·4주 변동·단독 언급을 <strong>r = (split + vol + solo) ÷ 3 × 100</strong>으로 교차해 <strong>w = 0.5 + r ÷ 100</strong>을 만들고 두 사람의 답 차이에 곱합니다. 65,535개 답 조합 중 <strong>484조합(0.7%)</strong>은 답 차이가 더 작은 수면이 실측 가중으로 1순위가 되는 역전입니다. <a href="#derived" data-goto-derived="1">484조합 검산 표</a></p>';
+  }
+
+  function slide2SourceHtml(pair) {
+    var links = pair.top.map(function (t) {
+      var ra = riskOf(t.area.id);
+      var base = esc(t.area.nav) + ' w ' + t.w.toFixed(3);
+      if (ra && ra.gr_url) {
+        return base + ' <a class="num-src" href="' + esc(ra.gr_url) + '" target="_blank" rel="noopener" title="' + esc((ra.cat_name || 'GenRank.com') + ' GenRank.com 원본') + '">' + esc(ra.cat_name || 'GenRank.com') + ' 원본 <span aria-hidden="true">↗</span></a>';
+      }
+      return base;
+    }).join(' · ');
+    return '<p class="slide-src" id="slide2-src">이 답의 실측 가중 w: ' + links +
+      ' — GenRank 실측은 가중치 w와 원천 지표(순위·지수·화면별 언급)에서 계산하고, 거리·시간은 표시용 도면 추정치예요.</p>';
   }
 
   function areaSourceLink(areaId) {
@@ -540,6 +673,8 @@
         sim.hitCount + '</span>곳';
     }
     if (clauseEl) clauseEl.innerHTML = heroClauseHtml(sim.active);
+    var heroDer = document.getElementById('hero-derived-compare');
+    if (heroDer) heroDer.innerHTML = heroDerivedHtml(sim);
     setHotZones(document.getElementById('hero-plan'), sim.top);
     var plan = document.getElementById('hero-plan');
     if (plan) {
@@ -584,6 +719,16 @@
       var pon = btns[p].getAttribute('data-preset') === app.heroPreset;
       btns[p].classList.toggle('is-active', pon);
       btns[p].setAttribute('aria-pressed', pon ? 'true' : 'false');
+    }
+    var mScore = document.getElementById('mini-score');
+    if (mScore) mScore.textContent = String(sim.score);
+    var mPlan = document.getElementById('mini-plan');
+    if (mPlan) mPlan.classList.toggle('is-invaded', sim.hitCount > 0);
+    var mBtns = document.querySelectorAll('[data-mini-intrusion]');
+    for (var mb = 0; mb < mBtns.length; mb++) {
+      var mon = !!app.fx[mBtns[mb].getAttribute('data-mini-intrusion')];
+      mBtns[mb].classList.toggle('is-active', mon);
+      mBtns[mb].setAttribute('aria-pressed', mon ? 'true' : 'false');
     }
     renderQuick(sim);
   }
@@ -681,7 +826,35 @@
     renderRevisit();
   }
 
+  /* v16.7 — 마지막으로 저장된 점수·날짜(localStorage banssik.v16.last)로 재방문 때 변화 한 줄 비교 */
+  function readLast() {
+    var raw;
+    try { raw = localStorage.getItem(LS_LAST); } catch (e) { return null; }
+    if (!raw) return null;
+    try {
+      var l = JSON.parse(raw);
+      if (!l || typeof l !== 'object') throw new Error('bad last');
+      return l;
+    } catch (e) {
+      try { localStorage.removeItem(LS_LAST); } catch (e2) { /* ignore */ }
+      return { __corrupt: true };
+    }
+  }
+
+  function writeLast(kind, score, topNames) {
+    var cur = app.last || {};
+    var next = { v: 1 };
+    for (var k in cur) if (Object.prototype.hasOwnProperty.call(cur, k) && k !== 'v' && k !== '__corrupt') next[k] = cur[k];
+    next[kind + 'Score'] = score;
+    next[kind + 'Top'] = topNames || [];
+    next[kind + 'Date'] = new Date().toISOString();
+    next[kind + 'Week'] = currentWeek();
+    try { localStorage.setItem(LS_LAST, JSON.stringify(next)); } catch (e) { /* storage blocked: comparison line just stays hidden */ }
+  }
+
   function saveSim() {
+    var cur = currentSim();
+    if (cur) writeLast('sim', cur.score, cur.top.map(function (t) { return t.nav; }));
     try {
       var keys = [], qkeys = [], k;
       for (k in app.fx) if (Object.prototype.hasOwnProperty.call(app.fx, k)) keys.push(k);
@@ -720,6 +893,24 @@
     var box = document.getElementById('revisit');
     if (!box) return;
     var parts = [];
+    var cur = currentSim();
+    var l = app.last;
+    if (l && l.__corrupt) {
+      parts.push('<p class="revisit-line" id="revisit-corrupt">지난 방문 기록을 읽을 수 없어 새로 저장할게요. 이번 방문 점수는 그대로 계산돼요.</p>');
+    }
+    if (l && l.simScore != null && cur) {
+      var sdiff = cur.score - l.simScore;
+      var prevTop = (l.simTop && l.simTop.length) ? l.simTop[0] : '';
+      var curTop = cur.top.length ? cur.top[0].nav : '';
+      var when = '';
+      try { when = l.simDate ? dateKo(new Date(l.simDate)) : ''; } catch (e) { when = ''; }
+      var line = '지난번' + (when ? '(' + esc(when) + ')' : '') + ' <strong>' + l.simScore + '</strong> → 지금 <strong>' + cur.score + '</strong> (' +
+        (sdiff > 0 ? '+' + sdiff : String(sdiff)) + ')';
+      if (sdiff === 0 && prevTop === curTop) line += ' · 1순위 ' + esc(curTop) + ' 그대로';
+      else if (prevTop && curTop && prevTop !== curTop) line += ' · 1순위 ' + esc(prevTop) + ' → ' + esc(curTop);
+      else if (curTop) line += ' · 1순위 ' + esc(curTop) + (sdiff === 0 ? ' 그대로' : ' 유지');
+      parts.push('<p class="revisit-line" id="revisit-delta"><strong>지난 방문 대비</strong> ' + line + '</p>');
+    }
     if (app.simRestored) {
       var sim = currentSim();
       parts.push('<p class="revisit-line" id="revisit-sim"><strong>지난번 방 침범 선택 ' + simCount() + '개</strong>를 이 기기에서 그대로 불러왔어요 — 지금 싸움 위험 지수 <strong>' + (sim ? sim.score : '-') + '</strong>. <button type="button" class="link-btn" data-revisit-clear id="revisit-clear">처음 상태로</button></p>');
@@ -788,6 +979,17 @@
       try { localStorage.removeItem(LS_SIM); } catch (e0) { /* ignore */ }
       updateHero(); renderRevisit(); return;
     }
+    var mini = el.closest('[data-mini-intrusion]');
+    if (mini) {
+      var mid = mini.getAttribute('data-mini-intrusion');
+      if (app.fx[mid]) delete app.fx[mid]; else app.fx[mid] = 1;
+      delete app.quick[mid];
+      app.simRestored = false;
+      updateHero();
+      saveSim();
+      renderRevisit();
+      return;
+    }
     var chip = el.closest('[data-intrusion]');
     if (chip) {
       var id = chip.getAttribute('data-intrusion');
@@ -804,7 +1006,7 @@
       updateHero(); saveSim(); renderRevisit(); return;
     }
     var preset = el.closest('[data-preset]');
-    if (preset) { applyHeroPreset(preset.getAttribute('data-preset')); return; }
+    if (preset) { applyHeroPreset(preset.getAttribute('data-preset')); saveSim(); renderRevisit(); return; }
     var cc = el.closest('[data-court-case]');
     if (cc) { app.court.caseId = cc.getAttribute('data-court-case'); app.court.showSaved = null; app.court.ledgerResetArmed = false; renderCourt(); return; }
     var cs = el.closest('[data-court-side]');
@@ -843,10 +1045,12 @@
 
   function render() {
     try {
+      if (document.body) document.body.classList.toggle('stage-app', app.stage !== 'home');
       if (app.stage === 'home' || !appEl || !homeEl) {
         if (homeEl) homeEl.hidden = false;
         if (appEl) { appEl.hidden = true; appEl.innerHTML = ''; }
         app._lastStage = 'home';
+        updateTabs();
         return;
       }
       if (homeEl) homeEl.hidden = true;
@@ -864,6 +1068,7 @@
         '<span class="stage-tag">' + esc(stageTag()) + '</span></div>' +
         inner + '</div>';
       syncShareButtons();
+      updateTabs();
       if (app._lastStage !== app.stage) {
         app._lastStage = app.stage;
         try { window.scrollTo(0, 0); } catch (e) { /* ignore */ }
@@ -871,6 +1076,7 @@
       if (app.stage === 'result') {
         var rpair = currentPair();
         if (rpair) setHotZones(document.getElementById('result-plan'), rpair.top);
+        initCarousel();
         drawContract();
       }
     } catch (err) {
@@ -886,24 +1092,29 @@
   function renderQuiz() {
     var area = AREAS[app.step];
     var cur = app.answers[app.step];
-    var pct = Math.round((app.step) / AREAS.length * 100);
+    var n = AREAS.length;
+    var pct = Math.round((app.step + 1) / n * 100);
     var opts = area.options.map(function (o, i) {
       var selected = cur === i + 1;
       return '<button type="button" class="opt' + (selected ? ' is-selected' : '') + '" data-action="pick" data-idx="' + (i + 1) + '" aria-pressed="' + (selected ? 'true' : 'false') + '">' +
-        '<span class="opt-no">' + (i + 1) + '</span><span>' + esc(o.label) + '</span></button>';
+        '<span class="opt-no">' + (i + 1) + '</span><span class="opt-text">' + esc(o.label) + '</span></button>';
     }).join('');
+    var last = app.step === n - 1;
     var back = app.step > 0
-      ? '<button type="button" class="link-btn" data-action="quiz-back">이전 질문으로</button>'
-      : '<a class="link-btn" href="#home">첫 화면으로</a>';
+      ? '<button type="button" class="btn btn-quiet" data-action="quiz-back" id="quiz-prev">이전</button>'
+      : '<a class="btn btn-quiet" href="#home" id="quiz-home">첫 화면</a>';
+    var nextLabel = last ? (app.role === 'A' ? '내 답 저장하고 링크 받기' : '결과 보기') : '다음';
+    var next = '<button type="button" class="btn btn-primary" data-action="quiz-next" id="quiz-next"' + (cur == null ? ' disabled' : '') + '>' + nextLabel + '</button>';
     return '<section class="quiz" aria-label="생활 패턴 질문">' +
-      '<div class="quiz-progress"><span class="quiz-step">' + (app.step + 1) + ' / ' + AREAS.length + '</span>' +
-      '<span class="quiz-bar"><span style="width:' + pct + '%"></span></span>' +
-      '<span>' + esc(area.nav) + '</span></div>' +
+      '<div class="quiz-progress">' +
+      '<span class="quiz-bar" id="quiz-bar" role="progressbar" aria-valuemin="1" aria-valuemax="' + n + '" aria-valuenow="' + (app.step + 1) + '" aria-label="설문 진행률"><span style="width:' + pct + '%"></span></span>' +
+      '<span class="quiz-meta"><span class="quiz-step">' + (app.step + 1) + ' / ' + n + '</span><span class="quiz-nav">' + esc(area.nav) + '</span></span></div>' +
       '<h2 class="quiz-q">' + esc(area.question) + '</h2>' +
       '<p class="quiz-hint">' + esc(area.hint) + '</p>' +
       '<div class="quiz-options" role="group" aria-label="' + esc(area.question) + '">' + opts + '</div>' +
-      '<div class="quiz-foot">' + back + '<span class="small">답은 링크에만 담겨요</span></div>' +
-      '</section>';
+      '<p class="quiz-foot small">아래 [다음]을 누르면 다음 질문으로 넘어가요. 답은 링크에만 담겨요.</p>' +
+      '</section>' +
+      '<div class="cta-bar quiz-cta" id="quiz-cta">' + back + next + '</div>';
   }
 
   function renderSharedIntro() {
@@ -1087,7 +1298,89 @@
         html += '<p class="week-same" id="week-same">지난번 저장(' + esc(b.week) + ')과 같은 측정 주예요. 이번 주 싸움 위험 지수 ' + pair.score + '</p>';
       }
     }
+    var l = app.last;
+    if (l && l.resultScore != null) {
+      var rd = pair.score - l.resultScore;
+      var when = '';
+      try { when = l.resultDate ? dateKo(new Date(l.resultDate)) : ''; } catch (e) { when = ''; }
+      var prevTop = (l.resultTop && l.resultTop.length) ? l.resultTop[0] : '';
+      var curTop = pair.top.length ? pair.top[0].area.nav : '';
+      var deltaTxt = '지난번 합의서' + (when ? '(' + when + ')' : '') + ' 싸움 위험 지수 ' + l.resultScore + ' → 지금 ' + pair.score + ' (' +
+        (rd > 0 ? '+' + rd : String(rd)) + ')';
+      if (prevTop && curTop && prevTop !== curTop) deltaTxt += ' · 1순위 ' + prevTop + ' → ' + curTop;
+      else if (curTop) deltaTxt += ' · 1순위 ' + curTop + (rd === 0 ? ' 그대로' : ' 유지');
+      html += '<p class="week-delta last-delta" id="result-last-delta">' + esc(deltaTxt) + '</p>';
+    }
     return html + '</div>';
+  }
+
+  /* v17.0 — 인스타그램 캐러셀: 가로 스냅 슬라이드 4장 + 탭/점 인디케이터 */
+  function carSlides() {
+    var track = document.getElementById('car-track');
+    if (!track) return [];
+    return track.querySelectorAll('.slide');
+  }
+
+  function carOffset(track, idx) {
+    var slides = carSlides();
+    if (!slides[idx] || !track) return 0;
+    return slides[idx].getBoundingClientRect().left - track.getBoundingClientRect().left + track.scrollLeft;
+  }
+
+  function carSetActive(idx) {
+    var tabs = document.querySelectorAll('[data-slide-to], [data-car-dot]');
+    for (var i = 0; i < tabs.length; i++) {
+      var el = tabs[i];
+      var own = parseInt(el.getAttribute('data-slide-to') != null ? el.getAttribute('data-slide-to') : el.getAttribute('data-car-dot'), 10);
+      var on = own === idx;
+      el.classList.toggle('is-active', on);
+      if (el.hasAttribute('aria-selected') || el.getAttribute('role') === 'tab') el.setAttribute('aria-selected', on ? 'true' : 'false');
+      if (el.getAttribute('data-car-dot') != null) {
+        if (on) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
+      }
+    }
+    var live = document.getElementById('car-now');
+    if (live) live.textContent = (idx + 1) + ' / 4';
+    var track = document.getElementById('car-track');
+    if (track) {
+      var slides = track.querySelectorAll('.slide');
+      if (slides[idx] && slides[idx].offsetHeight > 0) track.style.height = slides[idx].offsetHeight + 'px';
+    }
+  }
+
+  function carGo(idx) {
+    var track = document.getElementById('car-track');
+    if (!track) return;
+    if (idx < 0) idx = 0; if (idx > 3) idx = 3;
+    var left = carOffset(track, idx);
+    try { track.scrollTo({ left: left, behavior: 'smooth' }); } catch (e) { track.scrollLeft = left; }
+    carSetActive(idx);
+  }
+
+  function initCarousel() {
+    var track = document.getElementById('car-track');
+    if (!track) return;
+    carSetActive(0);
+    track.addEventListener('scroll', function () {
+      var slides = carSlides();
+      var best = 0, bestD = Infinity;
+      for (var i = 0; i < slides.length; i++) {
+        var d = Math.abs(carOffset(track, i) - track.scrollLeft);
+        if (d < bestD) { bestD = d; best = i; }
+      }
+      carSetActive(best);
+    }, { passive: true });
+    track.addEventListener('keydown', function (e) {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      var slides = carSlides();
+      var cur = 0, bestD = Infinity;
+      for (var i = 0; i < slides.length; i++) {
+        var d = Math.abs(carOffset(track, i) - track.scrollLeft);
+        if (d < bestD) { bestD = d; cur = i; }
+      }
+      carGo(e.key === 'ArrowRight' ? Math.min(3, cur + 1) : Math.max(0, cur - 1));
+      e.preventDefault();
+    });
   }
 
   function renderResult() {
@@ -1104,37 +1397,59 @@
     var verdictLine;
     if (pair.score === 0) verdictLine = '8가지가 모두 같아요. 그래도 규칙을 적어 두면 나중에 덜 부딪혀요.';
     else verdictLine = '가장 크게 부딪히는 곳은 ' + pair.top.map(function (it) { return it.area.nav; }).join(', ') + ' 3곳이에요. 아래에서 규칙을 골라 보세요.';
+    var topPills = pair.top.map(function (it, i) {
+      var hazard = Math.round(it.weighted * 10) / 10;
+      return '<li class="res-top-pill"><span class="res-top-no">' + (i + 1) + '위</span>' +
+        '<span class="res-top-name">' + esc(it.area.nav) + '</span>' +
+        '<span class="res-top-score">' + hazard.toFixed(1) + '</span></li>';
+    }).join('');
+    var tabs = [
+      ['요약·행동', '1) 요약·다음 행동'],
+      ['단순 vs 가중', '2) 단순 평균 vs 실측 가중'],
+      ['합의서', '3) 등기 합의서 미리보기'],
+      ['주간 체크', '4) 주간 체크·재점검']
+    ];
+    var tabHtml = tabs.map(function (tb, i) {
+      return '<button type="button" class="car-tab' + (i === 0 ? ' is-active' : '') + '" role="tab" id="car-tab-' + i + '"' +
+        ' data-slide-to="' + i + '" aria-selected="' + (i === 0 ? 'true' : 'false') + '" aria-controls="slide-' + (i + 1) + '"' +
+        ' aria-label="' + esc(tb[1]) + '">' + esc(tb[0]) + '</button>';
+    }).join('');
+    var dotsHtml = tabs.map(function (tb, i) {
+      return '<button type="button" class="car-dot' + (i === 0 ? ' is-active' : '') + '" data-car-dot="' + i + '"' +
+        ' aria-label="' + esc(tb[1] + ' 슬라이드로 이동') + '"' + (i === 0 ? ' aria-current="true"' : '') + '></button>';
+    }).join('');
 
     return '<div class="result" id="result-view">' +
       '<div class="result-head">' +
-      '<p class="kicker">2인 충돌 진단 · 싸움 위험 지수 · 방 규칙 합의서</p>' +
-      '<div class="result-title-row"><h2>우리 방 규칙 합의서가 나왔어요</h2><span class="stamp-mark" aria-hidden="true">반씩</span></div>' +
-      '<div class="result-top">' +
-      '<div class="verdict"><div class="verdict-score"><span class="num" id="verdict-score">' + pair.score + '</span><span class="den"> / 100</span><span class="verdict-score-label">싸움 위험 지수</span></div>' +
-      '<div class="verdict-band" id="verdict-band">' + esc(pair.band) + '</div>' +
-      '<p class="verdict-formula" id="verdict-formula">Σ(두 사람 답 차이 × GenRank 실측 위험 가중치 w) ÷ Σw · 측정 주 ' + esc(currentWeek()) + '</p>' +
-      '<p class="verdict-line">' + esc(verdictLine) + '</p></div>' +
-      '<div class="result-plan" id="result-plan" aria-label="부딪히는 3곳을 표시한 방 평면도">' + PLAN_SVG + '</div>' +
+      '<div class="result-title-row"><div><p class="kicker">2인 충돌 진단 · 싸움 위험 지수 · 방 규칙 합의서</p><h2>우리 방 규칙 합의서가 나왔어요</h2></div>' +
+      '<span class="stamp-mark" aria-hidden="true">반씩</span></div>' +
       '</div>' +
-      weekTrackerHtml(pair) +
+      '<article class="res-card" id="res-card" aria-label="핵심 결과 요약 카드">' +
+      '<header class="res-card-head"><span class="res-avatar" aria-hidden="true">반</span>' +
+      '<div class="res-who"><p class="res-name">반씩 살기</p><p class="res-sub">측정 주 ' + esc(currentWeek()) + ' · 두 사람의 답 8개</p></div>' +
+      '<span class="res-tag">합의서</span></header>' +
+      '<div class="res-hero">' +
+      '<div class="verdict"><div class="verdict-score"><span class="num" id="verdict-score">' + pair.score + '</span><span class="den"> / 100</span></div>' +
+      '<div class="verdict-score-label">싸움 위험 지수</div>' +
+      '<div class="verdict-band" id="verdict-band">' + esc(pair.band) + '</div></div>' +
+      '<div class="res-plan-badge" id="result-plan" aria-label="부딪히는 3곳을 표시한 방 평면도">' + PLAN_SVG + '</div>' +
+      '</div>' +
+      '<ol class="res-top3" id="res-top3" aria-label="위험 1~3순위">' + topPills + '</ol>' +
+      '<p class="verdict-line" id="verdict-line">' + esc(verdictLine) + '</p>' +
+      '<p class="verdict-formula" id="verdict-formula">Σ(두 사람 답 차이 × GenRank 실측 위험 가중치 w) ÷ Σw · 측정 주 ' + esc(currentWeek()) + '</p>' +
       '<div class="names">' +
       '<label class="name-field" for="name-1">첫 번째 사람 (서명 1)<input id="name-1" type="text" maxlength="14" data-name="a" value="' + esc(app.names.a) + '"></label>' +
       '<label class="name-field" for="name-2">두 번째 사람 (서명 2)<input id="name-2" type="text" maxlength="14" data-name="b" value="' + esc(app.names.b) + '"></label>' +
       '</div>' +
-      '</div>' +
+      '</article>' +
+      dataStatusHtml() +
+      '<div class="carousel" id="result-carousel" aria-label="결과 상세 캐러셀">' +
+      '<div class="car-tabs" role="tablist" aria-label="결과 상세 슬라이드 4장">' + tabHtml + '</div>' +
+      '<div class="car-track" id="car-track" tabindex="0" aria-label="가로로 밀어 보세요 — 결과 상세 슬라이드 4장">' +
+      '<section class="slide" id="slide-1" data-slide="0" role="tabpanel" aria-label="1) 요약·다음 행동">' +
+      '<p class="slide-kicker">1 · 요약과 다음 행동</p>' +
       '<h3 class="summary-head">충돌 포인트 3줄 요약</h3>' +
       '<ol class="summary-list" id="conflict-summary">' + summary + '</ol>' +
-      dataStatusHtml() +
-      topHtml +
-      '<details class="more-areas"><summary>나머지 ' + pair.rest.length + '개 영역 규칙도 정하기</summary>' + restHtml + '</details>' +
-      '<div class="actions">' +
-      '<button type="button" class="btn btn-primary" data-action="save-png" id="save-png">합의서 PNG 저장</button>' +
-      '<button type="button" class="btn" data-action="save-ics-duty" id="save-ics-duty">당번 캘린더 .ics 저장</button>' +
-      '<button type="button" class="btn" data-action="save-ics-review" id="save-ics-review">1개월 뒤 재점검 .ics 저장</button>' +
-      '<button type="button" class="btn" data-action="save-ics-lights" id="save-ics-lights">밤 10시 55분 소등 전 체크 .ics 저장</button>' +
-      '<button type="button" class="btn" data-action="save-board" id="save-board">이번 달 체크판에 저장</button>' +
-      '</div>' +
-      '<p class="save-msg" id="save-msg" role="status" aria-live="polite"></p>' +
       '<div class="next-steps" id="next-steps">' +
       '<p class="next-kicker">결과를 받은 다음 행동 3단계</p>' +
       '<ol class="next-list">' +
@@ -1148,10 +1463,45 @@
       '</div>' +
       '<p class="copy-msg" id="copy-chat-msg" role="status" aria-live="polite"></p>' +
       '<textarea class="chat-fallback" id="chat-fallback" readonly hidden aria-label="단톡방 문구"></textarea>' +
+      '<div class="weekly-row" id="weekly-row">' +
+      '<button type="button" class="btn" data-action="save-ics-weekly" id="save-ics-weekly">주간 재점검 리마인더 .ics 저장</button>' +
+      '<span class="small weekly-note">매주 월요일 08:00 반복 · RRULE:FREQ=WEEKLY · 새 측정 주는 월요일 03:00 KST 자동 갱신 구성(GENRANK_API_KEY 등록 후)</span>' +
       '</div>' +
+      '</div>' +
+      '</section>' +
+      '<section class="slide" id="slide-2" data-slide="1" role="tabpanel" aria-label="2) 단순 평균 vs 실측 가중">' +
+      '<p class="slide-kicker">2 · 단순 평균 vs 실측 가중 w</p>' +
+      slide2ContrastHtml() +
+      derivedCompareHtml(pair) +
+      slide2SourceHtml(pair) +
+      '<p class="small">가중치 미적용은 모든 w를 1로 두고 같은 식으로 다시 계산한 값이에요. 실측 가중은 GenRank.com 6개 화면의 4주 언급 표(matrix)와 5주 순위 추이(history)를 교차해 만든 w(0.5 + r/100)를 씁니다.</p>' +
+      '</section>' +
+      '<section class="slide" id="slide-3" data-slide="2" role="tabpanel" aria-label="3) 등기 합의서 미리보기">' +
+      '<p class="slide-kicker">3 · 등기 합의서 미리보기</p>' +
       '<div class="contract-preview"><h2>합의서 미리보기</h2>' +
       '<canvas id="contract-canvas" width="1080" height="1500" aria-label="서명란 있는 방 규칙 합의서 미리보기"></canvas>' +
       '<p class="small">아래 [합의서 PNG 저장]을 누르면 이 이미지를 파일로 받아요. 서명란에 두 사람의 이름이 들어가요.</p></div>' +
+      '</section>' +
+      '<section class="slide" id="slide-4" data-slide="3" role="tabpanel" aria-label="4) 주간 체크·재점검">' +
+      '<p class="slide-kicker">4 · 주간 체크와 재점검</p>' +
+      weekTrackerHtml(pair) +
+      '<div class="actions" id="result-actions">' +
+      '<button type="button" class="btn" data-action="save-ics-duty" id="save-ics-duty">당번 캘린더 .ics 저장</button>' +
+      '<button type="button" class="btn" data-action="save-ics-review" id="save-ics-review">1개월 뒤 재점검 .ics 저장</button>' +
+      '<button type="button" class="btn" data-action="save-ics-lights" id="save-ics-lights">밤 10시 55분 소등 전 체크 .ics 저장</button>' +
+      '<button type="button" class="btn" data-action="save-board" id="save-board">이번 달 체크판에 저장</button>' +
+      '</div>' +
+      '<p class="save-msg" id="save-msg" role="status" aria-live="polite"></p>' +
+      '</section>' +
+      '</div>' +
+      '<div class="car-dots" role="group" aria-label="슬라이드 위치">' + dotsHtml + '<span class="car-now" id="car-now" aria-live="polite">1 / 4</span></div>' +
+      '</div>' +
+      '<div class="res-feed" id="res-feed">' +
+      '<h3 class="feed-head">위험 1~3순위 — 타협 규칙 고르기</h3>' +
+      topHtml +
+      '<details class="more-areas"><summary>나머지 ' + pair.rest.length + '개 영역 규칙도 정하기</summary>' + restHtml + '</details>' +
+      '</div>' +
+      '<div class="cta-bar result-cta" id="result-cta"><button type="button" class="btn btn-primary" data-action="save-png" id="save-png">합의서 PNG 저장</button></div>' +
       '</div>';
   }
 
@@ -1294,6 +1644,7 @@
       '<button type="button" class="btn" data-action="board-ics-duty" id="board-ics-duty">당번 .ics 다시 받기</button>' +
       '<button type="button" class="btn" data-action="board-ics-review" id="board-ics-review">재점검 .ics 받기</button>' +
       '<button type="button" class="btn" data-action="board-ics-lights" id="board-ics-lights">밤 10시 55분 소등 전 체크 .ics 받기</button>' +
+      '<button type="button" class="btn" data-action="board-ics-weekly" id="board-ics-weekly">주간 재점검 리마인더 .ics 받기</button>' +
       '<a class="btn btn-primary" id="board-back-result" href="' + esc(resultHashFromBoard(b)) + '">합의서 다시 보기</a>' +
       '<button type="button" class="btn btn-quiet" data-action="board-reset" id="board-reset">' + (app.resetArmed ? '한 번 더 누르면 지워요' : '체크판 지우기') + '</button>' +
       '</div>' +
@@ -1363,7 +1714,7 @@
     var n1 = (app.names.a || '룸메').trim() || '룸메';
     var n2 = (app.names.b || '나').trim() || '나';
     var week = (app.snapshot && app.snapshot.week_start) || META.week || '';
-    var docNo = '제 v16.6-' + String(week).replace(/-/g, '') + '-' + score + '호';
+    var docNo = '제 v17.0.1-' + String(week).replace(/-/g, '') + '-' + score + '호';
     var y = 64;
 
     // top header row + thick ink rule + document number
@@ -1733,6 +2084,59 @@
     setSaveMsg('밤 10시 55분 소등 전 체크 캘린더 파일(.ics)을 저장했어요. 내일부터 14일 동안 밤 10시 55분에 알려 줘요.', false);
   }
 
+  /* v16.7 — 매주 월요일 아침 반복되는 주간 재점검 리마인더 (.ics · RRULE:FREQ=WEEKLY;BYDAY=MO) */
+  function nextMondayAt(h, m) {
+    var now = new Date();
+    var d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, 0);
+    var dow = (d.getDay() + 6) % 7; // Mon=0
+    var add = (7 - dow) % 7;
+    if (add === 0 && d.getTime() <= now.getTime()) add = 7;
+    return addDays(d, add);
+  }
+
+  function buildWeeklyIcs(names, meArr, youArr) {
+    var now = new Date();
+    var start = nextMondayAt(8, 0);
+    var end = new Date(start.getTime() + 10 * 60000);
+    var n1 = (names && names.a) || '룸메', n2 = (names && names.b) || '나';
+    var link = location.origin + location.pathname + '#me=' + encToken(meArr) + '&b=' + encToken(youArr);
+    var lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//BanSsik//RoomAgreement//KO',
+      'CALSCALE:GREGORIAN',
+      'METHOD:PUBLISH',
+      'X-WR-CALNAME:반씩 살기 — 주간 재점검 리마인더',
+      'X-WR-TIMEZONE:Asia/Seoul',
+      'BEGIN:VTIMEZONE',
+      'TZID:Asia/Seoul',
+      'BEGIN:STANDARD',
+      'DTSTART:19700101T000000',
+      'TZOFFSETFROM:+0900',
+      'TZOFFSETTO:+0900',
+      'TZNAME:KST',
+      'END:STANDARD',
+      'END:VTIMEZONE',
+      'BEGIN:VEVENT',
+      'UID:banssik-v16-weekly@ban-ssik',
+      'DTSTAMP:' + icsStamp(now),
+      'DTSTART;TZID=Asia/Seoul:' + icsLocal(start),
+      'DTEND;TZID=Asia/Seoul:' + icsLocal(end),
+      'RRULE:FREQ=WEEKLY;BYDAY=MO',
+      'SUMMARY:' + icsEsc('반씩 살기 — 주간 방 규칙 재점검 (' + n1 + ' · ' + n2 + ')'),
+      'DESCRIPTION:' + icsEsc('매주 월요일 아침, 지난주 방 규칙을 10초만 다시 점검해요. GenRank.com 새 측정 주는 월요일 새벽에 완성되고, 이 사이트의 위험 가중치 r·w와 합의 1순위는 매주 월요일 03:00 KST 자동 갱신으로 다시 계산되도록 구성해 두었어요(GitHub Actions 시크릿 등록 후 자동 실행). 지난번 점수와 비교해 바뀐 점을 확인하세요. ' + link),
+      'END:VEVENT',
+      'END:VCALENDAR'
+    ];
+    return icsLines(lines);
+  }
+
+  function saveWeeklyIcs(names, meArr, youArr) {
+    var text = buildWeeklyIcs(names, meArr, youArr);
+    downloadBlob(new Blob([text], { type: 'text/calendar;charset=utf-8' }), '반씩살기-주간-재점검-리마인더.ics');
+    setSaveMsg('매주 월요일 아침 주간 재점검 리마인더(.ics)를 저장했어요. 캘린더에 넣으면 매주 월요일 08:00에 반복돼요.', false);
+  }
+
   /* ------------------------------------------------------------ board save */
   function saveBoard() {
     if (!app.me || !app.you) return;
@@ -1754,6 +2158,7 @@
     try {
       localStorage.setItem(LS_BOARD, JSON.stringify(board));
       app.board = board;
+      if (curPair) writeLast('result', curPair.score, curPair.top.map(function (t) { return t.area.nav; }));
       setSaveMsg('이번 달 체크판에 저장했어요. <a href="#board" id="open-board-link">이번 달 체크판 열기</a>', false);
     } catch (e) {
       setSaveMsg('이 브라우저에서는 기기 저장소를 쓸 수 없어 체크판을 저장하지 못했어요. 합의서 PNG와 .ics 파일은 그대로 저장할 수 있어요.', true);
@@ -2168,10 +2573,18 @@
 
   /* ------------------------------------------------------------ events */
   function onClick(e) {
+    var st = e.target.closest ? e.target.closest('[data-slide-to], [data-car-dot]') : null;
+    if (st) {
+      var sIdx = st.getAttribute('data-slide-to');
+      if (sIdx == null) sIdx = st.getAttribute('data-car-dot');
+      carGo(parseInt(sIdx, 10) || 0);
+      return;
+    }
     var t = e.target.closest ? e.target.closest('[data-action]') : null;
     if (!t) return;
     var act = t.getAttribute('data-action');
     if (act === 'pick') { choose(parseInt(t.getAttribute('data-idx'), 10)); return; }
+    if (act === 'quiz-next') { quizNext(); return; }
     if (act === 'quiz-back') { if (app.step > 0) { app.step -= 1; render(); } return; }
     if (act === 'start-b') { startQuiz('B', app.quizContext || 'shared'); return; }
     if (act === 'same-device') { startQuiz('B', 'same-device'); return; }
@@ -2185,10 +2598,12 @@
     if (act === 'save-ics-duty') { saveDutyIcs(app.names, app.me, app.you); return; }
     if (act === 'save-ics-review') { saveReviewIcs(app.names, app.me, app.you); return; }
     if (act === 'save-ics-lights') { saveLightsIcs(app.names); return; }
+    if (act === 'save-ics-weekly') { saveWeeklyIcs(app.names, app.me, app.you); return; }
     if (act === 'save-board') { saveBoard(); return; }
     if (act === 'board-ics-duty') { if (app.board) saveDutyIcs(app.board.names, app.board.me, app.board.you); return; }
     if (act === 'board-ics-review') { if (app.board) saveReviewIcs(app.board.names, app.board.me, app.board.you); return; }
     if (act === 'board-ics-lights') { if (app.board) saveLightsIcs(app.board.names); return; }
+    if (act === 'board-ics-weekly') { if (app.board) saveWeeklyIcs(app.board.names, app.board.me, app.board.you); return; }
     if (act === 'board-reset') {
       if (!app.resetArmed) { app.resetArmed = true; render(); return; }
       app.resetArmed = false;
@@ -2396,6 +2811,7 @@
   if (homeEl) homeEl.addEventListener('click', onHomeClick);
   window.addEventListener('hashchange', route);
   for (var fxi = 0; fxi < DEFAULT_FX.length; fxi++) app.fx[DEFAULT_FX[fxi]] = 1;
+  app.last = readLast();
   var restoredSim = loadSim();
   if (restoredSim) {
     var rn = 0, rk;
