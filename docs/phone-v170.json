@@ -15,10 +15,10 @@
       "lineHeightRatio": 1.6,
       "fontWeight": 400,
       "contrast": 16.89,
-      "text": "반씩 살기 v17.0 · 2026-12-20"
+      "text": "반씩 살기 v17.0.1 · 2026-12-20"
     },
     ".hero-title": {
-      "top": 87.2,
+      "top": 77.2,
       "left": 14,
       "width": 362,
       "height": 39,
@@ -30,22 +30,22 @@
       "text": "반씩 살기"
     },
     ".hero-sub": {
-      "top": 132.2,
+      "top": 120.2,
       "left": 14,
       "width": 292,
-      "height": 51.2,
-      "fontSize": 20,
-      "lineHeight": 25.6,
+      "height": 48.9,
+      "fontSize": 19.11,
+      "lineHeight": 24.5,
       "lineHeightRatio": 1.28,
       "fontWeight": 700,
       "contrast": 16.89,
       "text": "입주 전날 밤, 둘이 3분 만에 끝내는 방 규칙 합의서"
     },
     "#hero-numbers": {
-      "top": 189.4,
+      "top": 173.1,
       "left": 14,
       "width": 362,
-      "height": 347.3,
+      "height": 355.9,
       "fontSize": 16,
       "lineHeight": 25.6,
       "lineHeightRatio": 1.6,
@@ -54,19 +54,19 @@
       "text": "0249호 똑똑 · GenRank 실측 한 줄 수면 용품, 6개 화면 모두가 말한 브랜드 0개 — 제일 많이"
     },
     "#knock-finding": {
-      "top": 222,
+      "top": 202.7,
       "left": 87,
       "width": 276,
-      "height": 59.4,
-      "fontSize": 15,
-      "lineHeight": 19.8,
+      "height": 57.4,
+      "fontSize": 14.5,
+      "lineHeight": 19.1,
       "lineHeightRatio": 1.32,
       "fontWeight": 800,
       "contrast": 17.78,
       "text": "수면 용품, 6개 화면 모두가 말한 브랜드 0개 — 제일 많이 부딪히는 수면(실측 위험 r 23.9, 6개 "
     },
     "#knock-btn": {
-      "top": 434.7,
+      "top": 434.6,
       "left": 27,
       "width": 336,
       "height": 48,
@@ -78,19 +78,19 @@
       "text": "똑똑, 방 침범 바로 보기"
     },
     "#knock-cats": {
-      "top": 490.7,
+      "top": 487.6,
       "left": 27,
       "width": 336,
-      "height": 33,
+      "height": 30.3,
       "fontSize": 11,
-      "lineHeight": 16.5,
-      "lineHeightRatio": 1.5,
+      "lineHeight": 15.2,
+      "lineHeightRatio": 1.38,
       "fontWeight": 400,
       "contrast": 6.67,
       "text": "6개 카테고리 실측 위험 r: 수면 23.9 ↗ · 세제·청소 16.8 ↗ · 배달 5.3 ↗ · 냉난방 4"
     },
     "#quickstart": {
-      "top": 546.7,
+      "top": 539,
       "left": 14,
       "width": 362,
       "height": 226.5,
@@ -102,7 +102,7 @@
       "text": "10초 미니 침범 미리보기 지금 51 / 100 침대 1 침대 2 빠른 침범을 누르면 침대 1이 붉게 켜져요"
     },
     "#mini-plan": {
-      "top": 590.5,
+      "top": 582.8,
       "left": 27,
       "width": 84,
       "height": 61.7,
@@ -114,7 +114,7 @@
       "text": "침대 1 침대 2"
     },
     ".qs-chips": {
-      "top": 658.2,
+      "top": 650.5,
       "left": 27,
       "width": 336,
       "height": 44,

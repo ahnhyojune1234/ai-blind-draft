@@ -589,6 +589,24 @@
       line + '<p class="derived-note" id="derived-note">' + note + '</p></div>';
   }
 
+  /* v17.0.1 — 결과 캐러셀 2번 슬라이드: GenRank 원본에 없는 교차 파생 역전(484조합)을 먼저 보여 주고 실측 w 원본 링크를 곁들인다 */
+  function slide2ContrastHtml() {
+    return '<p class="slide-contrast" id="slide2-contrast">GenRank.com 원본에는 카테고리별 주간 순위만 있지만, 이 앱은 6개 화면 분열·4주 변동·단독 언급을 <strong>r = (split + vol + solo) ÷ 3 × 100</strong>으로 교차해 <strong>w = 0.5 + r ÷ 100</strong>을 만들고 두 사람의 답 차이에 곱합니다. 65,535개 답 조합 중 <strong>484조합(0.7%)</strong>은 답 차이가 더 작은 수면이 실측 가중으로 1순위가 되는 역전입니다. <a href="#derived" data-goto-derived="1">484조합 검산 표</a></p>';
+  }
+
+  function slide2SourceHtml(pair) {
+    var links = pair.top.map(function (t) {
+      var ra = riskOf(t.area.id);
+      var base = esc(t.area.nav) + ' w ' + t.w.toFixed(3);
+      if (ra && ra.gr_url) {
+        return base + ' <a class="num-src" href="' + esc(ra.gr_url) + '" target="_blank" rel="noopener" title="' + esc((ra.cat_name || 'GenRank.com') + ' GenRank.com 원본') + '">' + esc(ra.cat_name || 'GenRank.com') + ' 원본 <span aria-hidden="true">↗</span></a>';
+      }
+      return base;
+    }).join(' · ');
+    return '<p class="slide-src" id="slide2-src">이 답의 실측 가중 w: ' + links +
+      ' — GenRank 실측은 가중치 w와 원천 지표(순위·지수·화면별 언급)에서 계산하고, 거리·시간은 표시용 도면 추정치예요.</p>';
+  }
+
   function areaSourceLink(areaId) {
     // v16.5 — clickable GenRank.com original link right next to the measured weight number.
     var ra = riskOf(areaId);
@@ -1447,14 +1465,16 @@
       '<textarea class="chat-fallback" id="chat-fallback" readonly hidden aria-label="단톡방 문구"></textarea>' +
       '<div class="weekly-row" id="weekly-row">' +
       '<button type="button" class="btn" data-action="save-ics-weekly" id="save-ics-weekly">주간 재점검 리마인더 .ics 저장</button>' +
-      '<span class="small weekly-note">매주 월요일 08:00 반복 · RRULE:FREQ=WEEKLY · 새 측정 주는 월요일 03:00 KST에 갱신</span>' +
+      '<span class="small weekly-note">매주 월요일 08:00 반복 · RRULE:FREQ=WEEKLY · 새 측정 주는 월요일 03:00 KST 자동 갱신 구성(GENRANK_API_KEY 등록 후)</span>' +
       '</div>' +
       '</div>' +
       '</section>' +
       '<section class="slide" id="slide-2" data-slide="1" role="tabpanel" aria-label="2) 단순 평균 vs 실측 가중">' +
       '<p class="slide-kicker">2 · 단순 평균 vs 실측 가중 w</p>' +
+      slide2ContrastHtml() +
       derivedCompareHtml(pair) +
-      '<p class="small">가중치 미적용은 모든 w를 1로 두고 같은 식으로 다시 계산한 값이에요. 실측 가중은 GenRank.com 6개 화면의 4주 언급 표와 5주 순위 추이를 교차해 만든 w(0.5 + r/100)를 씁니다.</p>' +
+      slide2SourceHtml(pair) +
+      '<p class="small">가중치 미적용은 모든 w를 1로 두고 같은 식으로 다시 계산한 값이에요. 실측 가중은 GenRank.com 6개 화면의 4주 언급 표(matrix)와 5주 순위 추이(history)를 교차해 만든 w(0.5 + r/100)를 씁니다.</p>' +
       '</section>' +
       '<section class="slide" id="slide-3" data-slide="2" role="tabpanel" aria-label="3) 등기 합의서 미리보기">' +
       '<p class="slide-kicker">3 · 등기 합의서 미리보기</p>' +
@@ -1694,7 +1714,7 @@
     var n1 = (app.names.a || '룸메').trim() || '룸메';
     var n2 = (app.names.b || '나').trim() || '나';
     var week = (app.snapshot && app.snapshot.week_start) || META.week || '';
-    var docNo = '제 v17.0-' + String(week).replace(/-/g, '') + '-' + score + '호';
+    var docNo = '제 v17.0.1-' + String(week).replace(/-/g, '') + '-' + score + '호';
     var y = 64;
 
     // top header row + thick ink rule + document number
@@ -2104,7 +2124,7 @@
       'DTEND;TZID=Asia/Seoul:' + icsLocal(end),
       'RRULE:FREQ=WEEKLY;BYDAY=MO',
       'SUMMARY:' + icsEsc('반씩 살기 — 주간 방 규칙 재점검 (' + n1 + ' · ' + n2 + ')'),
-      'DESCRIPTION:' + icsEsc('매주 월요일 아침, 지난주 방 규칙을 10초만 다시 점검해요. GenRank.com 새 측정 주는 월요일 새벽에 갱신되고, 이 사이트의 위험 가중치 r·w와 합의 1순위도 매주 월요일 03:00 KST에 다시 계산돼요. 지난번 점수와 비교해 바뀐 점을 확인하세요. ' + link),
+      'DESCRIPTION:' + icsEsc('매주 월요일 아침, 지난주 방 규칙을 10초만 다시 점검해요. GenRank.com 새 측정 주는 월요일 새벽에 완성되고, 이 사이트의 위험 가중치 r·w와 합의 1순위는 매주 월요일 03:00 KST 자동 갱신으로 다시 계산되도록 구성해 두었어요(GitHub Actions 시크릿 등록 후 자동 실행). 지난번 점수와 비교해 바뀐 점을 확인하세요. ' + link),
       'END:VEVENT',
       'END:VCALENDAR'
     ];

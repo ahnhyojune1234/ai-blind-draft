@@ -442,7 +442,7 @@ def main() -> int:
           and "문서 번호 제 " in app_js_src and "침범 강도 " in app_js_src and "receiptMetrics" in app_js_src)
     check("app.js contract PNG upgraded: document number + fine grid + circular 반씩 seal",
           "문서 번호 ' + docNo" in app_js_src and "#F0EDE6" in app_js_src and "등기 방 규칙 합의서" in app_js_src
-          and "v17.0-'" in app_js_src and "v16.7-'" not in app_js_src and "v16.6-'" not in app_js_src and "v16.5-'" not in app_js_src)
+          and "v17.0.1-'" in app_js_src and "v17.0-'" not in app_js_src and "v16.7-'" not in app_js_src and "v16.6-'" not in app_js_src and "v16.5-'" not in app_js_src)
     css16 = (DIST / "assets" / "styles.css").read_text(encoding="utf-8")
     check("v16.6 CSS: chip active white on danger #b91c1c (≥5.5:1), neutral fx default + is-hit red + tape #b91c1c, court grid, invaded b1",
           ".chip.is-active { background: var(--danger); border-color: var(--danger); color: #FFFFFF; }" in css16
@@ -596,8 +596,8 @@ def main() -> int:
         check("README v16.7: zero FORBIDDEN comparison phrases", not any(f in rt for f in FORBIDDEN),
               [f for f in FORBIDDEN if f in rt])
         head = rt[:40000]
-        check("README top: title v17.0 + live URL + GitHub URL + participant 0249",
-              "반씩 살기 v17.0" in head[:300] and "라이브: https://ahnhyojune1234.github.io/ai-blind-draft/" in head[:800]
+        check("README top: title v17.0.1 + live URL + GitHub URL + participant 0249",
+              "반씩 살기 v17.0.1" in head[:300] and "라이브: https://ahnhyojune1234.github.io/ai-blind-draft/" in head[:800]
               and "https://github.com/ahnhyojune1234/ai-blind-draft" in head[:800] and "0249" in head[:800])
         check("README top: quick-run commands near the top",
               all(x in head for x in ["python3 scripts/build_site.py", "python3 scripts/verify_site.py",
@@ -605,7 +605,7 @@ def main() -> int:
                                       "python3 scripts/measure_phone.py", "python3 scripts/screenshots_v170.py"]))
         secs = ["## 프로젝트 소개", "## 빠른 실행", "## 사용하는 GenRank API v2 경로", "## 모바일 화면 (390×844)",
                 "## 데이터 계산 방식 — 교차 파생 지표", "## 오류 처리", "## 주간 갱신 구조"]
-        check("README v17.0 section order: intro → quick run → API paths → mobile → derived data → errors → weekly refresh (+ v17.0 대형 앱 UX section)",
+        check("README v17.0.1 section order: intro → quick run → API paths → mobile → derived data → errors → weekly refresh (+ v17.0.1 대형 앱 UX section)",
               all(x in head for x in secs) and [head.find(x) for x in secs] == sorted(head.find(x) for x in secs),
               [(x, head.find(x)) for x in secs])
         check("README API section: 8 GET paths with method, call counts, total 28, snapshot field, screen usage",
@@ -626,7 +626,8 @@ def main() -> int:
               all(f"docs/screenshots/{n}" in head for n in ["v17-carousel-mobile.png", "v17-swipe-mobile.png", "v17-verdict-mobile.png", "v17-revisit-mobile.png"]))
         for shot in ["v17-home-mobile.png", "v17-quiz-mobile.png", "v17-simulator-mobile.png", "v17-swipe-mobile.png",
                      "v17-result-mobile.png", "v17-carousel-mobile.png", "v17-verdict-mobile.png", "v17-revisit-mobile.png",
-                     "v17-home-desktop.png"]:
+                     "v17-home-desktop.png", "v17-result-nextsteps.png", "v17-derived-desktop.png",
+                     "v17-exported-contract.png", "v17-verdict-receipt.png"]:
             check(f"README top embeds docs/screenshots/{shot}",
                   f"docs/screenshots/{shot}" in head and (ROOT / "docs" / "screenshots" / shot).is_file())
         for shot in ["v16-7-home-mobile.png", "v16-7-simulator-3chips.png", "v16-7-result-weekly-mobile.png",
@@ -635,12 +636,12 @@ def main() -> int:
                      "v16-7-result-nextsteps.png"]:
             check(f"README keeps v16.7 archive capture docs/screenshots/{shot}",
                   f"docs/screenshots/{shot}" in rt and (ROOT / "docs" / "screenshots" / shot).is_file())
-        check("README v17.0 mobile section: measure_phone table (6 widths × 8 screens = 48, overflow 0 / 48, min touch 44px, min contrast 5.71:1, phone-v170.json, v17.0 coords)",
+        check("README v17.0.1 mobile section: measure_phone table (6 widths × 8 screens = 48, overflow 0 / 48, min touch 44px, min contrast 5.71:1, phone-v170.json, v17.0.1 coords 77.2px·173.1px·539px·650.5px·694.5px·708px·719px·783px)",
               all(x in head for x in ["320", "360", "390", "412", "768", "1280", "48회", "0 / 48", "44px", "5.71:1",
-                                      "docs/phone.md", "docs/phone-v170.json", "87.2px", "189.4px", "546.7px",
-                                      "708px", "719px", "783px"]))
-        check("README v17.0 UX section: topbar · bottom tab bar 4 tabs · sticky CTA · above-the-fold numbers card · 1-question quiz · snap carousel 4 slides",
-              all(x in head for x in ["## v17.0 대형 앱 UX", "#topbar", "#tabbar", "#home-cta", "#quiz-cta", "#result-cta",
+                                      "docs/phone.md", "docs/phone-v170.json", "77.2px", "173.1px", "539px",
+                                      "650.5px", "694.5px", "765.5px", "708px", "719px", "783px"]))
+        check("README v17.0.1 UX section: topbar · bottom tab bar 4 tabs · sticky CTA · above-the-fold numbers card · 1-question quiz · snap carousel 4 slides",
+              all(x in head for x in ["## v17.0.1 대형 앱 UX", "#topbar", "#tabbar", "#home-cta", "#quiz-cta", "#result-cta",
                                       "#hero-numbers", "#quickstart", "수면 0개", "r 23.9", "484조합", "#quiz-bar",
                                       "#res-card", "#res-top3", "#result-carousel", "#car-track", "#slide-1", "#slide-4",
                                       "scroll", "홈 · 침범 · 합의 · 판결", "env(safe-area-inset-bottom)", "51px"]))
@@ -658,9 +659,18 @@ def main() -> int:
         check("README features: v16.7 weekly reminder .ics + revisit comparison + existing v16.6/v16.5 features",
               all(x in rt for x in ["주간 재점검 리마인더", "buildWeeklyIcs", "revisit-delta", "result-last-delta",
                                     "단톡방 문구 복사", "판결 요약 복사", "navigator.share", "1080×1350", "1080×1718",
-                                    "제 v17.0-20261220-42호", "sense-unit", "6.47:1", "#b91c1c", "knock-cats",
+                                    "제 v17.0.1-20261220-42호", "sense-unit", "6.47:1", "#b91c1c", "knock-cats",
                                     "next-steps", "court-next-steps", "똑똑, 방 침범 바로 보기",
-                                    "v17.0 대형 앱 UX", "initCarousel", "updateTabs", "quizNext", "#quickstart", "#mini-plan"]))
+                                    "v17.0.1 대형 앱 UX", "initCarousel", "updateTabs", "quizNext", "#quickstart", "#mini-plan"]))
+        check("README v17.0.1 section: desktop CTA flow fix · data new use (#derived-hook · #slide2-contrast) · GenRank links in hero stats/quickstart/slide 2 · facts wording for weekly workflow",
+              all(x in head for x in ["#derived-hook", "#stat-sleep-cover", "#stat-sleep-r", "#stat-rev", "#qs-src", "#slide2-contrast", "#slide2-src",
+                                      "position: static", "body.has-cta", "484조합(0.7%)", "답 차이 29 < 33",
+                                      "https://www.genrank.com/ko-kr/c/products-health-sleep", "147개(고유 73개",
+                                      "사본 `scripts/refresh-data.workflow.yml`으로만 준비", "시크릿(`GENRANK_API_KEY`) 등록·워크플로 활성화 후"]))
+        check("README v17.0.1 capture table: 13 v17-*.png captures (desktop home/derived/result-nextsteps/exported-contract/verdict-receipt + 8 mobile) listed",
+              all(f"docs/screenshots/{n}" in head for n in ["v17-home-desktop.png", "v17-derived-desktop.png", "v17-result-nextsteps.png",
+                                                             "v17-exported-contract.png", "v17-verdict-receipt.png", "v17-home-mobile.png"])
+              and "v17.0.1 실제 화면 캡처 13장" in head)
         check("README error handling section: real code locations + 1.2s/8s + AbortController + localStorage last record",
               all(x in head for x in ["src/app.js", "renderResult", "loadSnapshot", "dataStatusHtml", "readLast",
                                       "1.2초", "8초", "AbortController"]))
@@ -708,8 +718,9 @@ def main() -> int:
     check("v16.4 knock finding baked into first HTML with those numbers + 6개 화면 + AI 사각지대 1위",
           f"브랜드 <strong>{sleep_full}개</strong>" in hero and f"실측 위험 r {top_r:.1f}" in hero
           and "6개 화면 모두가 말한 브랜드" in hero and "AI 사각지대 1위" in hero and "제일 많이 부딪히는 수면" in hero)
-    check("v16.4 knock foot cites week, clean comparison, source",
-          "GenRank.com 2026-12-20 측정 주" in hero and f"세제 및 청소용품 {clean_full}개" in hero and "출처: GenRank.com" in hero)
+    check("v16.4 knock foot cites week, clean comparison, source + v17.0.1 clickable GenRank.com original link",
+          "GenRank.com 2026-12-20 측정 주" in hero and f"세제 및 청소용품 {clean_full}개" in hero
+          and "출처: <a href=\"https://www.genrank.com/ko-kr/c/products-health-sleep\" target=\"_blank\" rel=\"noopener\" title=\"수면 용품 GenRank.com 원본\">GenRank.com 원본" in hero)
 
     quick_ids = re.findall(r'data-quick-choice="([a-z]+)"', hero)
     check("v16.4 quick select: 4 direction buttons (never·hard·ok·none) with labels 절대 안 돼 ×3 / 곤란 ×2 / OK ×1 / 상관없음 0×",
@@ -768,15 +779,18 @@ def main() -> int:
           findings_seg.count('class="num-src"') == 29
           and findings_seg.count('<h3>6개 화면이 모두 말한 브랜드는 48개 중 28개 — <a class="num-src" href="https://www.genrank.com/ko-kr/c/products-health-sleep"') == 1
           and findings_seg.count('class="num-src"') == findings_seg.count('title="GenRank.com 원본"'))
-    check("v16.7 first HTML: direct GenRank.com <a> links 141 (73 unique) with the derived-cross table, strip, simulator and finding links",
-          len(gr_links) == 141 and len(set(gr_links)) == 73, (len(gr_links), len(set(gr_links))))
+    check("v17.0.1 first HTML: direct GenRank.com <a> links 147 (73 unique: categories 6 · brands 48 · questions 18 · methodology 1) with derived-cross table, strip, simulator, finding, hero stat and mini preview links",
+          len(gr_links) == 147 and len(set(gr_links)) == 73
+          and sum(1 for u in set(gr_links) if "/ko-kr/c/" in u) == 6 and sum(1 for u in set(gr_links) if "/ko-kr/e/" in u) == 48
+          and sum(1 for u in set(gr_links) if "/ko-kr/q/" in u) == 18
+          and "https://www.genrank.com/methodology?hl=ko" in set(gr_links), (len(gr_links), len(set(gr_links))))
     check("v16.5 home #court: next action 3 steps right under the verdict receipt button",
           court_html.count('id="court-next-steps"') == 1 and "판결 영수증을 받은 뒤 다음 행동 3단계" in court_html
           and "이번 달 판결 장부 확인" in court_html and "추천 합의 조항을 방 규칙에 적기" in court_html
           and court_html.find('id="court-save"') < court_html.find('id="court-next-steps"') < court_html.find('id="court-ledger"'))
     check("v16.5 app.js: result next-steps box + areaSourceLink (GenRank link beside numbers) + v16.7 doc number",
           'id="next-steps"' in app_js_src and "function areaSourceLink" in app_js_src and "결과를 받은 다음 행동 3단계" in app_js_src
-          and "v17.0-" in app_js_src and "v16.7-" not in app_js_src and "v16.6-" not in app_js_src and "v16.5-" not in app_js_src and "gr_url" in app_js_src)
+          and "v17.0.1-" in app_js_src and "v16.7-" not in app_js_src and "v16.6-" not in app_js_src and "v16.5-" not in app_js_src and "gr_url" in app_js_src)
     check("v16.5 CSS: next-steps box, num-src link, knock-cats strip styles",
           ".next-steps {" in css16 and ".num-src {" in css16 and ".knock-cats {" in css16 and ".num-src.sim-src" in css16)
     check("v16.5 bs-state: risk.by_area carries gr_url/cat_name so the browser draws the same GenRank links",
@@ -1037,13 +1051,23 @@ def main() -> int:
                                      "이 영역은 이번 주 실측 후보가 없어요. 규칙과 반반 분담 계산만으로 정리해요.",
                                      "GenRank 실측 위험 가중치와 후보를 불러오는 데 시간이 걸리고 있어요. 잠시만 기다려 주세요.",
                                      "GenRank 실측 후보를 불러오지 못했어요. 응답이 오지 않아요(8초 초과)."]))
-        check("v17.0 description draft carries the v17.0 app UX + v16.7 data numbers (topbar/tab bar · sticky CTA · 1-question quiz · snap carousel · r 23.9 · w 0.739 · 65,535/44,111/16,166/38,285/484 · 0 / 48 · v17.0-20261220-42호 · weekly RRULE · 28회 · refresh-data.yml)",
+        check("v17.0.1 description draft carries the app UX + data new-use + GenRank link numbers + search/stability evidence (topbar/tab bar · sticky CTA · 1-question quiz · snap carousel · r 23.9 · w 0.739 · 65,535/44,111/16,166/38,285/484 · 0 / 48 · v17.0.1-20261220-42호 · weekly RRULE · 28회 · refresh-data.yml)",
               all(x in d17 for x in ["하단 고정 4탭 탭바", "홈·침범·합의·판결", "Sticky CTA", "미니 침범 미리보기", "수면 0개", "r 23.9", "484조합",
                                      "1화면 1질문", "진행률 바", "선택 카드 4개", "인스타", "가로 스냅 캐러셀", "#b91c1c",
                                      "출처: GenRank.com", "2026-12-20", "w 0.739", "HTML 67", "sitemap 66", "390×844", "0 / 48",
-                                     "v17.0-20261220-42호", "28회", "RRULE:FREQ=WEEKLY", "65,535", "44,111", "16,166", "38,285", "484",
+                                     "v17.0.1-20261220-42호", "28회", "RRULE:FREQ=WEEKLY", "65,535", "44,111", "16,166", "38,285", "484",
                                      "/runs", "/methodology", "/models", "/categories", "/categories/{key}/rankings", "matrix",
                                      "단톡방 문구 복사", "판결 요약 복사", "navigator.share", "scripts/fetch_snapshot.py", "refresh-data.yml"]))
+        check("v17.0.1 description draft leads with the data new-use engine and GenRank link facts (6개 화면 의견 분열 → 65,535가지 갈등 조합 → 484조합 1순위 역전 · 147개(고유 73개: 카테고리 6 · 브랜드 48 · 질문 18 · 방법론 1) · example URL · 67/67 SEO · sitemap 66 · API 8경로·28회 호출 표 · 390×844 실캡처 · 44px · 5.71:1 · verify_site/test_playwright counts · workflow copy facts)",
+              all(x in d17 for x in ["6개 화면 의견 분열", "65,535가지 갈등 조합", "생활 갈등 가중치 엔진", "484조합 1순위 역전",
+                                     "147개(고유 73개: 카테고리 6 · 브랜드 48 · 질문 18 · 방법론 1)",
+                                     "https://www.genrank.com/ko-kr/c/products-health-sleep",
+                                     "c/products-health-sleep.html", "situations/sleep.html", "guide/court.html",
+                                     "67/67", "HTML 67", "sitemap 66", "README API v2 8경로·28회 호출 표", "390×844 모바일 실캡처",
+                                     "44px", "5.71:1", "verify_site", "test_playwright",
+                                     "scripts/refresh-data.workflow.yml", "시크릿(GENRANK_API_KEY) 등록·활성화 후",
+                                     "답 차이 29 < 33"])
+              and d17.find("6개 화면 의견 분열을 65,535가지 갈등 조합") < 200)
     else:
         check("v17.0 description draft (workspace tmp/ scratch) not in CI checkout — skipped", True)
 
@@ -1057,7 +1081,7 @@ def main() -> int:
     all_pages = {p.read_text(encoding="utf-8") for p in html_files}
     check("v17.0 app shell: 51px sticky topbar with brand + version/week chip + 4 desktop top tabs on every page",
           all('class="topbar" id="topbar"' in t for t in all_pages)
-          and 'class="top-chip" id="top-chip">v17.0 · 2026-12-20<' in home
+          and 'class="top-chip" id="top-chip">v17.0.1 · 2026-12-20<' in home
           and 'class="top-tabs"' in home and home.count("data-tab-link=") == 4)
     check("v17.0 bottom tab bar: fixed 4 tabs 홈·침범·합의·판결 with 24px icons, labels and #home/#simulator/#start/#court on every page",
           all(t.count('class="tabbar" id="tabbar"') == 1 for t in all_pages)
@@ -1108,15 +1132,53 @@ def main() -> int:
           "function updateTabs" in app_js_src and "function homeAnchorId" in app_js_src and "data-tab-link" in app_js_src
           and "body.classList.toggle('stage-app'" in app_js_src and "behavior: 'instant'" in app_js_src
           and "body.stage-app .site-foot { display: none; }" in css)
-    check("v17.0 topbar / CTA CSS: 51px sticky topbar (--topbar-h), bottom tab bar hidden at ≥900px, top tabs shown, centered CTA on desktop",
+    check("v17.0.1 topbar / CTA CSS: 51px sticky topbar (--topbar-h), bottom tab bar hidden at ≥900px, top tabs shown; mobile CTA stays fixed above the tab bar",
           "--topbar-h: 51px" in css and "position: sticky; top: 0; z-index: 80;" in css
           and "min-height: var(--topbar-h); height: var(--topbar-h)" in css
-          and "@media (min-width: 900px)" in css and ".tabbar { display: none; }" in css and ".top-tabs { display: flex; }" in css)
-    check("v17.0 doc number: 합의서 uses 제 v17.0- and the v16.7- prefix is gone",
-          "var docNo = '제 v17.0-'" in app_js_src and "v16.7-" not in app_js_src)
+          and "@media (min-width: 900px)" in css and ".tabbar { display: none; }" in css and ".top-tabs { display: flex; }" in css
+          and "bottom: calc(var(--tabbar-h) + 1px + env(safe-area-inset-bottom))" in css)
+    check("v17.0.1 desktop CTA overlap fix: at ≥900px .cta-bar flows in the page (position: static, centered max-width 760px card) and body.has-cta bottom padding 28px, so #home-cta/#quiz-cta/#result-cta never cover buttons",
+          "position: static; left: auto; right: auto; bottom: auto; transform: none;" in css
+          and "width: auto; max-width: 760px; margin: 18px auto 6px; padding: 10px;" in css
+          and "body.has-cta { padding-bottom: 28px; }" in css
+          and "@media (min-width: 900px)" in css)
+    check("v17.0.1 doc number: 합의서 uses 제 v17.0.1- and the v16.7-/v17.0- prefixes are gone",
+          "var docNo = '제 v17.0.1-'" in app_js_src and "v16.7-" not in app_js_src and "제 v17.0-'" not in app_js_src)
+    check("v17.0.1 hero stats: all 3 big numbers are clickable GenRank.com links (0개 · r 23.9 → sleep category original, 484조합 → methodology original) with teal ↗ arrow",
+          'id="stat-sleep-cover" href="https://www.genrank.com/ko-kr/c/products-health-sleep" target="_blank" rel="noopener" title="수면 용품 GenRank.com 원본"' in hero
+          and 'id="stat-sleep-r" href="https://www.genrank.com/ko-kr/c/products-health-sleep" target="_blank" rel="noopener" title="수면 용품 GenRank.com 원본"' in hero
+          and 'id="stat-rev" href="https://www.genrank.com/methodology?hl=ko" target="_blank" rel="noopener" title="GenRank.com 측정 방법론 원본"' in hero
+          and hero.count('class="stat-arrow" aria-hidden="true">↗</span>') == 3
+          and ".stat-arrow {" in css and ".stat { position: relative; display: block;" in css)
+    check("v17.0.1 derived hook in #hero-numbers: GenRank originals show only per-category ranks — this app inverts 65,536 answer combos and flips the top pick in 484 combos (+ link to #derived check table)",
+          'id="derived-hook"' in hero and "GenRank.com 원본은 카테고리별 순위뿐" in hero
+          and "<strong>65,536개 답 조합</strong>에 역산해 <strong>484조합</strong>의 1순위를 수면으로 바꿉니다" in hero
+          and '<a href="#derived">484조합 검산 표</a>' in hero
+          and ".derived-hook {" in css
+          and hero.find('id="home-stats"') < hero.find('id="derived-hook"') < hero.find('id="knock-btn"'))
+    check("v17.0.1 mini preview: clickable GenRank.com original link (#qs-src) sits inside #quickstart next to the shared w calculation",
+          'class="num-src qs-src" id="qs-src" href="https://www.genrank.com/ko-kr/c/products-health-sleep" target="_blank" rel="noopener" title="수면 용품 GenRank.com 원본">GenRank.com 원본' in hero
+          and ".qs-text a {" in css)
+    check("v17.0.1 result carousel slide 2: contrast block (GenRank originals have only weekly ranks → 6-surface split/vol/solo cross → w = 0.5 + r ÷ 100 → 484조합(0.7%) reversal) + per-weight GenRank.com original links",
+          all(x in app_js_src for x in ["function slide2ContrastHtml", "function slide2SourceHtml", 'id="slide2-contrast"', 'id="slide2-src"',
+                                         "484조합(0.7%)", "GenRank.com 원본에는 카테고리별 주간 순위만 있지만", "65,535개 답 조합 중",
+                                         "slide2ContrastHtml() +", "slide2SourceHtml(pair) +", "이 답의 실측 가중 w:"])
+          and ".slide-contrast {" in css and ".slide-src {" in css)
+    check("v17.0.1 #derived hierarchy: the reversal example (답 차이 29 < 33인데도 수면 1순위, sleep GenRank original link) and 4^8 corpus check come before the tables",
+          derived_html.find("답 차이 29 &lt; 33인데도 수면이 1순위로 역전") > 0
+          and derived_html.find("답 차이 29 &lt; 33인데도 수면이 1순위로 역전") < derived_html.find('class="rank-table derived-table"')
+          and derived_html.find("전체 답 조합 검산") < derived_html.find('class="rank-table derived-table"')
+          and 'href="https://www.genrank.com/ko-kr/c/products-health-sleep" target="_blank" rel="noopener" title="수면 용품 GenRank.com 원본"' in derived_html)
+    check("v17.0.1 weekly refresh facts: #week and footer say the refresh-data.yml workflow exists only as the scripts/refresh-data.workflow.yml copy — runs weekly after GENRANK_API_KEY secret registration/activation (not 'already running')",
+          "주간 갱신(자동 실행 준비)" in home and "시크릿은 아직 등록 전" in home and "시크릿 등록·활성화 후 매주 월요일 03:00 KST" in home
+          and "사본 <code>scripts/refresh-data.workflow.yml</code>로 준비해 두었고" in home
+          and all("사본 <code>scripts/refresh-data.workflow.yml</code>로 준비해 두었고" in p.read_text(encoding="utf-8") for p in html_files)
+          and "준비한 상태이고" in (DIST / "guide" / "how-it-works.html").read_text(encoding="utf-8"))
     shots_v170 = {"v17-home-mobile.png": (390, 844), "v17-quiz-mobile.png": (390, 844), "v17-simulator-mobile.png": (390, 844),
                   "v17-swipe-mobile.png": (390, 844), "v17-result-mobile.png": (390, 844), "v17-carousel-mobile.png": (390, 844),
-                  "v17-verdict-mobile.png": (390, 844), "v17-revisit-mobile.png": (390, 844), "v17-home-desktop.png": (1280, 800)}
+                  "v17-verdict-mobile.png": (390, 844), "v17-revisit-mobile.png": (390, 844), "v17-home-desktop.png": (1280, 800),
+                  "v17-result-nextsteps.png": (1280, 800), "v17-derived-desktop.png": (1280, 800),
+                  "v17-exported-contract.png": (1080, 1718), "v17-verdict-receipt.png": (1080, 1350)}
     for name, want in shots_v170.items():
         sp = ROOT / "docs" / "screenshots" / name
         ok = sp.is_file()
@@ -1124,16 +1186,17 @@ def main() -> int:
             data = sp.read_bytes()
             w_, h_ = struct.unpack(">II", data[16:24])
             ok = (w_, h_) == want and len(data) > 20000
-        check(f"v17.0 screenshot docs/screenshots/{name} at {want[0]}×{want[1]}", ok)
+        check(f"v17.0.1 screenshot docs/screenshots/{name} at {want[0]}×{want[1]}", ok)
     dl_dir = ROOT.parents[1] / "downloads"
     if dl_dir.is_dir():
-        check("v17.0 screenshots mirrored to downloads/v17-*.png (home-mobile, simulator-mobile, swipe-mobile, result-mobile, home-desktop, verdict-mobile)",
-              all((dl_dir / n).is_file() for n in ["v17-home-mobile.png", "v17-simulator-mobile.png", "v17-swipe-mobile.png",
-                                                    "v17-result-mobile.png", "v17-home-desktop.png", "v17-verdict-mobile.png"]))
+        check("v17.0.1 screenshots mirrored to downloads/v17-*.png (all 13 current captures)",
+              all((dl_dir / n).is_file() for n in shots_v170))
     else:
-        check("v17.0 downloads/ mirror (workspace only; not in a clean checkout) — skipped", True)
-    check("v17.0 scripts/screenshots_v170.py exists and captures the v17-*.png set", (ROOT / "scripts" / "screenshots_v170.py").is_file()
-          and "v17-home-mobile.png" in (ROOT / "scripts" / "screenshots_v170.py").read_text(encoding="utf-8"))
+        check("v17.0.1 downloads/ mirror (workspace only; not in a clean checkout) — skipped", True)
+    check("v17.0.1 scripts/screenshots_v170.py exists and captures the 13 v17-*.png set (incl. result-nextsteps, derived-desktop, exported-contract, verdict-receipt)",
+          (ROOT / "scripts" / "screenshots_v170.py").is_file()
+          and all(n in (ROOT / "scripts" / "screenshots_v170.py").read_text(encoding="utf-8") for n in
+                  ["v17-home-mobile.png", "v17-result-nextsteps.png", "v17-derived-desktop.png", "v17-exported-contract.png", "v17-verdict-receipt.png"]))
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)

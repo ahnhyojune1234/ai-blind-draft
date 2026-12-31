@@ -1171,7 +1171,7 @@ class Site:
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@600;700;800;900&amp;display=swap">
 <style>
-/* 반씩 살기 v17.0 대형 앱 UX 화면 규칙 — 이 페이지의 꾸밈 규칙은 첫 HTML의 <style> 안에 전부 들어 있다.
+/* 반씩 살기 v17.0.1 대형 앱 UX 화면 규칙 — 이 페이지의 꾸밈 규칙은 첫 HTML의 <style> 안에 전부 들어 있다.
    종이 #FAF9F6 · 흰 카드 #FFFFFF · 먹 #181816 · 헤어라인 #DDDAD2 · 붉은 도장 #B03A2E · 청록 #1F5C58 · danger #b91c1c
    그림자 0 · 그라데이션 0 · 이모지 0 · 앱 카드 모서리(라운드) 사용 */
 {self.css}</style>
@@ -1183,7 +1183,7 @@ class Site:
 <header class="topbar" id="topbar">
   <div class="wrap topbar-in">
     <a class="brand" href="{prefix}index.html">반씩 살기</a>
-    <span class="top-chip" id="top-chip">v17.0 · {esc(self.week)}</span>
+    <span class="top-chip" id="top-chip">v17.0.1 · {esc(self.week)}</span>
     <nav class="top-tabs" aria-label="주요 화면">
       <a href="{prefix}index.html#home" data-tab-link="home">홈</a>
       <a href="{prefix}index.html#simulator" data-tab-link="sim">침범</a>
@@ -1220,7 +1220,7 @@ class Site:
     <p class="foot-brand">반씩 살기 — 기숙사·자취 첫 입주 전날 밤, 둘이 3분 만에 쓰는 방 규칙 합의서</p>
     <p class="small">GenRank 실측 데이터: GenRank.com API v2 · 측정 주 {esc(self.week)} (제{esc(self.edition)}주) · 측정 방법 v{esc(self.method)} · <a href="{esc(method_url)}" target="_blank" rel="noopener">방법론</a> · 출처: GenRank.com</p>
     <p class="small">순위와 지수는 GenRank.com이 매주 측정한 값이고, 금액은 사용자가 직접 넣는 참고용 값이에요. 응답은 서버로 보내지 않고 링크에만 담겨요.</p>
-    <p class="small"><strong>주간 갱신</strong> 매주 월요일 03:00 KST · <code>scripts/fetch_snapshot.py</code> → <code>scripts/build_site.py</code> → <code>scripts/verify_site.py</code> · <code>.github/workflows/refresh-data.yml</code>(사본 <code>scripts/refresh-data.workflow.yml</code>) · 기준 측정 주 {esc(self.week)} · 다음 주 {esc(self.next_week)}</p>
+    <p class="small"><strong>주간 갱신</strong> 매주 월요일 03:00 KST 자동 실행 구성 · <code>scripts/fetch_snapshot.py</code> → <code>scripts/build_site.py</code> → <code>scripts/verify_site.py</code> · <code>.github/workflows/refresh-data.yml</code>은 사본 <code>scripts/refresh-data.workflow.yml</code>로 준비해 두었고, GitHub Actions 시크릿 <code>GENRANK_API_KEY</code> 등록·활성화 후 매주 월요일 03:00 KST에 자동 실행돼요 · 기준 측정 주 {esc(self.week)} · 다음 주 {esc(self.next_week)}</p>
     <p class="small"><a href="{prefix}guide/how-it-works.html">사용 안내와 개인정보</a> · <a href="{prefix}guide/trouble.html">안 될 때 화면에 나오는 말</a></p>
   </div>
 </footer>"""
@@ -1343,11 +1343,12 @@ class Site:
                 f'<tbody>{"".join(rows)}</tbody></table></div>'
                 f'<p class="small">4주 순위 변동 = 이번 주와 4주 전({esc(str(self.snapshot["categories"][0]["history_weeks"][0]))})의 순위 차이를 브랜드마다 20계단 상한으로 평균한 값. '
                 f'실측 위험 가중치 r = (화면 분열 + 4주 변동 + 단독 언급) ÷ 3, w = 0.5 + r ÷ 100.</p>'
-                f'<p class="small"><strong>주간 갱신:</strong> 매주 월요일 03:00 KST(UTC 일요일 18:00)에 GitHub Actions '
-                f'<code>.github/workflows/refresh-data.yml</code>(저장소 사본 <code>scripts/refresh-data.workflow.yml</code>)이 '
+                f'<p class="small"><strong>주간 갱신(자동 실행 준비):</strong> 매주 월요일 03:00 KST(UTC 일요일 18:00)에 돌도록 GitHub Actions '
+                f'<code>.github/workflows/refresh-data.yml</code>의 저장소 사본 <code>scripts/refresh-data.workflow.yml</code>을 준비했어요. '
+                f'지금은 구 <code>weekly-snapshot.yml</code>만 있고 새 워크플로와 <code>GENRANK_API_KEY</code> 시크릿은 아직 등록 전이라, 시크릿 등록·활성화 후 매주 월요일 03:00 KST에 '
                 f'<code>python3 scripts/fetch_snapshot.py</code> → <code>python3 scripts/build_site.py</code> → '
-                f'<code>python3 scripts/verify_site.py</code> 순서로 돌리고, '
-                f'새 측정 주가 있으면 <code>data/snapshot.json</code>과 <code>dist/</code>를 커밋해 <code>deploy-pages.yml</code>이 배포합니다. '
+                f'<code>python3 scripts/verify_site.py</code> 순서로 자동 실행되도록 구성되어 있어요. '
+                f'돌면 새 측정 주가 있을 때 <code>data/snapshot.json</code>과 <code>dist/</code>를 커밋해 <code>deploy-pages.yml</code>이 배포합니다. '
                 f'기준 측정 주는 <strong>{esc(self.week)}</strong>, 다음 측정 주는 <strong>{esc(self.next_week)}</strong>이며, '
                 f'새 측정 주가 나오면 이 표와 싸움 위험 가중치, 1순위 후보가 다시 계산돼요.</p>'
                 f'</div></section>')
@@ -1356,6 +1357,7 @@ class Site:
         d = self.derived
         ex = d["example"]
         c = d["corpus"]
+        sleep_url = self.cats["products-health-sleep"]["gr_url"]
         cat_rows = "".join(
             f'<tr><th scope="row"><a href="c/{esc(r["key"])}.html">{esc(r["name"])}</a></th>'
             f'<td>{r["split"]:.1f}</td><td>{r["vol"]:.1f}</td><td>{r["solo"]:.1f}</td>'
@@ -1381,14 +1383,31 @@ class Site:
             f'<section class="block" id="derived"><div class="wrap">'
             f'<p class="kicker">교차 파생 지표 · 6개 화면을 가로질러 새로 계산</p>'
             f'<h2>GenRank 개별 페이지에는 없는 생활 갈등 위험지수 r → 합의 가중치 w</h2>'
-            f'<p class="lead">GenRank.com의 개별 카테고리 페이지는 주간 순위·지수·질문을 카테고리 하나씩 보여 줍니다. '
-            f'이 사이트는 6개 화면({" · ".join(esc(s) for s in self.surfaces)})의 4주 화면별 언급 표와 5주 순위 추이를 '
-            f'<strong>서로 교차</strong>시켜 카테고리마다 하나의 숫자로 다시 계산합니다.</p>'
+            f'<p class="lead">GenRank.com의 개별 카테고리 페이지는 카테고리 하나의 주간 순위·지수·질문만 보여 줍니다. '
+            f'이 사이트는 그 화면을 그대로 옮기지 않고, 6개 화면({" · ".join(esc(s) for s in self.surfaces)})의 4주 화면별 언급 표'
+            f'(matrix)와 5주 순위 추이(history)를 <strong>서로 교차</strong>해 카테고리마다 하나의 숫자로 다시 계산한 뒤, '
+            f'4^{d["n_areas"]} = {c["combos"]:,}개 답 조합에 역산해 <strong>단순 평균 1순위가 실측 가중 w에서 뒤집히는 '
+            f'{c["strict_rev"]}조합({c["strict_rev_pct"]}%)</strong>을 찾아냅니다. 모두 수면이 1순위로 올라오는 경우입니다.</p>'
             f'<p class="derived-formula"><strong>화면 분열 split</strong> = 1 − (상위 8개 브랜드의 평균 화면 커버리지 ÷ {self.risk["n_surfaces"]}) · '
             f'<strong>4주 변동 vol</strong> = 평균(min(|이번 주 순위 − 4주 전 순위|, 20)) ÷ 20 · '
             f'<strong>단독 언급 solo</strong> = (1개 화면에서만 언급된 상위 8개 브랜드 수) ÷ 8<br>'
             f'<strong>생활 갈등 위험지수 r = (split + vol + solo) ÷ 3 × 100</strong> → '
             f'<strong>합의 가중치 w = 0.5 + r ÷ 100</strong> (0.500 ~ 1.500)</p>'
+            f'<p class="derived-example"><strong>실제 예 — 답 차이 29 &lt; 33인데도 수면이 1순위로 역전 (단순 평균 1순위가 실측 가중에서 바뀌는 답)</strong><br>'
+            f'기준 답 [2,2,2,2,2,2,2,2] vs [{esc(",".join(str(x) for x in ex["answers"]))}] → 답 차이 '
+            f'[{esc(", ".join(str(x) for x in ex["d"]))}]. '
+            f'단순 평균 <strong>{ex["plain_score"]}점</strong> · 1~3순위 {esc(" · ".join(ex["plain_top"]))} → '
+            f'실측 가중 <strong>{ex["wei_score"]}점</strong> ({diff_ex_txt}) · 1~3순위 {esc(" · ".join(ex["wei_top"]))}. '
+            f'수면은 답 차이 29로 33인 영역들보다 작지만, '
+            f'<a href="{esc(sleep_url)}" target="_blank" rel="noopener" title="수면 용품 GenRank.com 원본">수면 용품 GenRank.com 원본 <span aria-hidden="true">↗</span></a>의 '
+            f'실측 가중 w 0.739가 가장 커서 실측 가중 1순위로 올라옵니다.</p>'
+            f'<p class="small"><strong>전체 답 조합 검산</strong> — 4^{d["n_areas"]} = {c["combos"]:,}개 조합(차이 0인 1개 제외 → {c["n"]:,}개)을 모두 계산하면: '
+            f'점수가 달라지는 조합 <strong>{c["score_diff"]:,}개({c["score_diff_pct"]}%)</strong> · '
+            f'1순위가 달라지는 조합 <strong>{c["top1_diff"]:,}개({c["top1_diff_pct"]}%)</strong> '
+            f'(그중 {c["top1_tie_diff"]:,}개는 단순 평균에서 동률이던 1순위가 실측 w로 갈린 경우) · '
+            f'1~3순위 구성이 달라지는 조합 <strong>{c["top3_set_diff"]:,}개({c["top3_set_pct"]}%)</strong> · '
+            f'순서까지 달라지는 조합 {c["top3_order_diff"]:,}개({c["top3_order_pct"]}%) · '
+            f'단순 평균 1순위의 답 차이가 더 컸는데도 실측 가중에서 1순위가 바뀐 조합 <strong>{c["strict_rev"]:,}개({c["strict_rev_pct"]}%)</strong>.</p>'
             f'<div class="table-wrap"><table class="rank-table derived-table">'
             f'<thead><tr><th>카테고리</th><th>화면 분열</th><th>4주 변동</th><th>단독 언급</th><th>생활 갈등 위험지수 r</th><th>합의 가중치 w</th><th>원본</th></tr></thead>'
             f'<tbody>{cat_rows}</tbody></table></div>'
@@ -1398,20 +1417,6 @@ class Site:
             f'<div class="table-wrap"><table class="rank-table derived-table">'
             f'<thead><tr><th>샘플 룸메</th><th>단순 평균 점수</th><th>실측 가중 점수 (차이)</th><th>단순 평균 1~3순위</th><th>실측 가중 1~3순위</th><th>달라진 점</th></tr></thead>'
             f'<tbody>{"".join(preset_rows)}</tbody></table></div>'
-            f'<p class="derived-example"><strong>실제 예 — 단순 평균 1순위가 실측 가중에서 바뀌는 답</strong><br>'
-            f'기준 답 [2,2,2,2,2,2,2,2] vs [{esc(",".join(str(x) for x in ex["answers"]))}] → 답 차이 '
-            f'[{esc(", ".join(str(x) for x in ex["d"]))}]. '
-            f'단순 평균 <strong>{ex["plain_score"]}점</strong> · 1~3순위 {esc(" · ".join(ex["plain_top"]))} → '
-            f'실측 가중 <strong>{ex["wei_score"]}점</strong> ({diff_ex_txt}) · 1~3순위 {esc(" · ".join(ex["wei_top"]))}. '
-            f'수면은 답 차이 29로 33인 영역들보다 작지만, 수면 용품 w 0.739가 가장 커서 실측 가중 1순위로 올라옵니다.</p>'
-            f'<p class="small"><strong>전체 답 조합 검산</strong> — 4^{d["n_areas"]} = {c["combos"]:,}개 조합(차이 0인 1개 제외 → {c["n"]:,}개)을 모두 계산하면: '
-            f'점수가 달라지는 조합 <strong>{c["score_diff"]:,}개({c["score_diff_pct"]}%)</strong> · '
-            f'1순위가 달라지는 조합 <strong>{c["top1_diff"]:,}개({c["top1_diff_pct"]}%)</strong> '
-            f'(그중 {c["top1_tie_diff"]:,}개는 단순 평균에서 동률이던 1순위가 실측 w로 갈린 경우) · '
-            f'1~3순위 구성이 달라지는 조합 <strong>{c["top3_set_diff"]:,}개({c["top3_set_pct"]}%)</strong> · '
-            f'순서까지 달라지는 조합 {c["top3_order_diff"]:,}개({c["top3_order_pct"]}%) · '
-            f'단순 평균 1순위의 답 차이가 더 컸는데도 실측 가중에서 1순위가 바뀐 조합 {c["strict_rev"]:,}개({c["strict_rev_pct"]}%) — '
-            f'모두 수면이 1순위로 올라온 경우입니다.</p>'
             f'<p class="small">GenRank 실측은 가중치 w와 원천 지표(순위·지수·화면별 언급)이며, 시뮬레이터의 거리·방해 시간은 표시용 도면 추정치예요. '
             f'계산 코드: <code>scripts/build_site.py</code>의 <code>compute_risk()</code>·<code>compute_derived()</code>, '
             f'<code>src/app.js</code>의 <code>computePair()</code>·<code>computeSim()</code>.</p>'
@@ -1559,6 +1564,14 @@ class Site:
             f'<span class="knock-cats-label">6개 카테고리 실측 위험 r:</span> {cat_links} · '
             '<a href="#data">전체 표</a> · <a href="#start">답 고르기 시작</a></p>'
         )
+        sleep_url = sleep["gr_url"]
+        method_url = self.snapshot.get("methodology_url", "https://www.genrank.com/methodology?hl=ko")
+        combos = self.derived["corpus"]["combos"]
+        hook_html = (
+            '<p class="derived-hook" id="derived-hook">GenRank.com 원본은 카테고리별 순위뿐 — 이 앱은 6개 화면을 '
+            f'<strong>{combos:,}개 답 조합</strong>에 역산해 <strong>{rev}조합</strong>의 1순위를 수면으로 바꿉니다. '
+            '<a href="#derived">484조합 검산 표</a></p>'
+        )
         return f'''<div class="stat-card" id="hero-numbers">
       <div class="knock" id="knock">
         <div class="knock-door" id="knock-door">
@@ -1568,13 +1581,14 @@ class Site:
           <p class="knock-kicker">똑똑 · GenRank 실측 한 줄</p>
           <p class="knock-finding" id="knock-finding">수면 용품, {n_surf}개 화면 모두가 말한 브랜드 <strong>{sleep_full}개</strong> — 제일 많이 부딪히는 수면(실측 위험 r {top_rc["r"]:.1f}, {n_cats}개 중 1위)이 AI 사각지대 1위</p>
         </div>
-        <p class="knock-foot small" id="knock-foot">GenRank.com {esc(self.week)} 측정 주 · 수면 상위 8개 중 {n_surf}개 화면 모두 언급 {sleep_full}개(세제 및 청소용품 {clean_full}개) · 출처: GenRank.com</p>
+        <p class="knock-foot small" id="knock-foot">GenRank.com {esc(self.week)} 측정 주 · 수면 상위 8개 중 {n_surf}개 화면 모두 언급 {sleep_full}개(세제 및 청소용품 {clean_full}개) · 출처: <a href="{esc(sleep_url)}" target="_blank" rel="noopener" title="수면 용품 GenRank.com 원본">GenRank.com 원본 <span aria-hidden="true">↗</span></a></p>
       </div>
       <div class="stat-grid" id="home-stats" aria-label="GenRank 실측 숫자 하이라이트">
-        <div class="stat"><p class="stat-n"><strong>{sleep_full}</strong><span>개</span></p><p class="stat-l">수면 용품 · {n_surf}개 화면 모두가 말한 브랜드</p></div>
-        <div class="stat"><p class="stat-n">r <strong>{top_rc["r"]:.1f}</strong></p><p class="stat-l">수면 용품 실측 위험 · {n_cats}개 중 1위</p></div>
-        <div class="stat"><p class="stat-n"><strong>{rev}</strong><span>조합</span></p><p class="stat-l">실측 가중 w로 1순위가 바뀐 답 조합 (65,535개 중)</p></div>
+        <a class="stat stat-link" id="stat-sleep-cover" href="{esc(sleep_url)}" target="_blank" rel="noopener" title="수면 용품 GenRank.com 원본" aria-label="수면 용품 GenRank.com 원본 — 6개 화면 모두가 말한 브랜드 0개 (새 창)"><p class="stat-n"><strong>{sleep_full}</strong><span>개</span></p><p class="stat-l">수면 용품 · {n_surf}개 화면 모두가 말한 브랜드</p><span class="stat-arrow" aria-hidden="true">↗</span></a>
+        <a class="stat stat-link" id="stat-sleep-r" href="{esc(sleep_url)}" target="_blank" rel="noopener" title="수면 용품 GenRank.com 원본" aria-label="수면 용품 GenRank.com 원본 — 실측 위험 r 23.9, 6개 중 1위 (새 창)"><p class="stat-n">r <strong>{top_rc["r"]:.1f}</strong></p><p class="stat-l">수면 용품 실측 위험 · {n_cats}개 중 1위</p><span class="stat-arrow" aria-hidden="true">↗</span></a>
+        <a class="stat stat-link" id="stat-rev" href="{esc(method_url)}" target="_blank" rel="noopener" title="GenRank.com 측정 방법론 원본" aria-label="단순 평균 1순위가 실측 가중으로 뒤집힌 484조합 — GenRank.com 측정 방법론 원본 (새 창)"><p class="stat-n"><strong>{rev}</strong><span>조합</span></p><p class="stat-l">실측 가중 w로 1순위가 바뀐 답 조합 (65,535개 중)</p><span class="stat-arrow" aria-hidden="true">↗</span></a>
       </div>
+      {hook_html}
       <button type="button" class="btn btn-primary knock-btn" id="knock-btn" aria-controls="hero-demo" aria-expanded="false">똑똑, 방 침범 바로 보기</button>
       {cats_html}
     </div>'''
@@ -1586,6 +1600,7 @@ class Site:
             return " is-active" if cid in on else ""
         def pr(cid: str) -> str:
             return "true" if cid in on else "false"
+        sleep_url = self.cats["products-health-sleep"]["gr_url"]
         return f'''<div class="quickstart-card card" id="quickstart">
       <div class="qs-head">
         <p class="qs-kicker">10초 미니 침범 미리보기</p>
@@ -1594,7 +1609,7 @@ class Site:
       <div class="qs-body">
         <div class="qs-thumb mini-plan" id="mini-plan">{MINI_PLAN_SVG}</div>
         <div class="qs-side">
-          <p class="qs-text">빠른 침범을 누르면 침대 1이 붉게 켜져요.<br>10초 시뮬레이터와 같은 계산이에요.</p>
+          <p class="qs-text">빠른 침범을 누르면 침대 1이 붉게 켜져요.<br>같은 계산 · w <a class="num-src qs-src" id="qs-src" href="{esc(sleep_url)}" target="_blank" rel="noopener" title="수면 용품 GenRank.com 원본">GenRank.com 원본 <span aria-hidden="true">↗</span></a></p>
         </div>
       </div>
       <div class="qs-chips" role="group" aria-label="빠른 침범 토글 3개">
@@ -2317,7 +2332,7 @@ class Site:
     <section>
       <h2>다시 찾아오는 구조 — 주간 재점검과 재방문 비교</h2>
       <p>결과 화면의 다음 행동 영역과 이번 달 체크판에는 <strong>주간 재점검 리마인더 .ics</strong> 버튼이 있어요. 매주 월요일 08:00(KST)에 반복되는 캘린더 일정(<code>RRULE:FREQ=WEEKLY;BYDAY=MO</code>)으로 저장되고, 설명에 합의서 다시 보기 링크가 들어 있어요. 지난번에 본 점수·1순위는 이 기기의 <code>localStorage</code>(<code>banssik.v16.last</code>)에 저장되고, 다음에 첫 화면이나 결과 화면을 열면 지난번 점수 → 지금 점수 (+차이)와 1순위 변화를 한 줄로 보여 줘요.</p>
-      <p>GenRank.com 새 측정 주는 월요일 새벽에 완료되고, 이 사이트는 매주 월요일 03:00 KST에 <code>scripts/fetch_snapshot.py</code> → <code>scripts/build_site.py</code> → <code>scripts/verify_site.py</code> 순서로 스냅샷과 사이트를 다시 계산해요(<code>.github/workflows/refresh-data.yml</code>, 저장소 사본 <code>scripts/refresh-data.workflow.yml</code>).</p>
+      <p>GenRank.com 새 측정 주는 월요일 새벽에 완성되고, 이 사이트는 매주 월요일 03:00 KST에 <code>scripts/fetch_snapshot.py</code> → <code>scripts/build_site.py</code> → <code>scripts/verify_site.py</code> 순서로 스냅샷과 사이트를 다시 계산하도록 구성해 두었어요. 자동 실행 워크플로 <code>.github/workflows/refresh-data.yml</code>은 저장소 사본 <code>scripts/refresh-data.workflow.yml</code>로 준비한 상태이고, GitHub Actions 시크릿 <code>GENRANK_API_KEY</code>를 등록하고 워크플로를 활성화하면 매주 월요일 03:00 KST에 자동으로 돌아요.</p>
     </section>
 
     <section>

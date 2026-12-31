@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""v17.0 대형 앱 UX screen captures for 「반씩 살기」 into docs/screenshots/v17-*.png (+ downloads/ mirror).
+"""v17.0.1 대형 앱 UX screen captures for 「반씩 살기」 into docs/screenshots/v17-*.png (+ downloads/ mirror).
 
 Usage:
     python3 scripts/screenshots_v170.py [--out docs/screenshots] [--downloads ../../downloads]
 
 Captures:
-  v17-home-mobile.png        390x844  첫 화면 — 2줄 헤드라인 + 실측 숫자 카드 + 미니 침범 미리보기 + Sticky CTA + 하단 탭바
+  v17-home-mobile.png        390x844  첫 화면 — 2줄 헤드라인 + 실측 숫자 카드(GenRank 원본 링크) + 484조합 훅 + 미니 침범 미리보기 + Sticky CTA + 하단 탭바
   v17-quiz-mobile.png        390x844  합의 탭 설문 — 진행률 바(1 / 8) + 큰 선택 카드 4개(2번 선택됨) + 이전/다음 CTA
   v17-simulator-mobile.png   390x844  침범 탭 — 도면 카드 + 2열 칩 3개(스탠드·청소기·치킨) + 점수 55
   v17-swipe-mobile.png       390x844  침범 탭 — 4방향 빠른 선택(절대 안 돼 ×3 → 69, 테이프 ×3)
   v17-result-mobile.png      390x844  합의 탭 결과 — 인스타 피드식 요약 카드 + 캐러셀 탭/점 + 합의서 PNG 저장 CTA
-  v17-carousel-mobile.png    390x844  결과 캐러셀 2번 슬라이드(단순 평균 vs 실측 가중 w)
+  v17-carousel-mobile.png    390x844  결과 캐러셀 2번 슬라이드(단순 평균 vs 실측 가중 w — 484조합 역전 문장 + w 원본 링크)
   v17-verdict-mobile.png     390x844  판결 탭 — 수면 소음·조명 사건 판결(r 23.9)
   v17-revisit-mobile.png     390x844  재방문 — 지난 방문 대비 변화 배너 + 저장된 침범 선택
-  v17-home-desktop.png       1280x800 첫 화면(상단 탭 + 중앙 앱 컨테이너)
+  v17-home-desktop.png       1280x800 첫 화면(상단 탭 + 중앙 앱 컨테이너, 겹침 없는 흐름 CTA)
+  v17-result-nextsteps.png   1280x800 결과 캐러셀 1번 슬라이드(요약 3줄 + 다음 행동 3단계 + 단톡방 문구 복사 완료)
+  v17-derived-desktop.png    1280x800 홈 #derived 절(실제 역전 예 + 65,535 조합 검산 + r·w 교차 표)
+  v17-exported-contract.png  합의서 PNG 다운로드 (1080x1718, 문서 번호 제 v17.0.1-20261220-42호)
+  v17-verdict-receipt.png    판결 영수증 PNG 다운로드 (1080x1350)
 """
 from __future__ import annotations
 
@@ -56,13 +60,57 @@ def capture(out_dir: Path) -> list[Path]:
         browser = pw.chromium.launch(args=["--no-sandbox"], env=browser_env())
 
         # ---------- desktop first screen (1280x800)
-        ctx = browser.new_context(viewport={"width": 1280, "height": 800}, accept_downloads=True, locale="ko-KR")
+        ctx = browser.new_context(viewport={"width": 1280, "height": 800}, accept_downloads=True, locale="ko-KR",
+                                  permissions=["clipboard-read", "clipboard-write"])
         page = ctx.new_page()
         page.goto(base + "/index.html", wait_until="networkidle")
         settle(page)
         page.evaluate(SCROLL_JS, 0)
         page.wait_for_timeout(120)
         shot(page, "v17-home-desktop.png")
+
+        # #derived section — reversal example + 65,535 corpus check + r/w cross table
+        der_y = page.evaluate(DOC_Y_JS, "#derived")
+        page.evaluate(SCROLL_JS, max(0, der_y - 16))
+        page.wait_for_timeout(220)
+        shot(page, "v17-derived-desktop.png")
+
+        # result carousel slide 1 (요약·다음 행동) — copy-chat feedback + weekly .ics row
+        page.goto(base + "/index.html#demo=owl", wait_until="networkidle")
+        page.wait_for_selector("#result-view", timeout=6000)
+        page.wait_for_selector("#next-steps", timeout=4000)
+        settle(page)
+        ns_y = page.evaluate(DOC_Y_JS, "#next-steps")
+        page.evaluate(SCROLL_JS, max(0, ns_y - 420))
+        page.wait_for_timeout(200)
+        page.click("#copy-chat-result")
+        page.wait_for_selector("#copy-chat-msg.ok", timeout=4000)
+        page.wait_for_timeout(150)
+        shot(page, "v17-result-nextsteps.png")
+
+        # exported 합의서 PNG (1080x1718) — document number 제 v17.0.1-20261220-42호
+        page.locator("#save-png").scroll_into_view_if_needed()
+        page.wait_for_timeout(120)
+        with page.expect_download(timeout=8000) as dl:
+            page.click("#save-png")
+        contract_path = out_dir / "v17-exported-contract.png"
+        dl.value.save_as(str(contract_path))
+        saved.append(contract_path)
+        page.wait_for_timeout(200)
+
+        # verdict receipt PNG (1080x1350) via the real #court button (수면 소음·조명, 나(A), 합의 전 → 높음 r 23.9)
+        page.goto(base + "/index.html#court", wait_until="networkidle")
+        page.wait_for_timeout(250)
+        page.click("#court-case-sleep")
+        page.wait_for_timeout(180)
+        page.locator("#court-save").scroll_into_view_if_needed()
+        page.wait_for_timeout(120)
+        with page.expect_download(timeout=8000) as dl:
+            page.click("#court-save")
+        receipt_path = out_dir / "v17-verdict-receipt.png"
+        dl.value.save_as(str(receipt_path))
+        saved.append(receipt_path)
+        page.wait_for_timeout(200)
         ctx.close()
 
         # ---------- mobile 390x844

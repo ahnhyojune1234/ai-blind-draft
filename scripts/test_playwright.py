@@ -208,8 +208,8 @@ def main() -> int:
     check("content: presets are 8 answers each of 1..4",
           all(len(p["answers"]) == 8 and all(1 <= x <= 4 for x in p["answers"]) for p in content["presets"]))
     app_src = (DIST / "assets" / "app.js").read_text(encoding="utf-8")
-    check("v17.0 document number: 합의서 문서 번호 uses 제 v17.0- (v16.7-/v16.6-/v16.5- removed)",
-          "var docNo = '제 v17.0-'" in app_src and "v16.7-" not in app_src and "v16.6-" not in app_src and "v16.5-" not in app_src)
+    check("v17.0.1 document number: 합의서 문서 번호 uses 제 v17.0.1- (v17.0-/v16.7-/v16.6-/v16.5- removed)",
+          "var docNo = '제 v17.0.1-'" in app_src and "제 v17.0-'" not in app_src and "v16.7-" not in app_src and "v16.6-" not in app_src and "v16.5-" not in app_src)
     check("v17.0 app.js: app shell (updateTabs) + carousel (initCarousel/carGo/carSetActive) + quizNext + mini preview present",
           all(fn in app_src for fn in ["function updateTabs", "function initCarousel", "function carGo", "function carSetActive",
                                        "function quizNext", "data-mini-intrusion", "function homeAnchorId"]))
@@ -252,8 +252,11 @@ def main() -> int:
               "둘이 3분 만에 쓰는 방 규칙 합의서" in page.inner_text(".site-foot"))
         check("desktop home: one-line explainer visible",
               "생활 패턴 8가지" in page.inner_text(".hero-line") and "서명란 있는 방 규칙 합의서" in page.inner_text(".hero-line"))
-        check("desktop home: start button in first viewport",
-              page.locator("#start-btn").is_visible() and page.locator("#start-btn").bounding_box()["y"] < 800)
+        check("desktop home: start paths in first viewport (#sim-link·#court-btn in the quickstart row + 데스크톱 상단 탭 합의 → #start; flow CTA #home-cta sits at the end of the content)",
+              page.locator("#sim-link").is_visible() and page.locator("#sim-link").bounding_box()["y"] < 800
+              and page.locator("#court-btn").is_visible() and page.locator("#court-btn").bounding_box()["y"] < 800
+              and page.locator('.top-tabs a[data-tab-link="agree"]').is_visible()
+              and page.evaluate("getComputedStyle(document.getElementById('home-cta')).position") == "static")
         check("desktop home: 3 sample presets in first viewport",
               page.locator(".preset").count() == 3 and all(page.locator(".preset").nth(i).is_visible() for i in range(3)))
         check("desktop home: preset names",
@@ -277,7 +280,7 @@ def main() -> int:
         topbar_box = page.locator("#topbar").bounding_box()
         check("v17.0 desktop: 51px sticky topbar with brand + version chip + 4 top tabs (bottom tab bar hidden on desktop)",
               page.inner_text("#topbar .brand").strip() == "반씩 살기"
-              and "v17.0 · 2026-12-20" in page.inner_text("#top-chip")
+              and "v17.0.1 · 2026-12-20" in page.inner_text("#top-chip")
               and 48 <= topbar_box["height"] <= 52
               and page.evaluate("getComputedStyle(document.getElementById('topbar')).position") == "sticky"
               and page.locator(".top-tabs a").count() == 4
@@ -328,7 +331,10 @@ def main() -> int:
               and "44,111" in page.inner_text("#derived") and "16,166" in page.inner_text("#derived")
               and "38,285" in page.inner_text("#derived") and "484" in page.inner_text("#derived")
               and "65,535" in page.inner_text("#derived") and "단순 평균 1순위가 실측 가중에서 바뀌는 답" in page.inner_text("#derived")
-              and page.locator('#derived a[href^="https://www.genrank.com/ko-kr/c/"]').count() == 6)
+              and page.locator('#derived .src-link[href^="https://www.genrank.com/ko-kr/c/"]').count() == 6
+              and page.locator('#derived a[href^="https://www.genrank.com/ko-kr/c/"]').count() == 7
+              and "답 차이 29 < 33인데도 수면이 1순위로 역전" in page.inner_text("#derived")
+              and page.inner_text("#derived").find("답 차이 29 < 33인데도 수면이 1순위로 역전") < page.inner_text("#derived").find("가중치 미적용(단순 평균) vs 실측 가중 w — 실제 2인 응답"))
 
         # ---- v16.6 도면 색 절제 — 무채색 기본 도면 + 침대 1에 닿은 활성 침범만 #b91c1c
         RED = "rgb(185, 28, 28)"
@@ -394,21 +400,31 @@ def main() -> int:
         page.wait_for_timeout(100)
         open_box = page.locator("#agree-open").bounding_box()
         cta_box = page.locator("#home-cta").bounding_box()
-        check("v17.0 home: sticky CTA bar (#home-cta, #start-btn 54px) stays fixed at the bottom of the first 800px viewport; #agree-open → #demo=owl",
+        qs_box_d = page.locator("#quickstart").bounding_box()
+        check("v17.0.1 desktop: #home-cta flows below the home content (position static — no fixed bottom bar floating over #quickstart or its button row); #agree-open → #demo=owl",
               page.get_attribute("#agree-open", "href") == "#demo=owl"
               and page.locator("#start-btn").is_visible()
               and page.inner_text("#start-btn").strip() == "내 답 고르기 시작 · 3분"
               and page.locator("#start-btn").bounding_box()["height"] >= 52
-              and cta_box["y"] + cta_box["height"] <= 800 and cta_box["y"] + cta_box["height"] >= 760
-              and page.evaluate("getComputedStyle(document.getElementById('home-cta')).position") == "fixed",
-              (cta_box, open_box))
-        page.evaluate("window.scrollTo(0, 900)")
-        page.wait_for_timeout(120)
-        cta_scrolled = page.locator("#home-cta").bounding_box()
-        check("v17.0 home: sticky CTA stays in the viewport while scrolled (single primary button)",
-              cta_scrolled["y"] + cta_scrolled["height"] <= 800 and cta_scrolled["y"] >= 600
-              and page.locator("#home-cta .btn").count() == 1,
-              cta_scrolled)
+              and page.evaluate("getComputedStyle(document.getElementById('home-cta')).position") == "static"
+              and cta_box["y"] >= qs_box_d["y"] + qs_box_d["height"] - 1 and cta_box["y"] > 800,
+              (cta_box, open_box, qs_box_d))
+        cover = page.evaluate("""() => {
+          const res = {};
+          for (const id of ["sim-link", "board-btn", "court-btn"]) {
+            const el = document.getElementById(id);
+            if (!el) { res[id] = "missing"; continue; }
+            el.scrollIntoView({ block: "center", behavior: "instant" });
+            const r = el.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            res[id] = !!hit && (hit === el || el.contains(hit));
+          }
+          const cta = document.getElementById("home-cta");
+          res.ctaPosition = getComputedStyle(cta).position;
+          return res;
+        }""")
+        check("v17.0.1 desktop: quickstart button row (#sim-link, #board-btn, #court-btn) is fully clickable — no sticky CTA covers it (document.elementFromPoint hits each button)",
+              all(cover[k] is True for k in ("sim-link", "board-btn", "court-btn")) and cover["ctaPosition"] == "static", cover)
         page.evaluate("window.scrollTo(0, 0)")
         page.wait_for_timeout(120)
 
@@ -506,6 +522,20 @@ def main() -> int:
         check("v17.0 knock-cats: sits directly below the door button inside the numbers card, above the mini preview card",
               0 <= cat_box["y"] - (btn_box["y"] + btn_box["height"]) <= 40 and cat_box["y"] < qs_top,
               (btn_box, cat_box, qs_top))
+        # ---- v17.0.1 데이터 새 쓰임 + GenRank 연결: 숫자 카드 3스탯·파생 훅·미니 미리보기 원본 링크
+        stat_links = page.locator("#home-stats a.stat-link")
+        check("v17.0.1 hero stats: all 3 big numbers are clickable GenRank.com original links (0개·r 23.9 → sleep category, 484조합 → methodology) + derived hook + mini preview source link",
+              stat_links.count() == 3
+              and stat_links.nth(0).get_attribute("href") == "https://www.genrank.com/ko-kr/c/products-health-sleep"
+              and stat_links.nth(1).get_attribute("href") == "https://www.genrank.com/ko-kr/c/products-health-sleep"
+              and stat_links.nth(2).get_attribute("href") == "https://www.genrank.com/methodology?hl=ko"
+              and all(stat_links.nth(i).get_attribute("target") == "_blank" for i in range(3))
+              and "GenRank.com 원본은 카테고리별 순위뿐" in page.inner_text("#derived-hook")
+              and "65,536개 답 조합" in page.inner_text("#derived-hook") and "484조합" in page.inner_text("#derived-hook")
+              and page.locator("#derived-hook a[href='#derived']").count() == 1
+              and page.locator("#quickstart #qs-src").get_attribute("href") == "https://www.genrank.com/ko-kr/c/products-health-sleep"
+              and "GenRank.com 원본" in page.inner_text("#qs-src")
+              and "GenRank.com 원본" in page.inner_text("#knock-foot"))
 
         # ---- v16.3 10초 방 침범 시뮬레이터
         check("sim: 6 intrusion chips with Korean labels",
@@ -944,6 +974,17 @@ def main() -> int:
               and rc_box.get_attribute("data-weighted-score") == "42"
               and "가중치 미적용(단순 평균)" in rc_txt and "1~3순위 수면 · 소음 · 손님·귀가" in rc_txt
               and "1~3순위 수면 · 빨래·쓰레기 · 소음" in rc_txt, rc_txt)
+        s2c = rpage.inner_text("#slide-2")
+        s2_links = rpage.locator("#slide-2 a[href^='https://www.genrank.com/']")
+        check("v17.0.1 result slide 2: contrast block (originals have only weekly ranks → 6-surface cross → 484조합(0.7%) reversal) + per-weight GenRank.com original links + 484 check-table link",
+              rpage.locator("#slide-2 #slide2-contrast").count() == 1
+              and "GenRank.com 원본에는 카테고리별 주간 순위만 있지만" in s2c
+              and "484조합(0.7%)" in s2c and "65,535개 답 조합 중" in s2c
+              and rpage.locator("#slide-2 #slide2-contrast a[href='#derived']").count() == 1
+              and rpage.locator("#slide-2 #slide2-src a.num-src").count() == 3 and s2_links.count() == 3
+              and all(s2_links.nth(i).get_attribute("href").startswith("https://www.genrank.com/ko-kr/c/") for i in range(s2_links.count()))
+              and "이 답의 실측 가중 w:" in rpage.inner_text("#slide2-src")
+              and "수면 w 0.739" in rpage.inner_text("#slide2-src"), (s2c[:120], s2_links.count()))
         check("v16.7 result: derived note names what changed (빨래·쓰레기 4위→2위, 손님·귀가 3위→4위) with measured w",
               "빨래·쓰레기 4위→2위" in rpage.inner_text("#derived-note")
               and "손님·귀가 3위→4위" in rpage.inner_text("#derived-note")
