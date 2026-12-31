@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static site builder for 「반씩 살기」 v16.3 (GenRank 개발 트랙 0249).
+"""Static site builder for 「반씩 살기」 v16.7 (GenRank 개발 트랙 0249).
 
 Builds dist/ from:
   data/snapshot.json   GenRank.com API v2 real measurements (6 life-conflict categories, week 2026-12-20,
@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import datetime as dt
 import html
+import itertools
 import json
 import re
 import urllib.parse
@@ -250,6 +251,120 @@ def compute_risk(snapshot: dict, content: dict) -> dict:
                                 "cat_name": None, "gr_url": None}
     return {"by_category": by_cat, "by_area": by_area, "avg_r": avg_r, "n_surfaces": n_surf,
             "surfaces": [s.get("name") for s in surfaces], "avg_w": round(0.5 + avg_r / 100, 4)}
+
+
+# ---------------------------------------------------------------- v16.7 cross-derived indices
+CAT_SHORT = {
+    "products-health-sleep": "수면 용품",
+    "products-home-cleaning": "세제·청소",
+    "services-food": "음식 배달",
+    "places-study-cafes": "스터디카페",
+    "software-entertainment-videostreaming": "스트리밍",
+    "products-home-air": "냉난방",
+}
+
+
+def _dist_vec(content: dict, a_arr: list, b_arr: list) -> list[int]:
+    out = []
+    for k, area in enumerate(content["areas"]):
+        ia = (a_arr[k] or 1) - 1
+        ib = (b_arr[k] or 1) - 1
+        axes = [o["axis"] for o in area["options"]]
+        mn, mx = min(axes), max(axes)
+        out.append(0 if mx == mn else _round_half_up(abs(axes[ia] - axes[ib]) / (mx - mn) * 100))
+    return out
+
+
+def compute_derived(snapshot: dict, content: dict, risk: dict) -> dict:
+    """v16.7 — cross-derived indices that no single GenRank page shows.
+
+    r = (split + vol + solo) / 3 * 100  →  w = 0.5 + r / 100, then compare the weighted result
+    with a plain average (all w = 1) on the same answers:
+      * the three sample roommates against the baseline answers
+      * all 4^8 = 65,536 answer combinations against the baseline answers
+    """
+    areas = content["areas"]
+    w = [risk["by_area"][a["id"]]["w"] for a in areas]
+    ids = [a["id"] for a in areas]
+    navs = [a["nav"] for a in areas]
+    wsum = sum(w)
+    base = content["baseline"]["answers"]
+
+    rows = []
+    for cat in snapshot["categories"]:
+        rc = risk["by_category"][cat["key"]]
+        rows.append({"key": cat["key"], "name": cat["name"], "short": CAT_SHORT.get(cat["key"], cat["name"]),
+                     "split": rc["split"], "vol": rc["vol"], "solo": rc["solo"], "r": rc["r"], "w": rc["w"],
+                     "gr_url": cat["gr_url"]})
+    rows.sort(key=lambda x: (-x["r"], x["key"]))
+
+    def compare(b_answers):
+        d = _dist_vec(content, base, b_answers)
+        plain_score = _round_half_up(sum(d) / len(d))
+        wei_score = _round_half_up(sum(d[i] * w[i] for i in range(len(d))) / wsum)
+        plain_order = sorted(range(len(d)), key=lambda i: (-d[i], i))
+        wei_order = sorted(range(len(d)), key=lambda i: (-d[i] * w[i], i))
+        return {"d": d, "plain_score": plain_score, "wei_score": wei_score,
+                "plain_top": [navs[i] for i in plain_order[:3]], "wei_top": [navs[i] for i in wei_order[:3]],
+                "plain_order": plain_order, "wei_order": wei_order}
+
+    presets = []
+    for p in content["presets"]:
+        c = compare(p["answers"])
+        moves = []
+        for pos, i in enumerate(c["wei_order"][:3]):
+            ppos = c["plain_order"].index(i)
+            if ppos != pos:
+                moves.append(f"{navs[i]} {ppos + 1}위→{pos + 1}위")
+        for pos, i in enumerate(c["plain_order"][:3]):
+            if i not in c["wei_order"][:3]:
+                wpos = c["wei_order"].index(i)
+                moves.append(f"{navs[i]} {pos + 1}위→{wpos + 1}위")
+        presets.append({"id": p["id"], "tag": p["tag"], "name": p["name"], "d": c["d"],
+                        "plain_score": c["plain_score"], "wei_score": c["wei_score"],
+                        "plain_top": c["plain_top"], "wei_top": c["wei_top"], "moves": moves,
+                        "same": c["plain_score"] == c["wei_score"] and c["plain_top"] == c["wei_top"]})
+
+    sleep_idx = ids.index("sleep") if "sleep" in ids else -1
+    n = 0
+    score_diff = top1_diff = top1_tie_diff = top3_set_diff = top3_order_diff = strict_rev = sleep_up = tie_top = 0
+    for pick in itertools.product((1, 2, 3, 4), repeat=len(areas)):
+        d = _dist_vec(content, base, list(pick))
+        if sum(d) == 0:
+            continue
+        n += 1
+        plain_score = _round_half_up(sum(d) / len(d))
+        wei_score = _round_half_up(sum(d[i] * w[i] for i in range(len(d))) / wsum)
+        plain_order = sorted(range(len(d)), key=lambda i: (-d[i], i))
+        wei_order = sorted(range(len(d)), key=lambda i: (-d[i] * w[i], i))
+        if plain_score != wei_score:
+            score_diff += 1
+        if plain_order[0] != wei_order[0]:
+            top1_diff += 1
+            if d[plain_order[0]] == d[wei_order[0]]:
+                top1_tie_diff += 1
+            if wei_order[0] == sleep_idx:
+                sleep_up += 1
+            if d[plain_order[0]] > d[wei_order[0]]:
+                strict_rev += 1
+        if set(plain_order[:3]) != set(wei_order[:3]):
+            top3_set_diff += 1
+        if plain_order[:3] != wei_order[:3]:
+            top3_order_diff += 1
+        if d.count(max(d)) > 1:
+            tie_top += 1
+
+    def pct(x):
+        return round(x / n * 100, 1) if n else 0.0
+
+    corpus = {"n": n, "combos": 4 ** len(areas), "score_diff": score_diff, "score_diff_pct": pct(score_diff),
+              "top1_diff": top1_diff, "top1_diff_pct": pct(top1_diff), "top1_tie_diff": top1_tie_diff,
+              "top1_tie_pct": pct(top1_tie_diff), "top3_set_diff": top3_set_diff, "top3_set_pct": pct(top3_set_diff),
+              "top3_order_diff": top3_order_diff, "top3_order_pct": pct(top3_order_diff), "strict_rev": strict_rev,
+              "strict_rev_pct": pct(strict_rev), "sleep_up": sleep_up, "tie_top": tie_top, "tie_top_pct": pct(tie_top)}
+    ex = compare([1, 2, 1, 1, 1, 1, 1, 2])
+    ex["answers"] = [1, 2, 1, 1, 1, 1, 1, 2]
+    return {"rows": rows, "presets": presets, "corpus": corpus, "example": ex, "n_areas": len(areas)}
 
 
 def compute_findings(snapshot: dict, risk: dict) -> list[dict]:
@@ -498,6 +613,20 @@ def compute_sim(content: dict, risk: dict, preset_id: str, fx_ids, mults: dict |
         else:
             r["summary"] = r["line"]
     top = sorted(rows, key=lambda r: (-r["hazard"], r["idx"]))[:3]
+    # v16.7 — 가중치 미적용(단순 평균) 비교: 같은 입력에서 w를 모두 1로 두고 점수·순위를 다시 계산
+    plain_sum = sum(it["dist"] for it in pair["items"])
+    plain_den = len(pair["items"])
+    plain_rows = [{"id": r["id"], "idx": r["idx"], "nav": r["nav"], "plain": r["dist"]} for r in rows]
+    plain_by_id = {r["id"]: r for r in plain_rows}
+    for ch, mult in active:
+        pr = plain_by_id.get(ch["area"])
+        if not pr:
+            continue
+        pr["plain"] += ch["c"] * mult
+        plain_sum += ch["c"] * mult
+        plain_den += 1
+    plain_score = _round_half_up(plain_sum / plain_den)
+    plain_top = sorted(plain_rows, key=lambda r: (-r["plain"], r["idx"]))[:3]
     hits = [c for c, _m in active if c["hits"]]
     if len(hits) == 0:
         tape_text = ""
@@ -506,7 +635,8 @@ def compute_sim(content: dict, risk: dict, preset_id: str, fx_ids, mults: dict |
     else:
         tape_text = f"침대 1 충돌 ×{len(hits)}"
     clauses = [{"id": c["id"], "label": c["label"], "clause": c["clause"], "mult": m} for c, m in active]
-    return {"score": score, "base_score": pair["score"], "band": band_for(score), "rows": rows, "top": top,
+    return {"score": score, "base_score": pair["score"], "plain_score": plain_score, "plain_top": plain_top,
+            "band": band_for(score), "rows": rows, "top": top,
             "hits": hits, "hitCount": len(hits), "tapeText": tape_text, "clauses": clauses,
             "active": [c["id"] for c, _m in active], "clauseCount": len(clauses),
             "riskNote": " · ".join(f"{t['nav']} w {t['w']:.2f}" for t in top),
@@ -972,6 +1102,7 @@ class Site:
         self.pages: list[dict] = []
         self.css = (SRC / "styles.css").read_text(encoding="utf-8")
         self.risk = compute_risk(snapshot, content)
+        self.derived = compute_derived(snapshot, content, self.risk)
         self.findings = compute_findings(snapshot, self.risk)
         self.court = compute_court(snapshot, content, self.risk)
         self.court_cases = {c["id"]: c for c in self.court["cases"]}
@@ -1035,6 +1166,7 @@ class Site:
       <a href="{prefix}index.html#start">3분 합의서</a>
       <a href="{prefix}index.html#findings">실측 발견</a>
       <a href="{prefix}index.html#week">측정 주</a>
+      <a href="{prefix}index.html#derived">교차 지표</a>
       <a href="{prefix}index.html#data">실측 카테고리</a>
       <a href="{prefix}guide/how-it-works.html">사용 안내</a>
     </nav>
@@ -1048,6 +1180,7 @@ class Site:
     <p class="foot-brand">반씩 살기 — 기숙사·자취 첫 입주 전날 밤, 둘이 3분 만에 쓰는 방 규칙 합의서</p>
     <p class="small">GenRank 실측 데이터: GenRank.com API v2 · 측정 주 {esc(self.week)} (제{esc(self.edition)}주) · 측정 방법 v{esc(self.method)} · <a href="{esc(method_url)}" target="_blank" rel="noopener">방법론</a> · 출처: GenRank.com</p>
     <p class="small">순위와 지수는 GenRank.com이 매주 측정한 값이고, 금액은 사용자가 직접 넣는 참고용 값이에요. 응답은 서버로 보내지 않고 링크에만 담겨요.</p>
+    <p class="small"><strong>주간 갱신</strong> 매주 월요일 03:00 KST · <code>scripts/fetch_snapshot.py</code> → <code>scripts/build_site.py</code> → <code>scripts/verify_site.py</code> · <code>.github/workflows/refresh-data.yml</code>(사본 <code>scripts/refresh-data.workflow.yml</code>) · 기준 측정 주 {esc(self.week)} · 다음 주 {esc(self.next_week)}</p>
     <p class="small"><a href="{prefix}guide/how-it-works.html">사용 안내와 개인정보</a> · <a href="{prefix}guide/trouble.html">안 될 때 화면에 나오는 말</a></p>
   </div>
 </footer>"""
@@ -1168,12 +1301,80 @@ class Site:
                 f'<tbody>{"".join(rows)}</tbody></table></div>'
                 f'<p class="small">4주 순위 변동 = 이번 주와 4주 전({esc(str(self.snapshot["categories"][0]["history_weeks"][0]))})의 순위 차이를 브랜드마다 20계단 상한으로 평균한 값. '
                 f'실측 위험 가중치 r = (화면 분열 + 4주 변동 + 단독 언급) ÷ 3, w = 0.5 + r ÷ 100.</p>'
-                f'<p class="small"><strong>갱신:</strong> 매주 월요일 03:00 KST(UTC 일요일 18:00)에 GitHub Actions '
-                f'<code>.github/workflows/refresh-data.yml</code>이 <code>python3 scripts/build_data.py --refresh</code> → '
-                f'<code>python3 scripts/build_site.py</code> → <code>python3 scripts/verify_site.py</code> 순서로 돌리고, '
+                f'<p class="small"><strong>주간 갱신:</strong> 매주 월요일 03:00 KST(UTC 일요일 18:00)에 GitHub Actions '
+                f'<code>.github/workflows/refresh-data.yml</code>(저장소 사본 <code>scripts/refresh-data.workflow.yml</code>)이 '
+                f'<code>python3 scripts/fetch_snapshot.py</code> → <code>python3 scripts/build_site.py</code> → '
+                f'<code>python3 scripts/verify_site.py</code> 순서로 돌리고, '
                 f'새 측정 주가 있으면 <code>data/snapshot.json</code>과 <code>dist/</code>를 커밋해 <code>deploy-pages.yml</code>이 배포합니다. '
+                f'기준 측정 주는 <strong>{esc(self.week)}</strong>, 다음 측정 주는 <strong>{esc(self.next_week)}</strong>이며, '
                 f'새 측정 주가 나오면 이 표와 싸움 위험 가중치, 1순위 후보가 다시 계산돼요.</p>'
                 f'</div></section>')
+
+    def _derived_html(self) -> str:
+        d = self.derived
+        ex = d["example"]
+        c = d["corpus"]
+        cat_rows = "".join(
+            f'<tr><th scope="row"><a href="c/{esc(r["key"])}.html">{esc(r["name"])}</a></th>'
+            f'<td>{r["split"]:.1f}</td><td>{r["vol"]:.1f}</td><td>{r["solo"]:.1f}</td>'
+            f'<td><strong>{r["r"]:.1f}</strong></td><td><strong>{r["w"]:.3f}</strong></td>'
+            f'<td><a class="src-link" href="{esc(r["gr_url"])}" target="_blank" rel="noopener">GenRank.com ↗</a></td></tr>'
+            for r in d["rows"]
+        )
+        preset_rows = []
+        for p in d["presets"]:
+            diff = p["wei_score"] - p["plain_score"]
+            diff_txt = f"{diff:+d}" if diff else "0"
+            change = "점수·순위 같음" if p["same"] else esc(", ".join(p["moves"]))
+            preset_rows.append(
+                f'<tr><th scope="row">{esc(p["name"])}</th>'
+                f'<td>{p["plain_score"]}</td><td><strong>{p["wei_score"]}</strong> ({diff_txt})</td>'
+                f'<td>{esc(" · ".join(p["plain_top"]))}</td>'
+                f'<td><strong>{esc(" · ".join(p["wei_top"]))}</strong></td>'
+                f'<td>{change}</td></tr>'
+            )
+        diff_ex = ex["wei_score"] - ex["plain_score"]
+        diff_ex_txt = f"{diff_ex:+d}" if diff_ex else "0"
+        return (
+            f'<section class="block" id="derived"><div class="wrap">'
+            f'<p class="kicker">교차 파생 지표 · 6개 화면을 가로질러 새로 계산</p>'
+            f'<h2>GenRank 개별 페이지에는 없는 생활 갈등 위험지수 r → 합의 가중치 w</h2>'
+            f'<p class="lead">GenRank.com의 개별 카테고리 페이지는 주간 순위·지수·질문을 카테고리 하나씩 보여 줍니다. '
+            f'이 사이트는 6개 화면({" · ".join(esc(s) for s in self.surfaces)})의 4주 화면별 언급 표와 5주 순위 추이를 '
+            f'<strong>서로 교차</strong>시켜 카테고리마다 하나의 숫자로 다시 계산합니다.</p>'
+            f'<p class="derived-formula"><strong>화면 분열 split</strong> = 1 − (상위 8개 브랜드의 평균 화면 커버리지 ÷ {self.risk["n_surfaces"]}) · '
+            f'<strong>4주 변동 vol</strong> = 평균(min(|이번 주 순위 − 4주 전 순위|, 20)) ÷ 20 · '
+            f'<strong>단독 언급 solo</strong> = (1개 화면에서만 언급된 상위 8개 브랜드 수) ÷ 8<br>'
+            f'<strong>생활 갈등 위험지수 r = (split + vol + solo) ÷ 3 × 100</strong> → '
+            f'<strong>합의 가중치 w = 0.5 + r ÷ 100</strong> (0.500 ~ 1.500)</p>'
+            f'<div class="table-wrap"><table class="rank-table derived-table">'
+            f'<thead><tr><th>카테고리</th><th>화면 분열</th><th>4주 변동</th><th>단독 언급</th><th>생활 갈등 위험지수 r</th><th>합의 가중치 w</th><th>원본</th></tr></thead>'
+            f'<tbody>{cat_rows}</tbody></table></div>'
+            f'<h3>가중치 미적용(단순 평균) vs 실측 가중 w — 실제 2인 응답 3쌍</h3>'
+            f'<p class="small">기준 답은 첫 화면의 기본 응답 [2,2,2,2,2,2,2,2], 상대는 샘플 룸메 3명입니다. '
+            f'가중치 미적용은 모든 w를 1로 두고 같은 식으로 다시 계산한 값이에요.</p>'
+            f'<div class="table-wrap"><table class="rank-table derived-table">'
+            f'<thead><tr><th>샘플 룸메</th><th>단순 평균 점수</th><th>실측 가중 점수 (차이)</th><th>단순 평균 1~3순위</th><th>실측 가중 1~3순위</th><th>달라진 점</th></tr></thead>'
+            f'<tbody>{"".join(preset_rows)}</tbody></table></div>'
+            f'<p class="derived-example"><strong>실제 예 — 단순 평균 1순위가 실측 가중에서 바뀌는 답</strong><br>'
+            f'기준 답 [2,2,2,2,2,2,2,2] vs [{esc(",".join(str(x) for x in ex["answers"]))}] → 답 차이 '
+            f'[{esc(", ".join(str(x) for x in ex["d"]))}]. '
+            f'단순 평균 <strong>{ex["plain_score"]}점</strong> · 1~3순위 {esc(" · ".join(ex["plain_top"]))} → '
+            f'실측 가중 <strong>{ex["wei_score"]}점</strong> ({diff_ex_txt}) · 1~3순위 {esc(" · ".join(ex["wei_top"]))}. '
+            f'수면은 답 차이 29로 33인 영역들보다 작지만, 수면 용품 w 0.739가 가장 커서 실측 가중 1순위로 올라옵니다.</p>'
+            f'<p class="small"><strong>전체 답 조합 검산</strong> — 4^{d["n_areas"]} = {c["combos"]:,}개 조합(차이 0인 1개 제외 → {c["n"]:,}개)을 모두 계산하면: '
+            f'점수가 달라지는 조합 <strong>{c["score_diff"]:,}개({c["score_diff_pct"]}%)</strong> · '
+            f'1순위가 달라지는 조합 <strong>{c["top1_diff"]:,}개({c["top1_diff_pct"]}%)</strong> '
+            f'(그중 {c["top1_tie_diff"]:,}개는 단순 평균에서 동률이던 1순위가 실측 w로 갈린 경우) · '
+            f'1~3순위 구성이 달라지는 조합 <strong>{c["top3_set_diff"]:,}개({c["top3_set_pct"]}%)</strong> · '
+            f'순서까지 달라지는 조합 {c["top3_order_diff"]:,}개({c["top3_order_pct"]}%) · '
+            f'단순 평균 1순위의 답 차이가 더 컸는데도 실측 가중에서 1순위가 바뀐 조합 {c["strict_rev"]:,}개({c["strict_rev_pct"]}%) — '
+            f'모두 수면이 1순위로 올라온 경우입니다.</p>'
+            f'<p class="small">GenRank 실측은 가중치 w와 원천 지표(순위·지수·화면별 언급)이며, 시뮬레이터의 거리·방해 시간은 표시용 도면 추정치예요. '
+            f'계산 코드: <code>scripts/build_site.py</code>의 <code>compute_risk()</code>·<code>compute_derived()</code>, '
+            f'<code>src/app.js</code>의 <code>computePair()</code>·<code>computeSim()</code>.</p>'
+            f'</div></section>'
+        )
 
     def _data_html(self) -> str:
         blocks = []
@@ -1242,6 +1443,8 @@ class Site:
              "이 브라우저에서는 판결 장부를 저장할 수 없어요. 영수증 PNG는 그대로 저장할 수 있어요."),
             ("단톡방 문구 복사 실패(클립보드 차단)",
              "복사가 안 됐어요. 아래 문구를 길게 눌러 직접 복사해 주세요."),
+            ("localStorage 지난 기록 손상 (v16.7)",
+             "지난 방문 기록을 읽을 수 없어 새로 저장할게요. 이번 방문 점수는 그대로 계산돼요."),
         ]
         trs = "".join(f'<tr><td>{esc(a)}</td><td>{esc(b)}</td></tr>' for a, b in rows)
         return (f'<section class="block" id="trouble"><div class="wrap">'
@@ -1483,6 +1686,15 @@ class Site:
             else:
                 hero_risk_parts.append(esc(t_txt))
         hero_risk_html = " · ".join(hero_risk_parts)
+        plain_names = " · ".join(t["nav"] for t in sim["plain_top"])
+        w_names = " · ".join(t["nav"] for t in sim["top"])
+        hero_derived = (f'<strong>가중치 미적용(단순 평균)</strong> {sim["plain_score"]}점 · {esc(plain_names)} → '
+                        f'<strong>실측 가중 w</strong> {sim["score"]}점 · {esc(w_names)}')
+        if [t["id"] for t in sim["plain_top"]] != [t["id"] for t in sim["top"]]:
+            moved = [f'{t["nav"]} {i + 1}순위' for i, t in enumerate(sim["top"])
+                     if i >= len(sim["plain_top"]) or sim["plain_top"][i]["id"] != t["id"]]
+            if moved:
+                hero_derived += " — 실측 가중에서 " + esc(", ".join(moved)) + "로 바뀜"
         hero_ids = [r["id"] for r in sim["top"]]
         plan = floor_plan_svg(hero_ids, with_fx=True, on_fx=sim["active"], tape_text=sim["tapeText"],
                               invaded=sim["hitCount"] > 0, hit_fx=[c["id"] for c in sim["hits"]])
@@ -1527,6 +1739,9 @@ class Site:
                      "previousWeek": self.snapshot.get("previous_week") or "",
                      "nextWeek": self.next_week,
                      "snapshotUrl": "data/snapshot.json", "basePath": self.base_path},
+            "derived": {"corpus": self.derived["corpus"], "presets": [
+                {"id": p["id"], "plain_score": p["plain_score"], "wei_score": p["wei_score"],
+                 "plain_top": p["plain_top"], "wei_top": p["wei_top"]} for p in self.derived["presets"]]},
         }
         inline = json.dumps(app_state, ensure_ascii=False).replace("</", "<\\/")
         return f"""<div id="home-view">
@@ -1563,6 +1778,7 @@ class Site:
         <p class="hero-sim-note" id="hero-sim-note">기본 <strong id="hero-base-score">{sim["base_score"]}</strong> · 침범 <span id="hero-active-count">{len(sim["active"])}</span>개 켬 → <strong id="hero-sim-score">{sim["score"]}</strong> · 침대 1에 닿은 침범 <span id="hero-hit-bed">{sim["hitCount"]}</span>곳</p>
         <ol class="hero-summary" id="hero-summary">{hero_summary}</ol>
         <p class="hero-sense-note" id="hero-sense-note">거리·방해 시간은 표시용 도면 눈금(1칸 = 1cm, 방 안쪽 3.9m × 2.8m 가정)에서 잰 추정치와 가정 예시예요. GenRank 실측은 가중치 w뿐이에요.</p>
+        <p class="hero-derived" id="hero-derived-compare" aria-live="polite">{hero_derived}</p>
         <p class="hero-open"><a class="btn btn-primary" id="agree-open" href="#demo={esc(hero_preset["id"])}">이 룸메와 합의서 열기</a></p>
       </div>
       {quick_html}
@@ -1586,6 +1802,8 @@ class Site:
 {self._findings_html()}
 
 {self._week_html()}
+
+{self._derived_html()}
 
 {self._data_html()}
 
@@ -1952,8 +2170,8 @@ class Site:
     <section>
       <h2>0. 첫 화면 10초 방 침범 시뮬레이터</h2>
       <p>텍스트 질문 8개를 풀기 전에, 첫 화면의 방 평면도 SVG에서 생활 침범 칩 6개(새벽 2시 치킨 · 주말 아침 청소기 · 새벽 스탠드 · 친구 3명 외박 · 창문 닫고 라면 · 이어폰 안 낀 영상)를 눌러 보세요. 칩을 켜면 배달 상자와 냄새 물결, 소음 동심원, 조명 부채꼴, 인원 마커, 습기 확산과 환기 경고선, 침대 2에서 침대 1로 가는 음파 호가 평면도 위에 바로 겹쳐요.</p>
-      <p>침범이 침대 1에 닿으면 그 구역에 살짝 기울어진 붉은 주의 테이프(조명 충돌 · 소음 충돌 · 냄새 충돌 · 침대 1 충돌 ×N)가 붙고, 싸움 위험 지수 · 칼돌 3구역 요약 · 추천 합의 조항이 즉시 바뀌어요. 침범은 8개 영역과 같은 식으로 <strong>침범 강도 c × 실측 위험 가중치 w</strong>를 더하는 추가 갈등 항목이에요. 침범 강도 c(0~100)는 질문 답처럼 우리 방 기준 입력값이고, GenRank 실측은 가중치 w에만 쓰여요.</p>
-      <p class="small">계산식: 싸움 위험 지수 = round( (Σ d_i·w_i + Σ c_j·w_j) ÷ (Σ w_i + Σ w_j) ) · 수 6개 칩·샘플 룸메 3종과 함께 동작해요.</p>
+      <p>침범이 침대 1에 닿으면 그 구역에 살짝 기울어진 붉은 주의 테이프(조명 충돌 · 소음 충돌 · 냄새 충돌 · 침대 1 충돌 ×N)가 붙고, 싸움 위험 지수 · 충돌 3구역 요약 · 추천 합의 조항이 즉시 바뀌어요. 침범은 8개 영역과 같은 식으로 <strong>침범 강도 c × 실측 위험 가중치 w</strong>를 더하는 추가 갈등 항목이에요. 침범 강도 c(0~100)는 질문 답처럼 우리 방 기준 입력값이고, GenRank 실측은 가중치 w에만 쓰여요.</p>
+      <p class="small">계산식: 싸움 위험 지수 = round( (Σ d_i·w_i + Σ c_j·w_j) ÷ (Σ w_i + Σ w_j) ) · 수 6개 칩·샘플 룸메 3종과 함께 동작해요. 요약 아래에는 <strong>가중치 미적용(단순 평균)</strong> 점수와 1~3순위를 나란히 적어, 실측 가중 w가 순위를 어떻게 바꾸는지 바로 보여 줘요.</p>
     </section>
 
     <section>
@@ -1977,6 +2195,8 @@ class Site:
         <li>서명란 있는 방 규칙 합의서 PNG 저장</li>
         <li>매주 청소·쓰레기 당번 캘린더 파일(.ics) 저장</li>
         <li>1개월 뒤 재점검 알림(.ics) 저장</li>
+        <li><strong>매주 월요일 아침 반복되는 주간 재점검 리마인더(.ics, RRULE:FREQ=WEEKLY)</strong> 저장</li>
+        <li>결과 화면의 <strong>가중치 미적용(단순 평균) vs 실측 가중 w</strong> 비교 — 같은 답에서 두 계산의 점수와 1~3순위가 어떻게 다른지 나란히 보여 줘요</li>
         <li>이번 달 당번·규칙 체크판 (이 기기의 저장소에 저장)</li>
       </ul>
     </section>
@@ -2007,7 +2227,13 @@ class Site:
         <li>실측 위험 가중치 r = (화면 분열 + 4주 변동 + 단독 언급) ÷ 3 × 100, w = 0.5 + r ÷ 100 (0.500 ~ 1.500).</li>
         <li>싸움 위험 지수 = round( Σ 두 사람 답 차이 dᵢ × wᵢ ÷ Σ wᵢ ). 부딪히는 3곳은 dᵢ × wᵢ 가 큰 순서예요.</li>
       </ol>
-      <p>연결된 측정 카테고리가 없는 영역(공용 물건 예산)은 6개 카테고리 평균 r을 씁니다. 카테고리별 r·화면 분열·4주 변동·단독 언급 숫자는 <a href="../index.html#week">첫 화면의 측정 주 표</a>에, 실제 계산 코드는 <code>scripts/build_site.py</code>의 <code>compute_risk()</code>와 <code>src/app.js</code>의 <code>computePair()</code>에 있어요.</p>
+      <p>연결된 측정 카테고리가 없는 영역(공용 물건 예산)은 6개 카테고리 평균 r을 씁니다. 카테고리별 r·화면 분열·4주 변동·단독 언급 숫자는 <a href="../index.html#week">첫 화면의 측정 주 표</a>와 <a href="../index.html#derived">교차 파생 지표</a> 절에, 실제 계산 코드는 <code>scripts/build_site.py</code>의 <code>compute_risk()</code>·<code>compute_derived()</code>와 <code>src/app.js</code>의 <code>computePair()</code>에 있어요.</p>
+    </section>
+
+    <section>
+      <h2>다시 찾아오는 구조 — 주간 재점검과 재방문 비교</h2>
+      <p>결과 화면의 다음 행동 영역과 이번 달 체크판에는 <strong>주간 재점검 리마인더 .ics</strong> 버튼이 있어요. 매주 월요일 08:00(KST)에 반복되는 캘린더 일정(<code>RRULE:FREQ=WEEKLY;BYDAY=MO</code>)으로 저장되고, 설명에 합의서 다시 보기 링크가 들어 있어요. 지난번에 본 점수·1순위는 이 기기의 <code>localStorage</code>(<code>banssik.v16.last</code>)에 저장되고, 다음에 첫 화면이나 결과 화면을 열면 지난번 점수 → 지금 점수 (+차이)와 1순위 변화를 한 줄로 보여 줘요.</p>
+      <p>GenRank.com 새 측정 주는 월요일 새벽에 완료되고, 이 사이트는 매주 월요일 03:00 KST에 <code>scripts/fetch_snapshot.py</code> → <code>scripts/build_site.py</code> → <code>scripts/verify_site.py</code> 순서로 스냅샷과 사이트를 다시 계산해요(<code>.github/workflows/refresh-data.yml</code>, 저장소 사본 <code>scripts/refresh-data.workflow.yml</code>).</p>
     </section>
 
     <section>
@@ -2073,6 +2299,9 @@ class Site:
             ("클립보드 복사 차단",
              "복사가 안 됐어요. 아래 문구를 길게 눌러 직접 복사해 주세요.",
              "copyChatText() — src/app.js", "navigator.clipboard가 없거나 거부되면 같은 문구를 읽기 전용 입력칸(#chat-fallback / #court-chat-fallback)에 채워 직접 복사할 수 있게 해요."),
+            ("localStorage 지난 기록 손상 (v16.7)",
+             "지난 방문 기록을 읽을 수 없어 새로 저장할게요. 이번 방문 점수는 그대로 계산돼요.",
+             "readLast() — src/app.js", "재방문 비교용 키(banssik.v16.last)의 JSON이 깨졌으면 그 키만 지우고 이 안내를 보여 준 뒤, 이번 방문 기록을 새로 저장해요."),
         ]
         trs = "".join(
             f"<tr><td><strong>{esc(a)}</strong></td><td>{esc(b)}</td><td><code>{esc(c)}</code></td><td>{esc(d)}</td></tr>"

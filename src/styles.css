@@ -735,6 +735,21 @@ details.faq p { margin: 8px 0 0 16px; font-size: 15px; color: var(--muted); }
 .chat-fallback { display: block; width: 100%; min-height: 120px; margin-top: 8px; padding: 8px 10px; border: 1.5px solid var(--ink); border-radius: 0; background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; line-height: 1.5; }
 .chat-fallback[hidden] { display: none; }
 
+/* ---------- v16.7 — 교차 파생 지표(단순 평균 vs 실측 가중 w) · 주간 재점검 리마인더 · 재방문 비교 ---------- */
+.hero-derived { margin: 6px 0 8px; padding-top: 6px; border-top: 1px solid var(--hair); font-size: 12.5px; line-height: 1.5; color: var(--ink); }
+.derived-compare { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--hair-strong); }
+.derived-line { margin: 0 0 4px; font-size: 13.5px; line-height: 1.5; color: var(--ink); }
+.derived-note { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.derived-formula { margin: 8px 0 12px; padding: 10px 12px; border-left: 3px solid var(--ink); background: var(--paper-2); font-size: 13.5px; line-height: 1.65; color: var(--ink); }
+.derived-table { min-width: 640px; }
+.derived-table th, .derived-table td { font-size: 13px; }
+.derived-example { margin: 10px 0 0; padding: 10px 12px; border: 1px solid var(--hair-strong); background: var(--paper); font-size: 13.5px; line-height: 1.6; }
+.weekly-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 0; }
+.weekly-row .btn { min-height: 44px; }
+.weekly-note { color: var(--muted); }
+.revisit-delta { font-weight: 700; color: var(--ink); }
+.last-delta { font-size: 13.5px; }
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
 }

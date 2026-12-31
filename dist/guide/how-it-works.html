@@ -762,6 +762,21 @@ details.faq p { margin: 8px 0 0 16px; font-size: 15px; color: var(--muted); }
 .chat-fallback { display: block; width: 100%; min-height: 120px; margin-top: 8px; padding: 8px 10px; border: 1.5px solid var(--ink); border-radius: 0; background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; line-height: 1.5; }
 .chat-fallback[hidden] { display: none; }
 
+/* ---------- v16.7 — 교차 파생 지표(단순 평균 vs 실측 가중 w) · 주간 재점검 리마인더 · 재방문 비교 ---------- */
+.hero-derived { margin: 6px 0 8px; padding-top: 6px; border-top: 1px solid var(--hair); font-size: 12.5px; line-height: 1.5; color: var(--ink); }
+.derived-compare { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--hair-strong); }
+.derived-line { margin: 0 0 4px; font-size: 13.5px; line-height: 1.5; color: var(--ink); }
+.derived-note { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.derived-formula { margin: 8px 0 12px; padding: 10px 12px; border-left: 3px solid var(--ink); background: var(--paper-2); font-size: 13.5px; line-height: 1.65; color: var(--ink); }
+.derived-table { min-width: 640px; }
+.derived-table th, .derived-table td { font-size: 13px; }
+.derived-example { margin: 10px 0 0; padding: 10px 12px; border: 1px solid var(--hair-strong); background: var(--paper); font-size: 13.5px; line-height: 1.6; }
+.weekly-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 0; }
+.weekly-row .btn { min-height: 44px; }
+.weekly-note { color: var(--muted); }
+.revisit-delta { font-weight: 700; color: var(--ink); }
+.last-delta { font-size: 13.5px; }
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
 }
@@ -777,6 +792,7 @@ details.faq p { margin: 8px 0 0 16px; font-size: 15px; color: var(--muted); }
       <a href="../index.html#start">3분 합의서</a>
       <a href="../index.html#findings">실측 발견</a>
       <a href="../index.html#week">측정 주</a>
+      <a href="../index.html#derived">교차 지표</a>
       <a href="../index.html#data">실측 카테고리</a>
       <a href="../guide/how-it-works.html">사용 안내</a>
     </nav>
@@ -793,8 +809,8 @@ details.faq p { margin: 8px 0 0 16px; font-size: 15px; color: var(--muted); }
     <section>
       <h2>0. 첫 화면 10초 방 침범 시뮬레이터</h2>
       <p>텍스트 질문 8개를 풀기 전에, 첫 화면의 방 평면도 SVG에서 생활 침범 칩 6개(새벽 2시 치킨 · 주말 아침 청소기 · 새벽 스탠드 · 친구 3명 외박 · 창문 닫고 라면 · 이어폰 안 낀 영상)를 눌러 보세요. 칩을 켜면 배달 상자와 냄새 물결, 소음 동심원, 조명 부채꼴, 인원 마커, 습기 확산과 환기 경고선, 침대 2에서 침대 1로 가는 음파 호가 평면도 위에 바로 겹쳐요.</p>
-      <p>침범이 침대 1에 닿으면 그 구역에 살짝 기울어진 붉은 주의 테이프(조명 충돌 · 소음 충돌 · 냄새 충돌 · 침대 1 충돌 ×N)가 붙고, 싸움 위험 지수 · 칼돌 3구역 요약 · 추천 합의 조항이 즉시 바뀌어요. 침범은 8개 영역과 같은 식으로 <strong>침범 강도 c × 실측 위험 가중치 w</strong>를 더하는 추가 갈등 항목이에요. 침범 강도 c(0~100)는 질문 답처럼 우리 방 기준 입력값이고, GenRank 실측은 가중치 w에만 쓰여요.</p>
-      <p class="small">계산식: 싸움 위험 지수 = round( (Σ d_i·w_i + Σ c_j·w_j) ÷ (Σ w_i + Σ w_j) ) · 수 6개 칩·샘플 룸메 3종과 함께 동작해요.</p>
+      <p>침범이 침대 1에 닿으면 그 구역에 살짝 기울어진 붉은 주의 테이프(조명 충돌 · 소음 충돌 · 냄새 충돌 · 침대 1 충돌 ×N)가 붙고, 싸움 위험 지수 · 충돌 3구역 요약 · 추천 합의 조항이 즉시 바뀌어요. 침범은 8개 영역과 같은 식으로 <strong>침범 강도 c × 실측 위험 가중치 w</strong>를 더하는 추가 갈등 항목이에요. 침범 강도 c(0~100)는 질문 답처럼 우리 방 기준 입력값이고, GenRank 실측은 가중치 w에만 쓰여요.</p>
+      <p class="small">계산식: 싸움 위험 지수 = round( (Σ d_i·w_i + Σ c_j·w_j) ÷ (Σ w_i + Σ w_j) ) · 수 6개 칩·샘플 룸메 3종과 함께 동작해요. 요약 아래에는 <strong>가중치 미적용(단순 평균)</strong> 점수와 1~3순위를 나란히 적어, 실측 가중 w가 순위를 어떻게 바꾸는지 바로 보여 줘요.</p>
     </section>
 
     <section>
@@ -818,6 +834,8 @@ details.faq p { margin: 8px 0 0 16px; font-size: 15px; color: var(--muted); }
         <li>서명란 있는 방 규칙 합의서 PNG 저장</li>
         <li>매주 청소·쓰레기 당번 캘린더 파일(.ics) 저장</li>
         <li>1개월 뒤 재점검 알림(.ics) 저장</li>
+        <li><strong>매주 월요일 아침 반복되는 주간 재점검 리마인더(.ics, RRULE:FREQ=WEEKLY)</strong> 저장</li>
+        <li>결과 화면의 <strong>가중치 미적용(단순 평균) vs 실측 가중 w</strong> 비교 — 같은 답에서 두 계산의 점수와 1~3순위가 어떻게 다른지 나란히 보여 줘요</li>
         <li>이번 달 당번·규칙 체크판 (이 기기의 저장소에 저장)</li>
       </ul>
     </section>
@@ -848,7 +866,13 @@ details.faq p { margin: 8px 0 0 16px; font-size: 15px; color: var(--muted); }
         <li>실측 위험 가중치 r = (화면 분열 + 4주 변동 + 단독 언급) ÷ 3 × 100, w = 0.5 + r ÷ 100 (0.500 ~ 1.500).</li>
         <li>싸움 위험 지수 = round( Σ 두 사람 답 차이 dᵢ × wᵢ ÷ Σ wᵢ ). 부딪히는 3곳은 dᵢ × wᵢ 가 큰 순서예요.</li>
       </ol>
-      <p>연결된 측정 카테고리가 없는 영역(공용 물건 예산)은 6개 카테고리 평균 r을 씁니다. 카테고리별 r·화면 분열·4주 변동·단독 언급 숫자는 <a href="../index.html#week">첫 화면의 측정 주 표</a>에, 실제 계산 코드는 <code>scripts/build_site.py</code>의 <code>compute_risk()</code>와 <code>src/app.js</code>의 <code>computePair()</code>에 있어요.</p>
+      <p>연결된 측정 카테고리가 없는 영역(공용 물건 예산)은 6개 카테고리 평균 r을 씁니다. 카테고리별 r·화면 분열·4주 변동·단독 언급 숫자는 <a href="../index.html#week">첫 화면의 측정 주 표</a>와 <a href="../index.html#derived">교차 파생 지표</a> 절에, 실제 계산 코드는 <code>scripts/build_site.py</code>의 <code>compute_risk()</code>·<code>compute_derived()</code>와 <code>src/app.js</code>의 <code>computePair()</code>에 있어요.</p>
+    </section>
+
+    <section>
+      <h2>다시 찾아오는 구조 — 주간 재점검과 재방문 비교</h2>
+      <p>결과 화면의 다음 행동 영역과 이번 달 체크판에는 <strong>주간 재점검 리마인더 .ics</strong> 버튼이 있어요. 매주 월요일 08:00(KST)에 반복되는 캘린더 일정(<code>RRULE:FREQ=WEEKLY;BYDAY=MO</code>)으로 저장되고, 설명에 합의서 다시 보기 링크가 들어 있어요. 지난번에 본 점수·1순위는 이 기기의 <code>localStorage</code>(<code>banssik.v16.last</code>)에 저장되고, 다음에 첫 화면이나 결과 화면을 열면 지난번 점수 → 지금 점수 (+차이)와 1순위 변화를 한 줄로 보여 줘요.</p>
+      <p>GenRank.com 새 측정 주는 월요일 새벽에 완료되고, 이 사이트는 매주 월요일 03:00 KST에 <code>scripts/fetch_snapshot.py</code> → <code>scripts/build_site.py</code> → <code>scripts/verify_site.py</code> 순서로 스냅샷과 사이트를 다시 계산해요(<code>.github/workflows/refresh-data.yml</code>, 저장소 사본 <code>scripts/refresh-data.workflow.yml</code>).</p>
     </section>
 
     <section>
@@ -872,6 +896,7 @@ details.faq p { margin: 8px 0 0 16px; font-size: 15px; color: var(--muted); }
     <p class="foot-brand">반씩 살기 — 기숙사·자취 첫 입주 전날 밤, 둘이 3분 만에 쓰는 방 규칙 합의서</p>
     <p class="small">GenRank 실측 데이터: GenRank.com API v2 · 측정 주 2026-12-20 (제2026-52주) · 측정 방법 v7.2 · <a href="https://www.genrank.com/methodology?hl=ko" target="_blank" rel="noopener">방법론</a> · 출처: GenRank.com</p>
     <p class="small">순위와 지수는 GenRank.com이 매주 측정한 값이고, 금액은 사용자가 직접 넣는 참고용 값이에요. 응답은 서버로 보내지 않고 링크에만 담겨요.</p>
+    <p class="small"><strong>주간 갱신</strong> 매주 월요일 03:00 KST · <code>scripts/fetch_snapshot.py</code> → <code>scripts/build_site.py</code> → <code>scripts/verify_site.py</code> · <code>.github/workflows/refresh-data.yml</code>(사본 <code>scripts/refresh-data.workflow.yml</code>) · 기준 측정 주 2026-12-20 · 다음 주 2026-12-27</p>
     <p class="small"><a href="../guide/how-it-works.html">사용 안내와 개인정보</a> · <a href="../guide/trouble.html">안 될 때 화면에 나오는 말</a></p>
   </div>
 </footer>

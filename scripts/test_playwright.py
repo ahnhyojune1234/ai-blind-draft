@@ -206,8 +206,12 @@ def main() -> int:
     check("content: presets are 8 answers each of 1..4",
           all(len(p["answers"]) == 8 and all(1 <= x <= 4 for x in p["answers"]) for p in content["presets"]))
     app_src = (DIST / "assets" / "app.js").read_text(encoding="utf-8")
-    check("v16.6 document number: 합의서 문서 번호 uses 제 v16.6- (v16.5 removed)",
-          "var docNo = '제 v16.6-'" in app_src and "v16.5-" not in app_src)
+    check("v16.7 document number: 합의서 문서 번호 uses 제 v16.7- (v16.6-/v16.5- removed)",
+          "var docNo = '제 v16.7-'" in app_src and "v16.6-" not in app_src and "v16.5-" not in app_src)
+    check("v16.7 app.js: weekly reminder RRULE + last-visit record + derived compare functions present",
+          all(fn in app_src for fn in ["function buildWeeklyIcs", "RRULE:FREQ=WEEKLY;BYDAY=MO", "function saveWeeklyIcs",
+                                       "function readLast", "function writeLast", "banssik.v16.last",
+                                       "function derivedCompareHtml", "function heroDerivedHtml", "function derivedCompare"]))
     check("v16.6 content: every intrusion carries a plan-scale meter + sense unit (도면 추정 · 가정)",
           all(isinstance(i.get("meter"), (int, float)) and "도면 추정" in i.get("sense", "") and "가정" in i.get("sense", "")
               for i in content["intrusions"]))
@@ -294,6 +298,21 @@ def main() -> int:
               note_src.count() == 3
               and all(note_src.nth(i).get_attribute("href").startswith("https://www.genrank.com/ko-kr/c/") for i in range(3)))
 
+        # ---- v16.7 교차 파생 지표 — 홈 #derived + 시뮬레이터 비교 줄
+        der_txt = page.inner_text("#hero-derived-compare")
+        check("v16.7 home hero: unweighted(단순 평균) vs weighted compare line (51 → 51, top-3 수면·소음·손님·귀가 → 수면·소음·빨래·쓰레기)",
+              "가중치 미적용(단순 평균)" in der_txt and "51점" in der_txt
+              and "수면 · 소음 · 손님·귀가" in der_txt and "수면 · 소음 · 빨래·쓰레기" in der_txt
+              and "빨래·쓰레기 3순위" in der_txt, der_txt)
+        check("v16.7 home #derived: 6-category cross table + 3 sample comparisons + 4^8 corpus check + GenRank links",
+              page.locator("#derived .derived-table").count() == 2
+              and page.locator("#derived .derived-table").nth(0).locator("tbody tr").count() == 6
+              and page.locator("#derived .derived-table").nth(1).locator("tbody tr").count() == 3
+              and "44,111" in page.inner_text("#derived") and "16,166" in page.inner_text("#derived")
+              and "38,285" in page.inner_text("#derived") and "484" in page.inner_text("#derived")
+              and "65,535" in page.inner_text("#derived") and "단순 평균 1순위가 실측 가중에서 바뀌는 답" in page.inner_text("#derived")
+              and page.locator('#derived a[href^="https://www.genrank.com/ko-kr/c/"]').count() == 6)
+
         # ---- v16.6 도면 색 절제 — 무채색 기본 도면 + 침대 1에 닿은 활성 침범만 #b91c1c
         RED = "rgb(185, 28, 28)"
         plan_colors = page.evaluate("""() => {
@@ -349,10 +368,11 @@ def main() -> int:
         check("home: week tracker shows this week 2026-12-20 and next week 2026-12-27 + refresh workflow",
               "2026-12-20" in page.inner_text("#week") and "2026-12-27" in page.inner_text("#week")
               and "refresh-data.yml" in page.inner_text("#week"))
-        check("home: trouble table lists empty / slow / 8s timeout / link / court ledger / copy fallback states (11 rows)",
-              page.locator("#trouble tbody tr").count() == 11 and "1.2초" in page.inner_text("#trouble")
+        check("home: trouble table lists empty / slow / 8s timeout / link / court ledger / copy fallback / last-visit states (12 rows)",
+              page.locator("#trouble tbody tr").count() == 12 and "1.2초" in page.inner_text("#trouble")
               and "8초 타임아웃" in page.inner_text("#trouble") and "판결 장부" in page.inner_text("#trouble")
-              and "단톡방 문구 복사 실패" in page.inner_text("#trouble"))
+              and "단톡방 문구 복사 실패" in page.inner_text("#trouble")
+              and "지난 기록 손상" in page.inner_text("#trouble"))
         open_box = page.locator("#agree-open").bounding_box()
         score_box = page.locator("#hero-score").bounding_box()
         chips_box = page.locator("#hero-chips .chip-grid").bounding_box()
@@ -452,6 +472,10 @@ def main() -> int:
         check("v16.6 sense units: 새벽 2시 치킨 line adds 도면 추정 2.8m + 냄새로 15분 가정",
               "침대 1까지 2.8m(도면 추정) · 냄새로 다시 잠들기 15분 가정" in page.inner_text("#hero-summary")
               and page.locator("#hero-summary .sense-unit").count() == 3)
+        der_txt2 = page.inner_text("#hero-derived-compare")
+        check("v16.7 simulator: derived compare line follows chips (단순 평균 54점 → 실측 가중 55점, 같은 1~3순위)",
+              "가중치 미적용(단순 평균)" in der_txt2 and "54점" in der_txt2 and "55점" in der_txt2
+              and "수면 · 소음 · 야식·배달" in der_txt2 and der_txt2 != der_txt, der_txt2)
         page.click("#chip-chicken")
         page.wait_for_timeout(60)
         check("sim: toggling 치킨 off returns to 51 and ×2 tape",
@@ -829,6 +853,18 @@ def main() -> int:
               and "부딪히는 3곳: 수면, 빨래·쓰레기, 소음" in result_clip and "합의 1순위: 수면 → 템퍼" in result_clip
               and "측정 주 2026-12-20 · 출처: GenRank.com" in result_clip and "#me=v1." in result_clip,
               (result_clip[:200], rpage.inner_text("#copy-chat-msg")))
+        # ---- v16.7 결과 화면 교차 비교 — 단순 평균 vs 실측 가중
+        rc_box = rpage.locator("#derived-compare")
+        rc_txt = rpage.inner_text("#derived-compare")
+        check("v16.7 result: unweighted(단순 평균) 42 vs weighted 42 compare block sits in the verdict header",
+              rc_box.count() == 1 and rc_box.get_attribute("data-plain-score") == "42"
+              and rc_box.get_attribute("data-weighted-score") == "42"
+              and "가중치 미적용(단순 평균)" in rc_txt and "1~3순위 수면 · 소음 · 손님·귀가" in rc_txt
+              and "1~3순위 수면 · 빨래·쓰레기 · 소음" in rc_txt, rc_txt)
+        check("v16.7 result: derived note names what changed (빨래·쓰레기 4위→2위, 손님·귀가 3위→4위) with measured w",
+              "빨래·쓰레기 4위→2위" in rpage.inner_text("#derived-note")
+              and "손님·귀가 3위→4위" in rpage.inner_text("#derived-note")
+              and "0.739" in rpage.inner_text("#derived-note"), rpage.inner_text("#derived-note"))
         sleep_cand_names = [rpage.locator('#area-sleep .cand-name').nth(i).inner_text().strip() for i in range(3)]
         sleep_cat = next(c for c in snap["categories"] if c["key"] == "products-health-sleep")
         check("result: sleep candidates = GenRank 수면 용품 top 3",
@@ -936,6 +972,34 @@ def main() -> int:
               "r 23.9" in lights_text and "2026-12-20" in lights_text and "효준" in lights_text and "수면" in lights_text)
         check("lights ICS: save message names 밤 10시 55분", "밤 10시 55분" in rpage.inner_text("#save-msg"))
 
+        # ---- v16.7 주간 재점검 리마인더 ICS (RRULE:FREQ=WEEKLY;BYDAY=MO) — 결과 #next-steps
+        check("v16.7 result: 주간 재점검 리마인더 .ics button sits inside #next-steps and is ≥ 44px",
+              rpage.locator("#next-steps #save-ics-weekly").count() == 1
+              and "주간 재점검 리마인더" in rpage.inner_text("#save-ics-weekly")
+              and rpage.locator("#save-ics-weekly").bounding_box()["height"] >= 44
+              and "RRULE:FREQ=WEEKLY" in rpage.inner_text("#weekly-row"))
+        with rpage.expect_download(timeout=8000) as dli:
+            rpage.click("#save-ics-weekly")
+        weekly_dl = dli.value
+        check("weekly ICS: filename is 반씩살기-주간-재점검-리마인더.ics",
+              weekly_dl.suggested_filename == "반씩살기-주간-재점검-리마인더.ics", weekly_dl.suggested_filename)
+        weekly_text = Path(weekly_dl.path()).read_bytes().decode("utf-8")
+        check("weekly ICS: 1 VEVENT with RRULE:FREQ=WEEKLY;BYDAY=MO, Monday 08:00 KST, CRLF, VTIMEZONE",
+              weekly_text.startswith("BEGIN:VCALENDAR\r\n") and weekly_text.endswith("END:VCALENDAR\r\n")
+              and weekly_text.count("BEGIN:VEVENT") == 1
+              and "RRULE:FREQ=WEEKLY;BYDAY=MO" in weekly_text
+              and "DTSTART;TZID=Asia/Seoul:" in weekly_text and "T080000" in weekly_text
+              and "BEGIN:VTIMEZONE" in weekly_text and "X-WR-CALNAME:반씩 살기 — 주간 재점검 리마인더" in weekly_text,
+              weekly_text)
+        weekly_unfolded = weekly_text.replace("\r\n ", "")
+        check("weekly ICS: summary names both people + description links the agreement and weekly Monday 03:00 KST refresh",
+              "SUMMARY:반씩 살기 — 주간 방 규칙 재점검 (효준 · 민재)" in weekly_unfolded
+              and "#me=v1." in weekly_unfolded and "&b=v1." in weekly_unfolded
+              and "매주 월요일 03:00 KST" in weekly_unfolded and "GenRank.com" in weekly_unfolded, weekly_unfolded)
+        check("weekly ICS: save message names 주간 재점검 리마인더",
+              "주간 재점검 리마인더" in rpage.inner_text("#save-msg") and "매주 월요일" in rpage.inner_text("#save-msg"),
+              rpage.inner_text("#save-msg"))
+
         # ---- save board → open board → checks → reload persistence → reset
         rpage.click("#save-board")
         rpage.wait_for_selector("#open-board-link", timeout=4000)
@@ -955,6 +1019,14 @@ def main() -> int:
         check("board: save-msg element exists", rpage.locator("#board-msg").count() == 1)
         check("board: v16.4 밤 10시 55분 소등 전 체크 .ics button available on the board",
               rpage.locator("#board-ics-lights").count() == 1 and "소등 전 체크" in rpage.inner_text("#board-ics-lights"))
+        check("v16.7 board: 주간 재점검 리마인더 .ics button available on the board too",
+              rpage.locator("#board-ics-weekly").count() == 1 and "주간 재점검 리마인더" in rpage.inner_text("#board-ics-weekly"))
+        with rpage.expect_download(timeout=8000) as dli:
+            rpage.click("#board-ics-weekly")
+        board_weekly_text = Path(dli.value.path()).read_bytes().decode("utf-8")
+        check("v16.7 board: weekly reminder .ics downloads from the board with RRULE:FREQ=WEEKLY;BYDAY=MO",
+              dli.value.suggested_filename == "반씩살기-주간-재점검-리마인더.ics"
+              and board_weekly_text.count("BEGIN:VEVENT") == 1 and "RRULE:FREQ=WEEKLY;BYDAY=MO" in board_weekly_text)
         with rpage.expect_download(timeout=8000) as dli:
             rpage.click("#board-ics-lights")
         check("board: 소등 전 체크 .ics downloads from the board too (14 VEVENT)",
@@ -1037,10 +1109,12 @@ def main() -> int:
               and vp.locator("#revisit-clear").count() == 1, vp.inner_text("#revisit") if vp.locator("#revisit").is_visible() else "hidden")
         vp.click("#revisit-clear")
         vp.wait_for_timeout(150)
-        check("revisit: 처음 상태로 clears the saved sim and returns to default 51",
+        check("revisit: 처음 상태로 clears the saved sim and returns to default 51 (v16.7 delta line stays)",
               vp.inner_text("#hero-score").strip() == "51"
               and vp.evaluate("localStorage.getItem('banssik.v16.sim')") is None
-              and vp.eval_on_selector("#revisit", "e => e.hidden") is True)
+              and vp.locator("#revisit-sim").count() == 0
+              and vp.locator("#revisit-delta").count() == 1,
+              vp.inner_text("#revisit") if vp.locator("#revisit").is_visible() else "hidden")
         # saved agreement → notice with 체크판 열기 + 합의서 다시 보기
         vp.evaluate("""() => { localStorage.setItem('banssik.v16.board', JSON.stringify({v:1, month:'2026-12', savedAt:'2026-12-29T00:00:00.000Z', week:'2026-12-20', score:42, names:{a:'효준', b:'민재'}, rules:{sleep:1}, me:[2,2,2,2,2,2,2,2], you:[4,2,4,3,3,4,2,4], checks:{}, ruleChecks:{}})); }""")
         vp.reload(wait_until="networkidle")
@@ -1056,6 +1130,70 @@ def main() -> int:
         check("revisit: [이번 달 체크판 열기] opens the saved board", "2026년 12월" in vp.inner_text("#board-month"))
         check("revisit: zero JS errors across restore flow", not [e for e in vperrs if e.startswith("pageerror")], vperrs)
         vctx.close()
+
+        # ============================================================
+        # L. v16.7 다시 찾아오기 — 지난 방문 기록(banssik.v16.last) 대비 변화 한 줄 + 손상 안내 + 결과 지난 합의서 대비
+        # ============================================================
+        lctx = browser.new_context(viewport={"width": 1280, "height": 800}, accept_downloads=True, locale="ko-KR")
+        lp = lctx.new_page()
+        lperrs = attach_errors(lp)
+        lp.goto(base + "/index.html", wait_until="networkidle")
+        lp.wait_for_timeout(200)
+        check("v16.7 last-visit: first-time visitor has no #revisit-delta line and no banssik.v16.last",
+              lp.locator("#revisit-delta").count() == 0 and lp.evaluate("localStorage.getItem('banssik.v16.last')") is None)
+        lp.click("#quick-up")
+        lp.wait_for_timeout(150)
+        last_saved = lp.evaluate("JSON.parse(localStorage.getItem('banssik.v16.last'))")
+        check("v16.7 last-visit: answering saves {simScore, simTop, simDate} to banssik.v16.last",
+              last_saved["simScore"] == 69 and isinstance(last_saved.get("simDate"), str)
+              and last_saved.get("simTop") and last_saved["simWeek"] == "2026-12-20", last_saved)
+        # seed a previous visit (45점 · 1순위 수면) + restored sim state stand+vacuum+chicken (55점 · 1순위 수면)
+        lp.evaluate("""() => {
+          localStorage.setItem('banssik.v16.last', JSON.stringify({v:1, simScore:45, simTop:['수면'], simDate:'2026-12-29T01:00:00.000Z'}));
+          localStorage.setItem('banssik.v16.sim', JSON.stringify({v:1, fx:{stand:1, vacuum:1, chicken:1}, quick:{}, ts:'2026-12-29T01:00:00.000Z'}));
+        }""")
+        load(lp, base + "/index.html")
+        lp.wait_for_timeout(300)
+        delta_txt = lp.inner_text("#revisit-delta")
+        check("v16.7 last-visit: revisit shows one-line change — 지난번(2026년 12월 29일) 45 → 지금 55 (+10) · 1순위 수면 유지",
+              lp.locator("#revisit-delta").count() == 1 and "지난 방문 대비" in delta_txt
+              and "2026년 12월 29일" in delta_txt and "45" in delta_txt and "55" in delta_txt
+              and "(+10)" in delta_txt and "1순위 수면 유지" in delta_txt, delta_txt)
+        lp.click("#chip-chicken")
+        lp.wait_for_timeout(150)
+        after_click = lp.evaluate("JSON.parse(localStorage.getItem('banssik.v16.last'))")
+        check("v16.7 last-visit: after a chip change localStorage updates to the new score 51 while the session keeps comparing to the previous visit 45",
+              after_click["simScore"] == 51 and "45" in lp.inner_text("#revisit-delta") and "(+6)" in lp.inner_text("#revisit-delta"),
+              (after_click.get("simScore"), lp.inner_text("#revisit-delta")))
+        # corrupt last record → Korean guidance line and the key is removed
+        lp.evaluate("localStorage.setItem('banssik.v16.last', '{broken-json')")
+        load(lp, base + "/index.html")
+        lp.wait_for_timeout(300)
+        check("v16.7 last-visit: corrupt banssik.v16.last shows the Korean guidance line and clears the key",
+              lp.locator("#revisit-corrupt").count() == 1
+              and "지난 방문 기록을 읽을 수 없어 새로 저장할게요. 이번 방문 점수는 그대로 계산돼요." in lp.inner_text("#revisit-corrupt")
+              and lp.evaluate("localStorage.getItem('banssik.v16.last')") is None, lp.inner_text("#revisit"))
+        # result last delta: previous agreement 45점 · 1순위 소음 → now 42점 · 1순위 수면
+        lp.evaluate("""() => {
+          localStorage.setItem('banssik.v16.last', JSON.stringify({v:1, resultScore:45, resultTop:['소음'], resultDate:'2026-12-29T01:00:00.000Z'}));
+          localStorage.removeItem('banssik.v16.sim');
+        }""")
+        load(lp, base + "/index.html#demo=owl")
+        lp.wait_for_selector("#result-view", timeout=6000)
+        lp.wait_for_timeout(250)
+        res_delta = lp.inner_text("#result-last-delta")
+        check("v16.7 result: 지난번 합의서(2026년 12월 29일) 45 → 지금 42 (-3) · 1순위 소음 → 수면",
+              lp.locator("#result-last-delta").count() == 1 and "지난번 합의서" in res_delta
+              and "2026년 12월 29일" in res_delta and "45" in res_delta and "42" in res_delta
+              and "(-3)" in res_delta and "1순위 소음 → 수면" in res_delta, res_delta)
+        lp.click("#save-board")
+        lp.wait_for_timeout(200)
+        saved_after_board = lp.evaluate("JSON.parse(localStorage.getItem('banssik.v16.last'))")
+        check("v16.7 result: saving the board records {resultScore 42, resultTop[0] 수면} into banssik.v16.last",
+              saved_after_board.get("resultScore") == 42 and saved_after_board.get("resultTop", [None])[0] == "수면", saved_after_board)
+        check("v16.7 last-visit: zero JS errors across the delta flow",
+              not [e for e in lperrs if e.startswith("pageerror")], lperrs)
+        lctx.close()
 
         # ============================================================
         # B. Demo presets
@@ -1223,8 +1361,8 @@ def main() -> int:
         check("trouble page: lists empty / slow / 8s timeout / link / storage / court-ledger / clipboard states with code locations",
               "안 될 때 화면에 나오는 말" in page.inner_text("h1") and "빈 결과" in trouble and "느린 응답 (1.2초)" in trouble
               and "8초 타임아웃" in trouble and "localStorage 차단" in trouble and "판결 장부 손상" in trouble
-              and "클립보드 복사 차단" in trouble
-              and page.locator(".trouble-table tbody tr").count() == 12)
+              and "클립보드 복사 차단" in trouble and "지난 기록 손상" in trouble
+              and page.locator(".trouble-table tbody tr").count() == 13)
         page.goto(base + "/404.html", wait_until="networkidle")
         check("404 page: Korean guidance + home link",
               "페이지를 찾을 수 없어요" in page.inner_text("h1") and page.locator('a[href="/ai-blind-draft/index.html"]').count() >= 1)
@@ -1704,6 +1842,10 @@ def main() -> int:
               and "침대 1까지 2.2m(도면 추정)" in mp.inner_text("#hero-summary")
               and mp.eval_on_selector("#hero-plan [data-fx=stand] .fx-light", "e => getComputedStyle(e).stroke") == "rgb(185, 28, 28)"
               and mp.eval_on_selector("#hero-plan [data-zone=sleep] .plan-obj.b2", "e => getComputedStyle(e).stroke") == "rgb(24, 24, 22)")
+        mder = mp.inner_text("#hero-derived-compare")
+        check("v16.7 mobile home: unweighted vs weighted compare line renders at 390px (51 → 51, 빨래·쓰레기 3순위)",
+              "가중치 미적용(단순 평균)" in mder and "51점" in mder and "빨래·쓰레기 3순위" in mder
+              and mp.locator("#hero-derived-compare").bounding_box()["width"] <= 390, mder)
         mp.locator("#preset-clean").tap()
         mp.wait_for_timeout(120)
         check("mobile home: tapping 깔끔주의 with default chips → 41, hot zones sleep/clean/noise",
@@ -1783,6 +1925,15 @@ def main() -> int:
               all(mp.locator(".actions .btn").nth(i).bounding_box()["height"] >= 44 for i in range(mp.locator(".actions .btn").count())))
         check("mobile result v16.6: 단톡방 문구 복사 button visible and ≥ 44px",
               mp.locator("#copy-chat-result").is_visible() and mp.locator("#copy-chat-result").bounding_box()["height"] >= 44)
+        check("v16.7 mobile result: 주간 재점검 리마인더 .ics button visible, ≥ 44px, and downloads with RRULE",
+              mp.locator("#save-ics-weekly").is_visible() and mp.locator("#save-ics-weekly").bounding_box()["height"] >= 44
+              and "RRULE:FREQ=WEEKLY" in mp.inner_text("#weekly-row"))
+        with mp.expect_download(timeout=8000) as dli:
+            mp.locator("#save-ics-weekly").tap()
+        mweekly = Path(dli.value.path()).read_bytes().decode("utf-8")
+        check("v16.7 mobile result: weekly reminder .ics downloads (1 VEVENT + RRULE:FREQ=WEEKLY;BYDAY=MO)",
+              dli.value.suggested_filename == "반씩살기-주간-재점검-리마인더.ics"
+              and mweekly.count("BEGIN:VEVENT") == 1 and "RRULE:FREQ=WEEKLY;BYDAY=MO" in mweekly)
         # open more areas details on mobile
         mp.locator("details.more-areas summary").click()
         mp.wait_for_timeout(100)

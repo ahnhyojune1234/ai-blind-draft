@@ -1,7 +1,7 @@
-# Weekly GenRank.com refresh for 「반씩 살기」 v16.2 (GenRank 개발·영상 공모전 2027, 개발 트랙 0249)
+# Weekly GenRank.com refresh for 「반씩 살기」 v16.7 (GenRank 개발·영상 공모전 2027, 개발 트랙 0249)
 #
 # 매주 월요일 03:00 KST (UTC 일요일 18:00)에 새 측정 주를 다시 읽어
-#   build_data.py --refresh → build_site.py → verify_site.py → commit data/snapshot.json + dist
+#   fetch_snapshot.py (build_data.py --refresh) → build_site.py → verify_site.py → commit data/snapshot.json + dist
 # 순서로 돌리고 push 합니다. push(main)가 deploy-pages.yml을 깨워 GitHub Pages로 배포합니다.
 #
 # 필요한 저장소 시크릿: GENRANK_API_KEY (Settings → Secrets and variables → Actions).
@@ -46,7 +46,7 @@ jobs:
       - name: Read the new GenRank.com measurement week (refresh raw cache)
         env:
           GENRANK_API_KEY: ${{ secrets.GENRANK_API_KEY }}
-        run: python3 scripts/build_data.py --refresh
+        run: python3 scripts/fetch_snapshot.py
 
       - name: Build static site (first HTML, risk weights, findings, OG)
         run: python3 scripts/build_site.py
