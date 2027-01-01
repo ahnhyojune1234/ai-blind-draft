@@ -18,6 +18,7 @@ v18.0.1 — 1초 스와이프 매칭 엔진 + 한 학기 방 규칙 청구서
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 import struct
@@ -30,6 +31,10 @@ DIST = ROOT / "dist"
 SRC = ROOT / "src"
 DATA = ROOT / "data"
 DOCS = ROOT / "docs"
+
+# v18.0.2 — recompute the weekly expectations from data/snapshot.json instead of hardcoding one week.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_site  # noqa: E402
 WORKSPACE = ROOT.parents[1]
 
 BASE_URL = "https://ahnhyojune1234.github.io/ai-blind-draft/"
@@ -111,12 +116,29 @@ def main() -> int:
     check("court page", (DIST / "guide" / "court.html").is_file())
     check("404 page", (DIST / "404.html").is_file())
 
-    # ---------- snapshot integrity (unchanged 2026-12-20)
+    # ---------- snapshot integrity (validated dynamically for whatever measurement week is in data/snapshot.json)
     snap = json.loads((DATA / "snapshot.json").read_text(encoding="utf-8"))
     check("snapshot source = GenRank.com API v2", snap.get("source") == "GenRank.com API v2", snap.get("source"))
     check("snapshot schema ban-ssik/snapshot/v1", snap.get("schema") == "ban-ssik/snapshot/v1")
-    check("snapshot week 2026-12-20 / 2026-52", snap.get("week_start") == "2026-12-20" and snap.get("edition") == "2026-52",
-          (snap.get("week_start"), snap.get("edition")))
+    week = str(snap.get("week_start") or "")
+    edition = str(snap.get("edition") or "")
+    try:
+        week_date = dt.date.fromisoformat(week)
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", week):
+            week_date = None
+    except ValueError:
+        week_date = None
+    exp_edition = None
+    if week_date is not None:
+        iso_mon = (week_date + dt.timedelta(days=1)).isocalendar()
+        exp_edition = f"{iso_mon.year}-{iso_mon.week:02d}"
+    check("snapshot week_start is an ISO date and edition = ISO week of its Monday (build_data.edition_label)",
+          week_date is not None and edition == exp_edition, (week, edition, exp_edition))
+    check("snapshot previous_week / next_week are 7 days around week_start",
+          week_date is not None
+          and snap.get("previous_week") == (week_date - dt.timedelta(days=7)).isoformat()
+          and snap.get("next_week") == (week_date + dt.timedelta(days=7)).isoformat(),
+          (snap.get("previous_week"), snap.get("next_week")))
     cats = snap.get("categories", [])
     check("snapshot 6 categories", len(cats) == 6, len(cats))
     tot_brands = sum(len(c.get("brands", [])) for c in cats)
@@ -126,12 +148,24 @@ def main() -> int:
               and c.get("gr_url", "").startswith("https://www.genrank.com/")
               and all(b.get("gr_url", "").startswith("https://www.genrank.com/") for b in c["brands"])
               for c in cats))
-    check("snapshot week matches categories", all(c.get("week_start") == "2026-12-20" for c in cats))
+    check("snapshot week matches categories", bool(week) and all(c.get("week_start") == week for c in cats),
+          sorted({str(c.get("week_start")) for c in cats}))
     check("snapshot 8 API endpoints recorded", len(snap.get("fetch", {}).get("endpoints", [])) == 8,
           len(snap.get("fetch", {}).get("endpoints", [])))
     check("snapshot api base v2", str(snap.get("fetch", {}).get("api_base", "")).endswith("/api/v2"),
           snap.get("fetch", {}).get("api_base"))
     check("dist/data/snapshot.json exists", (DIST / "data" / "snapshot.json").is_file())
+    dist_snap = json.loads((DIST / "data" / "snapshot.json").read_text(encoding="utf-8")) if (DIST / "data" / "snapshot.json").is_file() else {}
+    check("dist/data/snapshot.json carries the same week/edition as data/snapshot.json",
+          dist_snap.get("week_start") == week and dist_snap.get("edition") == edition
+          and all(c.get("week_start") == week for c in (dist_snap.get("categories") or [])),
+          (dist_snap.get("week_start"), dist_snap.get("edition")))
+
+    # ---------- weekly expectations recomputed from data/snapshot.json with build_site (no hardcoded week)
+    content = json.loads((SRC / "content.json").read_text(encoding="utf-8"))
+    risk = build_site.compute_risk(snap, content)
+    bill_sample = build_site.compute_bill(content, risk, [1, 4, 1, 4, 1, 4, 1, 4])
+    findings = build_site.compute_findings(snap, risk)
 
     # ---------- every page: meta, links, inline style
     titles: dict[str, str] = {}
@@ -300,7 +334,8 @@ def main() -> int:
 
     # ---------- index.html — v18.0.1 first screen (1초 스와이프 매칭)
     home = (DIST / "index.html").read_text(encoding="utf-8")
-    check("home: top app bar v18.0.1 · 2026-12-20 chip", 'id="top-chip">v18.0.1 · 2026-12-20<' in home)
+    check(f"home: top app bar v18.0.1 · {week} chip matches snapshot week",
+          f'id="top-chip">v18.0.1 · {week}<' in home)
     check("home: top status button (#status-btn) opens state sheet", 'id="status-btn"' in home and 'data-action="state-open"' in home)
     check("home: first section inside #home-view is the swipe app (no long intro/gate screen)",
           home.index('<div id="home-view">') < home.index('<section class="swipe-app" id="swipe-app"') < home.index('<div id="home-tail"'))
@@ -308,15 +343,26 @@ def main() -> int:
           home.index('class="swipe-app"') < home.index('id="deck-card"') < home.index('id="home-tail"'))
     check("home: thin progress bar 1 / 8", 'id="deck-count">1 / 8<' in home and 'role="progressbar"' in home)
     check("home: card 1 is 「새벽 1시 형광등, 켜 둘까요?」", 'id="deck-q">새벽 1시 형광등, 켜 둘까요?<' in home)
-    check("home: card 1 shows the measured weight w 0.739 + GenRank original link",
-          'GenRank 실측 w 0.739' in home and 'id="deck-src"' in home and 'https://www.genrank.com/ko-kr/c/products-health-sleep' in home)
+    deck0_area = content["deck"][0]["area"]
+    deck0_rw = risk["by_area"][deck0_area]
+    deck0_w_txt = (f'id="deck-w">GenRank 실측 w {deck0_rw["w"]:.3f} · '
+                   f'{build_site.esc(deck0_rw.get("cat_name") or "6개 영역 평균")} r {deck0_rw["r"]:.1f}<')
+    check(f"home: card 1 shows the measured weight w {deck0_rw['w']:.3f} + GenRank original link computed from snapshot",
+          deck0_w_txt in home and 'id="deck-src"' in home
+          and f'id="deck-src" href="{build_site.esc(deck0_rw.get("gr_url") or "")}"' in home
+          and build_site.esc(deck0_rw.get("gr_url") or "\0") in home, deck0_w_txt)
     check("home: live stamps 선 넘음 / 괜찮아 on the card", 'id="stamp-no"' in home and 'id="stamp-yes"' in home
           and '>선 넘음<' in home and '>괜찮아<' in home)
     check("home: card 1 mini graphic #deck-icon SVG (duotone lines, no gradient/shadow) + impact badge #deck-impact",
           'id="deck-icon"' in home and '<svg class="deck-svg"' in home and 'class="ic-a"' in home
           and 'linearGradient' not in home and 'filter=' not in home)
-    check("home: card 1 impact badge 「이 규칙 터지면 학기 +27.6시간」 + is-high",
-          'id="deck-impact">이 규칙 터지면 학기 +27.6시간<' in home and 'card-impact is-high' in home)
+    deck0_cfg = content["bill"]["minutes"][deck0_area]
+    deck0_periods = content["bill"]["days"] if deck0_cfg["unit"] == "day" else content["bill"]["weeks"]
+    deck0_impact = deck0_cfg["m"] * deck0_periods * deck0_rw["w"] / 60.0  # same formula as build_site.Site.deck_impact_hours
+    deck0_impact_cls = "is-high" if deck0_impact >= 5.0 else "is-low"
+    check(f"home: card 1 impact badge 「이 규칙 터지면 학기 +{deck0_impact:.1f}시간」 + {deck0_impact_cls} computed from snapshot",
+          f'id="deck-impact">이 규칙 터지면 학기 +{deck0_impact:.1f}시간<' in home
+          and f'card-impact {deck0_impact_cls}"' in home)
     check("home: minimal bottom actions ✕ 선 넘음 / ↺ 되돌리기 / ✓ 괜찮아",
           'id="swipe-no"' in home and 'id="swipe-undo"' in home and 'id="swipe-yes"' in home
           and '✕</span><span class="sb-label">선 넘음' in home and '↺</span><span class="sb-label">되돌리기' in home
@@ -362,9 +408,19 @@ def main() -> int:
               "https://www.minimumwage.go.kr/customer/notice/view.do?bultnId=4657"):
         check(f"#bill cites external source {u.split('/')[2]}", u in bill_sec)
     check("#bill states 16주 = 112일 · 8시간 · 38 dB(A) · 10,320원", all(x in bill_sec for x in ("16주", "112일", "8시간", "38 dB(A)", "10,320원")))
-    check("#bill sample numbers computed from snapshot: 42.9 / 53.9 / 556,028 / 112 (answers [1,4,1,4,1,4,1,4])",
-          all(x in bill_sec for x in (">42.9<", ">53.9<", ">556,028<", ">112<"))
-          and ">56.7<" not in bill_sec and ">584,635<" not in bill_sec)
+    sample_expect = {
+        "pv-bill-sleep-h": f'{bill_sample["sleepHours"]:.1f}',
+        "pv-bill-total-h": f'{bill_sample["totalHours"]:.1f}',
+        "pv-bill-won": f'{bill_sample["amount"]:,}',
+        "pv-bill-nights": str(bill_sample["nightsOver"]),
+    }
+    sample_got = {}
+    for key, _ in sample_expect.items():
+        m = re.search(rf'id="{key}">([^<]+)<', bill_sec)
+        sample_got[key] = m.group(1) if m else None
+    check("#bill sample numbers computed from snapshot: "
+          + " / ".join(sample_expect.values()) + " (answers [1,4,1,4,1,4,1,4])",
+          sample_got == sample_expect and f'측정 주 {week}<' in bill_sec, sample_got)
     check("#bill labels assumption vs external criteria (가정 · 공개 자료)",
           "가정" in bill_sec and "공개 자료" in bill_sec and "외부 기준" in bill_sec)
     check("#bill explains 2-person match comparison (엇갈린 카드만 붉은 카드)", "엇갈린 카드만 붉은 카드" in bill_sec)
@@ -394,7 +450,20 @@ def main() -> int:
     check("preserved: revisit banner element #revisit", 'id="revisit"' in home)
     check("home: error/trouble table lists empty · slow · 8s timeout · restore snapshot rows",
           all(x in home[home.index('id="trouble"'):] for x in ("빈 결과", "느린 응답", "8초", "마지막 정상 스냅샷")))
-    check("home: measured findings (48개 중 28개, 172, 2.00배) preserved", all(x in home for x in ("48개 중 28개", "172", "2.00배")))
+    find_formulas = [build_site.esc(f["formula"]) for f in findings]
+    check("home: measured findings (5) formulas recomputed from snapshot rendered",
+          len(findings) == 5 and all(x in home for x in find_formulas),
+          [x for x in find_formulas if x not in home][:2])
+    cov_m = re.search(r"(\d+개 중 \d+개)", findings[0]["title"]) if findings else None
+    mentions_m = re.search(r"모두 (\d+)회인데", findings[1]["body"]) if len(findings) > 1 else None
+    jump_m = re.search(r"4주 만에 (\d+)계단", findings[2]["title"]) if len(findings) > 2 else None
+    gap_m = re.search(r"(\d+\.\d+)배인 곳은", findings[4]["title"]) if len(findings) > 4 else None
+    find_figures = [cov_m.group(1) if cov_m else None,
+                    mentions_m.group(0) if mentions_m else None,
+                    f"{jump_m.group(1)}계단" if jump_m else None,
+                    f"{gap_m.group(1)}배" if gap_m else None]
+    check("home: measured findings figures (coverage · 4-week mentions · 4-week jump · 1st/2nd gap) match snapshot computation",
+          all(find_figures) and all(x in home for x in find_figures), find_figures)
     check("home: derived cross-index (65,535 · 484조합) preserved", "65,535" in home and "484" in home)
     check("home: weekly refresh facts (refresh-data.workflow.yml copy · GENRANK_API_KEY after registration)",
           "scripts/refresh-data.workflow.yml" in home and "GENRANK_API_KEY" in home)
