@@ -328,6 +328,7 @@ def compute_derived(snapshot: dict, content: dict, risk: dict) -> dict:
     sleep_idx = ids.index("sleep") if "sleep" in ids else -1
     n = 0
     score_diff = top1_diff = top1_tie_diff = top3_set_diff = top3_order_diff = strict_rev = sleep_up = tie_top = 0
+    rev_example = None
     for pick in itertools.product((1, 2, 3, 4), repeat=len(areas)):
         d = _dist_vec(content, base, list(pick))
         if sum(d) == 0:
@@ -347,6 +348,9 @@ def compute_derived(snapshot: dict, content: dict, risk: dict) -> dict:
                 sleep_up += 1
             if d[plain_order[0]] > d[wei_order[0]]:
                 strict_rev += 1
+                if rev_example is None and wei_order[0] == sleep_idx:
+                    rev_example = compare(list(pick))
+                    rev_example["answers"] = list(pick)
         if set(plain_order[:3]) != set(wei_order[:3]):
             top3_set_diff += 1
         if plain_order[:3] != wei_order[:3]:
@@ -362,8 +366,14 @@ def compute_derived(snapshot: dict, content: dict, risk: dict) -> dict:
               "top1_tie_pct": pct(top1_tie_diff), "top3_set_diff": top3_set_diff, "top3_set_pct": pct(top3_set_diff),
               "top3_order_diff": top3_order_diff, "top3_order_pct": pct(top3_order_diff), "strict_rev": strict_rev,
               "strict_rev_pct": pct(strict_rev), "sleep_up": sleep_up, "tie_top": tie_top, "tie_top_pct": pct(tie_top)}
-    ex = compare([1, 2, 1, 1, 1, 1, 1, 2])
-    ex["answers"] = [1, 2, 1, 1, 1, 1, 1, 2]
+    fixed_answers = [1, 2, 1, 1, 1, 1, 1, 2]
+    ex = compare(fixed_answers)
+    ex["answers"] = fixed_answers
+    fixed_reverses = (ex["plain_order"][0] != ex["wei_order"][0] and ex["wei_order"][0] == sleep_idx
+                      and ex["d"][ex["plain_order"][0]] > ex["d"][ex["wei_order"][0]])
+    if not fixed_reverses and rev_example is not None:
+        # v18.0.2 — weekly weights can change which combo reverses; fall back to a combo found in this scan.
+        ex = rev_example
     return {"rows": rows, "presets": presets, "corpus": corpus, "example": ex, "n_areas": len(areas)}
 
 
@@ -1307,7 +1317,7 @@ class Site:
     <p class="foot-brand">반씩 살기 — 기숙사·자취 첫 입주 전날 밤, 둘이 3분 만에 쓰는 방 규칙 합의서</p>
     <p class="small">GenRank 실측 데이터: GenRank.com API v2 · 측정 주 {esc(self.week)} (제{esc(self.edition)}주) · 측정 방법 v{esc(self.method)} · <a href="{esc(method_url)}" target="_blank" rel="noopener">방법론</a> · 출처: GenRank.com</p>
     <p class="small">순위와 지수는 GenRank.com이 매주 측정한 값이고, 금액은 사용자가 직접 넣는 참고용 값이에요. 응답은 서버로 보내지 않고 링크에만 담겨요.</p>
-    <p class="small"><strong>주간 갱신</strong> 매주 월요일 03:00 KST 자동 실행 구성 · <code>scripts/fetch_snapshot.py</code> → <code>scripts/build_site.py</code> → <code>scripts/verify_site.py</code> · <code>.github/workflows/refresh-data.yml</code>은 사본 <code>scripts/refresh-data.workflow.yml</code>로 준비해 두었고, GitHub Actions 시크릿 <code>GENRANK_API_KEY</code> 등록·활성화 후 매주 월요일 03:00 KST에 자동 실행돼요 · 기준 측정 주 {esc(self.week)} · 다음 주 {esc(self.next_week)}</p>
+    <p class="small"><strong>주간 갱신</strong> 매주 월요일 03:00 KST 자동 실행 중 · <code>scripts/fetch_snapshot.py</code> → <code>scripts/build_site.py</code> → <code>scripts/verify_site.py</code> · GitHub Actions <code>.github/workflows/refresh-data.yml</code>(저장소 사본 <code>scripts/refresh-data.workflow.yml</code>)이 시크릿 <code>GENRANK_API_KEY</code>로 매주 월요일 03:00 KST에 자동 실행돼요 · 기준 측정 주 {esc(self.week)} · 다음 주 {esc(self.next_week)}</p>
     <p class="small"><a href="{prefix}guide/how-it-works.html">사용 안내와 개인정보</a> · <a href="{prefix}guide/trouble.html">안 될 때 화면에 나오는 말</a></p>
   </div>
 </footer>"""
@@ -1431,12 +1441,12 @@ class Site:
                 f'<tbody>{"".join(rows)}</tbody></table></div>'
                 f'<p class="small">4주 순위 변동 = 이번 주와 4주 전({esc(str(self.snapshot["categories"][0]["history_weeks"][0]))})의 순위 차이를 브랜드마다 20계단 상한으로 평균한 값. '
                 f'실측 위험 가중치 r = (화면 분열 + 4주 변동 + 단독 언급) ÷ 3, w = 0.5 + r ÷ 100.</p>'
-                f'<p class="small"><strong>주간 갱신(자동 실행 준비):</strong> 매주 월요일 03:00 KST(UTC 일요일 18:00)에 돌도록 GitHub Actions '
-                f'<code>.github/workflows/refresh-data.yml</code>의 저장소 사본 <code>scripts/refresh-data.workflow.yml</code>을 준비했어요. '
-                f'지금은 구 <code>weekly-snapshot.yml</code>만 있고 새 워크플로와 <code>GENRANK_API_KEY</code> 시크릿은 아직 등록 전이라, 시크릿 등록·활성화 후 매주 월요일 03:00 KST에 '
+                f'<p class="small"><strong>주간 갱신(자동 실행 중):</strong> 매주 월요일 03:00 KST(UTC 일요일 18:00)에 GitHub Actions '
+                f'<code>.github/workflows/refresh-data.yml</code>(저장소 사본 <code>scripts/refresh-data.workflow.yml</code>)이 '
+                f'<code>GENRANK_API_KEY</code> 시크릿으로 '
                 f'<code>python3 scripts/fetch_snapshot.py</code> → <code>python3 scripts/build_site.py</code> → '
-                f'<code>python3 scripts/verify_site.py</code> 순서로 자동 실행되도록 구성되어 있어요. '
-                f'돌면 새 측정 주가 있을 때 <code>data/snapshot.json</code>과 <code>dist/</code>를 커밋해 <code>deploy-pages.yml</code>이 배포합니다. '
+                f'<code>python3 scripts/verify_site.py</code> 순서로 자동 실행돼요. '
+                f'새 측정 주가 있으면 <code>data/snapshot.json</code>과 <code>dist/</code>를 커밋하고, 커밋된 결과는 GitHub Pages(<code>deploy-pages.yml</code>)로 배포합니다. '
                 f'기준 측정 주는 <strong>{esc(self.week)}</strong>, 다음 측정 주는 <strong>{esc(self.next_week)}</strong>이며, '
                 f'새 측정 주가 나오면 이 표와 싸움 위험 가중치, 1순위 후보가 다시 계산돼요.</p>'
                 f'</div></section>')
@@ -1467,6 +1477,30 @@ class Site:
             )
         diff_ex = ex["wei_score"] - ex["plain_score"]
         diff_ex_txt = f"{diff_ex:+d}" if diff_ex else "0"
+        # v18.0.2 — the reversal example text follows this week's weights instead of a fixed 2026-12-20 number.
+        sleep_idx = next((i for i, a in enumerate(self.areas) if a["id"] == "sleep"), 0)
+        d_ex = ex["d"]
+        d_sleep = d_ex[sleep_idx] if sleep_idx < len(d_ex) else 0
+        other_d = [v for i, v in enumerate(d_ex) if i != sleep_idx]
+        d_other_max = max(other_d) if other_d else 0
+        sleep_risk = self.risk["by_area"].get("sleep", {})
+        w_sleep = sleep_risk.get("w", 0.5)
+        sleep_top_w = all(w_sleep >= v["w"] for v in self.risk["by_area"].values())
+        sleep_reversed = (ex["plain_order"][0] != ex["wei_order"][0] and ex["wei_order"][0] == sleep_idx
+                          and d_sleep < ex["d"][ex["plain_order"][0]])
+        rev_all_sleep = c["strict_rev"] > 0 and c["strict_rev"] == c["sleep_up"]
+        rev_note = ("모두 수면이 1순위로 올라오는 경우입니다." if rev_all_sleep
+                    else (f"그중 수면이 1순위로 올라오는 경우는 {c['sleep_up']:,}조합입니다." if c["strict_rev"] else "1순위가 뒤집히는 조합은 없습니다."))
+        ex_head = ((f'실제 예 — 답 차이 {d_sleep} &lt; {d_other_max}인데도 수면이 1순위로 역전 '
+                    f'(단순 평균 1순위가 실측 가중에서 바뀌는 답)') if sleep_reversed
+                   else '실제 예 — 기준 답과 샘플 답의 단순 평균 vs 실측 가중 비교')
+        if sleep_reversed:
+            ex_tail = (f'수면은 답 차이 {d_sleep}로 {d_other_max}인 영역들보다 작지만, '
+                       f'<a href="{esc(sleep_url)}" target="_blank" rel="noopener" title="수면 용품 GenRank.com 원본">수면 용품 GenRank.com 원본 <span aria-hidden="true">↗</span></a>의 '
+                       f'실측 가중 w {w_sleep:.3f}가 {"가장 커서" if sleep_top_w else "이 답의 다른 영역보다 커서"} 실측 가중 1순위로 올라옵니다.')
+        else:
+            ex_tail = (f'이 조합에서는 1순위가 바뀌지 않아요. 수면의 실측 가중 w {w_sleep:.3f} '
+                       f'(수면 용품 r {sleep_risk.get("r", 0.0):.1f}).')
         return (
             f'<section class="block" id="derived"><div class="wrap">'
             f'<p class="kicker">교차 파생 지표 · 6개 화면을 가로질러 새로 계산</p>'
@@ -1475,20 +1509,18 @@ class Site:
             f'이 사이트는 그 화면을 그대로 옮기지 않고, 6개 화면({" · ".join(esc(s) for s in self.surfaces)})의 4주 화면별 언급 표'
             f'(matrix)와 5주 순위 추이(history)를 <strong>서로 교차</strong>해 카테고리마다 하나의 숫자로 다시 계산한 뒤, '
             f'4^{d["n_areas"]} = {c["combos"]:,}개 답 조합에 역산해 <strong>단순 평균 1순위가 실측 가중 w에서 뒤집히는 '
-            f'{c["strict_rev"]}조합({c["strict_rev_pct"]}%)</strong>을 찾아냅니다. 모두 수면이 1순위로 올라오는 경우입니다.</p>'
+            f'{c["strict_rev"]}조합({c["strict_rev_pct"]}%)</strong>을 찾아냅니다. {rev_note}</p>'
             f'<p class="derived-formula"><strong>화면 분열 split</strong> = 1 − (상위 8개 브랜드의 평균 화면 커버리지 ÷ {self.risk["n_surfaces"]}) · '
             f'<strong>4주 변동 vol</strong> = 평균(min(|이번 주 순위 − 4주 전 순위|, 20)) ÷ 20 · '
             f'<strong>단독 언급 solo</strong> = (1개 화면에서만 언급된 상위 8개 브랜드 수) ÷ 8<br>'
             f'<strong>생활 갈등 위험지수 r = (split + vol + solo) ÷ 3 × 100</strong> → '
             f'<strong>합의 가중치 w = 0.5 + r ÷ 100</strong> (0.500 ~ 1.500)</p>'
-            f'<p class="derived-example"><strong>실제 예 — 답 차이 29 &lt; 33인데도 수면이 1순위로 역전 (단순 평균 1순위가 실측 가중에서 바뀌는 답)</strong><br>'
+            f'<p class="derived-example"><strong>{ex_head}</strong><br>'
             f'기준 답 [2,2,2,2,2,2,2,2] vs [{esc(",".join(str(x) for x in ex["answers"]))}] → 답 차이 '
             f'[{esc(", ".join(str(x) for x in ex["d"]))}]. '
             f'단순 평균 <strong>{ex["plain_score"]}점</strong> · 1~3순위 {esc(" · ".join(ex["plain_top"]))} → '
             f'실측 가중 <strong>{ex["wei_score"]}점</strong> ({diff_ex_txt}) · 1~3순위 {esc(" · ".join(ex["wei_top"]))}. '
-            f'수면은 답 차이 29로 33인 영역들보다 작지만, '
-            f'<a href="{esc(sleep_url)}" target="_blank" rel="noopener" title="수면 용품 GenRank.com 원본">수면 용품 GenRank.com 원본 <span aria-hidden="true">↗</span></a>의 '
-            f'실측 가중 w 0.739가 가장 커서 실측 가중 1순위로 올라옵니다.</p>'
+            f'{ex_tail}</p>'
             f'<p class="small"><strong>전체 답 조합 검산</strong> — 4^{d["n_areas"]} = {c["combos"]:,}개 조합(차이 0인 1개 제외 → {c["n"]:,}개)을 모두 계산하면: '
             f'점수가 달라지는 조합 <strong>{c["score_diff"]:,}개({c["score_diff_pct"]}%)</strong> · '
             f'1순위가 달라지는 조합 <strong>{c["top1_diff"]:,}개({c["top1_diff_pct"]}%)</strong> '
@@ -2710,7 +2742,7 @@ class Site:
     <section>
       <h2>다시 찾아오는 구조 — 주간 재점검과 재방문 비교</h2>
       <p>결과 화면의 다음 행동 영역과 이번 달 체크판에는 <strong>주간 재점검 리마인더 .ics</strong> 버튼이 있어요. 매주 월요일 08:00(KST)에 반복되는 캘린더 일정(<code>RRULE:FREQ=WEEKLY;BYDAY=MO</code>)으로 저장되고, 설명에 합의서 다시 보기 링크가 들어 있어요. 지난번에 본 점수·1순위는 이 기기의 <code>localStorage</code>(<code>banssik.v16.last</code>)에 저장되고, 다음에 첫 화면이나 결과 화면을 열면 지난번 점수 → 지금 점수 (+차이)와 1순위 변화를 한 줄로 보여 줘요.</p>
-      <p>GenRank.com 새 측정 주는 월요일 새벽에 완성되고, 이 사이트는 매주 월요일 03:00 KST에 <code>scripts/fetch_snapshot.py</code> → <code>scripts/build_site.py</code> → <code>scripts/verify_site.py</code> 순서로 스냅샷과 사이트를 다시 계산하도록 구성해 두었어요. 자동 실행 워크플로 <code>.github/workflows/refresh-data.yml</code>은 저장소 사본 <code>scripts/refresh-data.workflow.yml</code>로 준비한 상태이고, GitHub Actions 시크릿 <code>GENRANK_API_KEY</code>를 등록하고 워크플로를 활성화하면 매주 월요일 03:00 KST에 자동으로 돌아요.</p>
+      <p>GenRank.com 새 측정 주는 월요일 새벽에 완성되고, 이 사이트는 매주 월요일 03:00 KST에 <code>scripts/fetch_snapshot.py</code> → <code>scripts/build_site.py</code> → <code>scripts/verify_site.py</code> 순서로 스냅샷과 사이트를 다시 계산해요. GitHub Actions 워크플로 <code>.github/workflows/refresh-data.yml</code>(저장소 사본 <code>scripts/refresh-data.workflow.yml</code>)이 <code>GENRANK_API_KEY</code> 시크릿으로 매주 월요일 03:00 KST에 자동 실행되고, 새 측정 주가 있으면 <code>data/snapshot.json</code>과 <code>dist/</code>를 커밋해요.</p>
     </section>
 
     <section>

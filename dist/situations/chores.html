@@ -1223,7 +1223,7 @@ body.has-tabbar { padding-bottom: calc(66px + env(safe-area-inset-bottom)); }
     <p class="foot-brand">반씩 살기 — 기숙사·자취 첫 입주 전날 밤, 둘이 3분 만에 쓰는 방 규칙 합의서</p>
     <p class="small">GenRank 실측 데이터: GenRank.com API v2 · 측정 주 2026-12-27 (제2026-53주) · 측정 방법 v7.3 · <a href="https://www.genrank.com/methodology?hl=ko" target="_blank" rel="noopener">방법론</a> · 출처: GenRank.com</p>
     <p class="small">순위와 지수는 GenRank.com이 매주 측정한 값이고, 금액은 사용자가 직접 넣는 참고용 값이에요. 응답은 서버로 보내지 않고 링크에만 담겨요.</p>
-    <p class="small"><strong>주간 갱신</strong> 매주 월요일 03:00 KST 자동 실행 구성 · <code>scripts/fetch_snapshot.py</code> → <code>scripts/build_site.py</code> → <code>scripts/verify_site.py</code> · <code>.github/workflows/refresh-data.yml</code>은 사본 <code>scripts/refresh-data.workflow.yml</code>로 준비해 두었고, GitHub Actions 시크릿 <code>GENRANK_API_KEY</code> 등록·활성화 후 매주 월요일 03:00 KST에 자동 실행돼요 · 기준 측정 주 2026-12-27 · 다음 주 2027-01-03</p>
+    <p class="small"><strong>주간 갱신</strong> 매주 월요일 03:00 KST 자동 실행 중 · <code>scripts/fetch_snapshot.py</code> → <code>scripts/build_site.py</code> → <code>scripts/verify_site.py</code> · GitHub Actions <code>.github/workflows/refresh-data.yml</code>(저장소 사본 <code>scripts/refresh-data.workflow.yml</code>)이 시크릿 <code>GENRANK_API_KEY</code>로 매주 월요일 03:00 KST에 자동 실행돼요 · 기준 측정 주 2026-12-27 · 다음 주 2027-01-03</p>
     <p class="small"><a href="../guide/how-it-works.html">사용 안내와 개인정보</a> · <a href="../guide/trouble.html">안 될 때 화면에 나오는 말</a></p>
   </div>
 </footer>
