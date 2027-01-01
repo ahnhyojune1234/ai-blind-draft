@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure the built v18.0 site at six widths and write docs/phone.md (+ docs/phone-v180.json).
+"""Measure the built v18.0.1 site at six widths and write docs/phone.md (+ docs/phone-v180.json).
 
 For every width (320, 360, 390, 412, 768, 1280) and page:
   * horizontal overflow (documentElement.scrollWidth - innerWidth)
@@ -143,7 +143,7 @@ COORDS_JS = r"""(sels) => {
 }"""
 
 COORD_SELECTORS = [
-    ("#topbar", "상단 앱바 (반씩 살기 + v18.0 · 2026-12-20 칩 + 상태 버튼)"),
+    ("#topbar", "상단 앱바 (반씩 살기 + v18.0.1 · 2026-12-20 칩 + 상태 버튼)"),
     ("#deck-count", "진행률 숫자 (1 / 8)"),
     ("#deck-bar", "얇은 진행률 바"),
     ("#deck-card", "풀스크린 갈등 카드 1번"),
@@ -213,7 +213,7 @@ def main() -> int:
     min_ratio = min((m["minContrast"]["ratio"], w, label, m["minContrast"]["label"]) for _, label, m in rows if m["minContrast"])
 
     out = []
-    out.append("# 폭별 측정 — 휴대폰 5개 폭 + 데스크톱 (v18.0)\n")
+    out.append("# 폭별 측정 — 휴대폰 5개 폭 + 데스크톱 (v18.0.1)\n")
     out.append("Playwright(Chromium)로 폭 **320 · 360 · 390 · 412 · 768 · 1280**에서 화면 8장(첫 화면 스와이프 덱 · 청구서 · 방 침범 시뮬레이터 · 판결소 · 브랜드 단독 /b/ · 상황 · 카테고리 · 안 될 때 안내)을 쟀습니다 "
                f"(총 {len(rows)}회). 표의 숫자는 `python3 scripts/measure_phone.py`가 매번 다시 잽니다.\n")
     out.append("## 요약\n")
@@ -236,7 +236,7 @@ def main() -> int:
         out.append(f"| {w} | {label} | {m['overflow']}px | {t['h']}px ({t['label']}) | "
                    f"{c['ratio']}:1 ({c['need']}:1 기준, {c['label']}) | {m['h1']}px | {m['body']}px |")
     out.append("")
-    out.append("## v18.0 390×844 실측 좌표표 (앱바 · 진행률 바 · 풀스크린 카드 · 선 넘음/되돌리기/괜찮아 · 누적 게이지 · 서브 탭)\n")
+    out.append("## v18.0.1 390×844 실측 좌표표 (앱바 · 진행률 바 · 풀스크린 카드 · 선 넘음/되돌리기/괜찮아 · 누적 게이지 · 서브 탭)\n")
     if coords390:
         els = coords390["elements"]
         out.append("`390×844` 뷰포트에서 실제로 그려진 픽셀 좌표입니다 (top = 문서 맨 위부터의 y, px). "

@@ -12,6 +12,18 @@
   var STATE = JSON.parse(STATE_EL.textContent || '{}');
   var AREAS = STATE.areas || [];
   var DECK = STATE.deck || [];
+  /* v18.0.1 — 갈등 카드 위 미니 그래픽(모노톤+붉은 포인트, 2px 라인, 그림자·그라데이션 0) */
+  var SVG_OPEN = '<svg class="deck-svg" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">';
+  var DECK_ICONS = {
+    sleep: SVG_OPEN + '<path d="M20 4v5"/><rect x="5" y="9" width="30" height="8" rx="3"/><path d="M8 21l-2 5M16 21l-1 6M24 21l1 6M32 21l2 5"/><rect class="ic-a" x="9" y="12" width="22" height="2" rx="1"/></svg>',
+    clean: SVG_OPEN + '<path d="M29 5l-7 11"/><rect x="13" y="16" width="14" height="11" rx="3"/><rect class="ic-a" x="16" y="19" width="8" height="5" rx="1"/><path d="M20 27v5"/><path d="M10 32h20l2 4H8z"/></svg>',
+    noise: SVG_OPEN + '<circle cx="12" cy="11" r="4"/><circle class="ic-a" cx="12" cy="11" r="1.6"/><circle cx="28" cy="11" r="4"/><circle class="ic-a" cx="28" cy="11" r="1.6"/><path d="M12 15v8a8 8 0 0 0 16 0v-8"/></svg>',
+    food: SVG_OPEN + '<path d="M9 15h22l-2 20H11z"/><path d="M14 15c0-6 12-6 12 0"/><rect class="ic-a" x="15" y="21" width="10" height="2" rx="1"/><path d="M15 27h10"/></svg>',
+    temp: SVG_OPEN + '<rect x="5" y="8" width="30" height="12" rx="4"/><rect class="ic-a" x="9" y="16" width="22" height="2" rx="1"/><path d="M12 25c2 2 2 4 0 6M20 25c2 2 2 4 0 6M28 25c2 2 2 4 0 6"/></svg>',
+    guest: SVG_OPEN + '<rect x="11" y="5" width="18" height="30" rx="2"/><path d="M15 11h10v6H15z"/><circle class="ic-a" cx="25" cy="21" r="1.6"/><path d="M6 35h28"/></svg>',
+    budget: SVG_OPEN + '<rect x="5" y="10" width="30" height="21" rx="4"/><path d="M5 16h30"/><rect class="ic-a" x="24" y="19" width="11" height="7" rx="2"/><circle class="ic-dot" cx="28.5" cy="22.5" r="1.2"/></svg>',
+    chores: SVG_OPEN + '<rect x="8" y="5" width="24" height="30" rx="4"/><circle cx="20" cy="22" r="7"/><path class="ic-a" d="M14.5 22.5h11a5.5 5.5 0 0 1-11 0z"/><path d="M12 10h4"/><circle class="ic-dot" cx="27" cy="10" r="1.2"/></svg>'
+  };
   var BILL = STATE.bill || {};
   var SOURCES = STATE.sources || [];
   var PRESETS = STATE.presets || [];
@@ -1137,6 +1149,20 @@
   function deckCardDef(i) {
     return DECK[i] || { q: (AREAS[i] && AREAS[i].question) || '', sub: '', noteNo: '', noteYes: '' };
   }
+  /* v18.0.1 — 이 규칙이 터지면(선 넘음) 한 학기 누적 손실 시간 (computeBill 과 같은 식) */
+  function deckImpactHours(area) {
+    var rw = riskOf(area.id);
+    var cfg = (BILL.minutes && BILL.minutes[area.id]) || { unit: 'week', m: 10 };
+    var periods = cfg.unit === 'day' ? (BILL.days || 112) : (BILL.weeks || 16);
+    return cfg.m * periods * (rw.w || 0.5) / 60;
+  }
+  function deckCardTopHtml(area) {
+    var h = deckImpactHours(area);
+    var cls = h >= 5.0 ? 'is-high' : 'is-low';
+    return '<div class="card-top" id="deck-top">' +
+      '<span class="card-icon" id="deck-icon" aria-hidden="true">' + (DECK_ICONS[area.id] || '') + '</span>' +
+      '<span class="card-impact ' + cls + '" id="deck-impact">이 규칙 터지면 학기 +' + h.toFixed(1) + '시간</span></div>';
+  }
   function ansLabel(area, ans) {
     if (ans === 1) return '선 넘음';
     if (ans === 4) return '괜찮아';
@@ -1245,6 +1271,7 @@
       '<div class="swipe-card is-enter" id="deck-card" data-idx="' + idx + '" role="group" aria-label="' + (idx + 1) + '번 갈등 카드 — ' + esc(card.q) + '">' +
       '<span class="swipe-stamp stamp-no" id="stamp-no" aria-hidden="true">선 넘음</span>' +
       '<span class="swipe-stamp stamp-yes" id="stamp-yes" aria-hidden="true">괜찮아</span>' +
+      deckCardTopHtml(area) +
       '<p class="card-no" id="card-no">' + (idx + 1) + ' / ' + n + ' · ' + esc(area.nav) + '</p>' +
       '<h1 class="card-q" id="deck-q">' + esc(card.q) + '</h1>' +
       '<p class="card-sub" id="deck-sub">' + esc(card.sub) + '</p>' +
@@ -1413,7 +1440,7 @@
       '<div class="bill-head"><div>' +
       '<p class="bill-kicker">' + (solo ? '8 / 8 완료 · 내 선 넘음 기준' : '2인 매칭 · 두 사람 답 비교') + '</p>' +
       '<h2 class="bill-title" id="bill-title">한 학기 방 규칙 청구서</h2>' +
-      '<p class="bill-doc" id="bill-doc">' + esc(BILL.docNo || '제 v18.0-20261220-42호') + ' · ' + esc(BILL.semesterLabel || '2027학년도 1학기 16주') + ' · 측정 주 ' + esc(currentWeek()) + '</p></div>' +
+      '<p class="bill-doc" id="bill-doc">' + esc(BILL.docNo || '제 v18.0.1-20261220-42호') + ' · ' + esc(BILL.semesterLabel || '2027학년도 1학기 16주') + ' · 측정 주 ' + esc(currentWeek()) + '</p></div>' +
       '<span class="bill-stamp" aria-hidden="true">반씩</span></div>' +
       lastDelta +
       '<div class="bill-stats" id="bill-stats">' +
@@ -2209,7 +2236,7 @@
     var n1 = (app.names.a || '룸메').trim() || '룸메';
     var n2 = (app.names.b || '나').trim() || '나';
     var week = (app.snapshot && app.snapshot.week_start) || META.week || '';
-    var docNo = '제 v18.0-' + String(week).replace(/-/g, '') + '-' + score + '호';
+    var docNo = '제 v18.0.1-' + String(week).replace(/-/g, '') + '-' + score + '호';
     var y = 64;
 
     // top header row + thick ink rule + document number

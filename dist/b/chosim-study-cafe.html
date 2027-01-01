@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chosim Study Cafe — GenRank 스터디카페 및 독서실 4위 단독 페이지 (2026-12-20) | 반씩 살기 v18.0</title>
+<title>Chosim Study Cafe — GenRank 스터디카페 및 독서실 4위 단독 페이지 (2026-12-20) | 반씩 살기 v18.0.1</title>
 <meta name="description" content="Chosim Study Cafe은(는) GenRank.com 2026-12-20 측정 주 스터디카페 및 독서실 카테고리 4위(지수 80.7 · 지난주 4위 유지). GenRank.com 원본 페이지 직링킬, 5주 순위 추이, 화면 언급 6/6곳, 룸메 갈등 후보 활용법을 담은 단독 페이지예요.">
 <link rel="canonical" href="https://ahnhyojune1234.github.io/ai-blind-draft/b/chosim-study-cafe.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="반씩 살기">
 <meta property="og:locale" content="ko_KR">
-<meta property="og:title" content="Chosim Study Cafe — GenRank 스터디카페 및 독서실 4위 단독 페이지 (2026-12-20) | 반씩 살기 v18.0">
+<meta property="og:title" content="Chosim Study Cafe — GenRank 스터디카페 및 독서실 4위 단독 페이지 (2026-12-20) | 반씩 살기 v18.0.1">
 <meta property="og:description" content="Chosim Study Cafe은(는) GenRank.com 2026-12-20 측정 주 스터디카페 및 독서실 카테고리 4위(지수 80.7 · 지난주 4위 유지). GenRank.com 원본 페이지 직링킬, 5주 순위 추이, 화면 언급 6/6곳, 룸메 갈등 후보 활용법을 담은 단독 페이지예요.">
 <meta property="og:url" content="https://ahnhyojune1234.github.io/ai-blind-draft/b/chosim-study-cafe.html">
 <meta property="og:image" content="https://ahnhyojune1234.github.io/ai-blind-draft/og/og-brand-places-study-cafes-4.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Chosim Study Cafe — GenRank 스터디카페 및 독서실 4위 단독 페이지 (2026-12-20) | 반씩 살기 v18.0">
+<meta name="twitter:title" content="Chosim Study Cafe — GenRank 스터디카페 및 독서실 4위 단독 페이지 (2026-12-20) | 반씩 살기 v18.0.1">
 <meta name="twitter:description" content="Chosim Study Cafe은(는) GenRank.com 2026-12-20 측정 주 스터디카페 및 독서실 카테고리 4위(지수 80.7 · 지난주 4위 유지). GenRank.com 원본 페이지 직링킬, 5주 순위 추이, 화면 언급 6/6곳, 룸메 갈등 후보 활용법을 담은 단독 페이지예요.">
 <meta name="twitter:image" content="https://ahnhyojune1234.github.io/ai-blind-draft/og/og-brand-places-study-cafes-4.png">
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
@@ -22,7 +22,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@600;700;800;900&amp;display=swap">
 <style>
-/* 반씩 살기 v18.0 1초 스와이프 매칭 + 한 학기 방 규칙 청구서 — 이 페이지의 꾸밈 규칙은 첫 HTML의 <style> 안에 전부 들어 있다.
+/* 반씩 살기 v18.0.1 1초 스와이프 매칭 + 한 학기 방 규칙 청구서 — 이 페이지의 꾸밈 규칙은 첫 HTML의 <style> 안에 전부 들어 있다.
    종이 #FAF9F6 · 흰 카드 #FFFFFF · 먹 #181816 · 헤어라인 #DDDAD2 · 붉은 도장 #B03A2E · 청록 #1F5C58 · danger #b91c1c
    그림자 0 · 그라데이션 0 · 이모지 0 · 앱 카드 모서리(라운드) 사용 */
 /* 반씩 살기 v17.0.1 — 대형 앱 UX (토스·인스타그램·유튜브·당근 문법)
@@ -1007,6 +1007,15 @@ body.has-tabbar { padding-bottom: calc(66px + env(safe-area-inset-bottom)); }
 .card-w { font-size: 12.5px; font-weight: 700; color: var(--muted); }
 .card-src { font-size: 12.5px; font-weight: 700; color: var(--teal); text-decoration: underline; text-underline-offset: 3px; }
 .card-hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+/* v18.0.1 — 카드 위 미니 그래픽 + 한 학기 영향 뱃지 (그림자·그라데이션 0) */
+.card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.card-icon { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 76px; height: 76px; border: 1px solid var(--line); border-radius: 20px; background: var(--paper-2); color: var(--ink); }
+.deck-svg { display: block; width: 44px; height: 44px; }
+.deck-svg .ic-a { fill: var(--stamp); stroke: none; }
+.deck-svg .ic-dot { fill: var(--card); stroke: none; }
+.card-impact { display: inline-flex; align-items: center; min-width: 0; padding: 7px 11px; border: 1.5px solid currentColor; border-radius: 999px; background: var(--card); font-size: 12.5px; font-weight: 800; line-height: 1.25; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.card-impact.is-high { color: var(--danger); }
+.card-impact.is-low { color: var(--teal); }
 .swipe-stamp {
   position: absolute; top: 18px; display: inline-flex; align-items: center; padding: 5px 12px;
   border: 3px solid currentColor; border-radius: 10px; font-family: var(--display); font-weight: 900;
@@ -1140,7 +1149,7 @@ body.has-tabbar { padding-bottom: calc(66px + env(safe-area-inset-bottom)); }
 <header class="topbar" id="topbar">
   <div class="wrap topbar-in">
     <a class="brand" href="../index.html">반씩 살기</a>
-    <span class="top-chip" id="top-chip">v18.0 · 2026-12-20</span>
+    <span class="top-chip" id="top-chip">v18.0.1 · 2026-12-20</span>
     <a class="top-status" href="../index.html#state">상태</a>
   </div>
 </header>

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Verifier for 「반씩 살기」 v18.0 dist/.
+"""Verifier for 「반씩 살기」 v18.0.1 dist/.
 
-v18.0 — 1초 스와이프 매칭 엔진 + 한 학기 방 규칙 청구서
+v18.0.1 — 1초 스와이프 매칭 엔진 + 한 학기 방 규칙 청구서
   * page inventory: home 1 + situations 8 + categories 6 + c-brands 48 + /b/ standalone 48 + guide 3 + 404 1 = 115
   * unique <title>/<meta description>/canonical/og:image on all 115 pages; all internal links resolve
   * /b/{slug}.html — 48 standalone brand pages with unique title/desc, og:image, GenRank.com original direct link
-  * index first HTML: thin app bar (v18.0 · 2026-12-20), thin progress bar 1 / 8, fullscreen conflict card
+  * index first HTML: thin app bar (v18.0.1 · 2026-12-20), thin progress bar 1 / 8, fullscreen conflict card
     「새벽 1시 형광등, 켜 둘까요?」, ✕ 선 넘음 / ↺ 되돌리기 / ✓ 괜찮아, sub tabs 방 침범 · 합의서 · 판결
   * static #bill explanation: external criteria sources (6 URLs) + assumptions table + sample numbers
   * preserved assets: simulator (#simulator, 8 zones, 6 chips, 3 presets, 4-direction quick), #court (6 cases × 2 × 3,
@@ -298,9 +298,9 @@ def main() -> int:
     check("/b/ standalone: each page carries exactly one brand's GenRank.com original direct link (48 unique)", b_gr_ok == 48 and len(seen_b_urls) == 48,
           (b_gr_ok, len(seen_b_urls), b_bad[:4]))
 
-    # ---------- index.html — v18.0 first screen (1초 스와이프 매칭)
+    # ---------- index.html — v18.0.1 first screen (1초 스와이프 매칭)
     home = (DIST / "index.html").read_text(encoding="utf-8")
-    check("home: top app bar v18.0 · 2026-12-20 chip", 'id="top-chip">v18.0 · 2026-12-20<' in home)
+    check("home: top app bar v18.0.1 · 2026-12-20 chip", 'id="top-chip">v18.0.1 · 2026-12-20<' in home)
     check("home: top status button (#status-btn) opens state sheet", 'id="status-btn"' in home and 'data-action="state-open"' in home)
     check("home: first section inside #home-view is the swipe app (no long intro/gate screen)",
           home.index('<div id="home-view">') < home.index('<section class="swipe-app" id="swipe-app"') < home.index('<div id="home-tail"'))
@@ -312,6 +312,11 @@ def main() -> int:
           'GenRank 실측 w 0.739' in home and 'id="deck-src"' in home and 'https://www.genrank.com/ko-kr/c/products-health-sleep' in home)
     check("home: live stamps 선 넘음 / 괜찮아 on the card", 'id="stamp-no"' in home and 'id="stamp-yes"' in home
           and '>선 넘음<' in home and '>괜찮아<' in home)
+    check("home: card 1 mini graphic #deck-icon SVG (duotone lines, no gradient/shadow) + impact badge #deck-impact",
+          'id="deck-icon"' in home and '<svg class="deck-svg"' in home and 'class="ic-a"' in home
+          and 'linearGradient' not in home and 'filter=' not in home)
+    check("home: card 1 impact badge 「이 규칙 터지면 학기 +27.6시간」 + is-high",
+          'id="deck-impact">이 규칙 터지면 학기 +27.6시간<' in home and 'card-impact is-high' in home)
     check("home: minimal bottom actions ✕ 선 넘음 / ↺ 되돌리기 / ✓ 괜찮아",
           'id="swipe-no"' in home and 'id="swipe-undo"' in home and 'id="swipe-yes"' in home
           and '✕</span><span class="sb-label">선 넘음' in home and '↺</span><span class="sb-label">되돌리기' in home
@@ -336,7 +341,7 @@ def main() -> int:
     check("bs-state bill config: 16 weeks · 112 days · 8h sleep · 38 dB(A) · 10,320원",
           bill_cfg.get("weeks") == 16 and bill_cfg.get("days") == 112 and bill_cfg.get("recommendedSleepHours") == 8.0
           and bill_cfg.get("nightNoiseDb") == 38 and bill_cfg.get("minWageKrw") == 10320)
-    check("bs-state bill doc number is 제 v18.0-20261220-42호", bill_cfg.get("docNo") == "제 v18.0-20261220-42호", bill_cfg.get("docNo"))
+    check("bs-state bill doc number is 제 v18.0.1-20261220-42호", bill_cfg.get("docNo") == "제 v18.0.1-20261220-42호", bill_cfg.get("docNo"))
     sources = state.get("sources", [])
     src_urls = [s.get("url", "") for s in sources]
     check("bs-state sources: 6 external criteria with https URLs", len(sources) == 6 and all(u.startswith("https://") for u in src_urls), len(sources))
@@ -357,8 +362,9 @@ def main() -> int:
               "https://www.minimumwage.go.kr/customer/notice/view.do?bultnId=4657"):
         check(f"#bill cites external source {u.split('/')[2]}", u in bill_sec)
     check("#bill states 16주 = 112일 · 8시간 · 38 dB(A) · 10,320원", all(x in bill_sec for x in ("16주", "112일", "8시간", "38 dB(A)", "10,320원")))
-    check("#bill sample numbers computed from snapshot: 42.9 / 56.7 / 584,635 / 112",
-          all(x in bill_sec for x in (">42.9<", ">56.7<", ">584,635<", ">112<")))
+    check("#bill sample numbers computed from snapshot: 42.9 / 53.9 / 556,028 / 112 (answers [1,4,1,4,1,4,1,4])",
+          all(x in bill_sec for x in (">42.9<", ">53.9<", ">556,028<", ">112<"))
+          and ">56.7<" not in bill_sec and ">584,635<" not in bill_sec)
     check("#bill labels assumption vs external criteria (가정 · 공개 자료)",
           "가정" in bill_sec and "공개 자료" in bill_sec and "외부 기준" in bill_sec)
     check("#bill explains 2-person match comparison (엇갈린 카드만 붉은 카드)", "엇갈린 카드만 붉은 카드" in bill_sec)
@@ -439,7 +445,12 @@ def main() -> int:
           "}, 1200);" in app_js and "}, 8000);" in app_js and "app.lastGood = data" in app_js)
     check("app.js preserved: computeSim · courtVerdict · paintReceipt · saveCourtVerdict · readCourtLedger",
           all(f"function {fn}(" in app_js for fn in ("computeSim", "courtVerdict", "paintReceipt", "saveCourtVerdict", "readCourtLedger")))
-    check("app.js preserved: paintContract uses v18.0 doc number", "제 v18.0-" in app_js and "제 v17.0.1-" not in app_js)
+    check("app.js preserved: paintContract uses v18.0.1 doc number", "제 v18.0.1-" in app_js and "제 v17.0.1-" not in app_js)
+    check("app.js v18.0.1: DECK_ICONS has all 8 area icons (sleep/clean/noise/food/temp/guest/budget/chores)",
+          all(f"    {k}: SVG_OPEN" in app_js for k in ("sleep", "clean", "noise", "food", "temp", "guest", "budget", "chores")))
+    check("app.js v18.0.1: deckCardTopHtml renders #deck-icon + #deck-impact 「이 규칙 터지면 학기 +」",
+          "function deckCardTopHtml(" in app_js and 'id="deck-impact"' in app_js and "이 규칙 터지면 학기 +" in app_js
+          and "function deckImpactHours(" in app_js)
     check("app.js preserved: 4 .ics builders incl weekly RRULE:FREQ=WEEKLY;BYDAY=MO",
           all(f"function {fn}(" in app_js for fn in ("buildDutyIcs", "buildReviewIcs", "buildLightsIcs", "buildWeeklyIcs"))
           and "RRULE:FREQ=WEEKLY;BYDAY=MO" in app_js)
@@ -471,8 +482,8 @@ def main() -> int:
           [f for f in FORBIDDEN if f in readme][:5])
     check("README: no API key token", "grk_" not in readme and "Bearer " not in readme and "Authorization: Bearer" not in readme)
     top30 = "\n".join(readme.splitlines()[:30])
-    check("README top: v18.0 title + live URL + GitHub URL + participant 0249",
-          "v18.0" in readme.splitlines()[0] and "ahnhyojune1234.github.io/ai-blind-draft" in top30
+    check("README top: v18.0.1 title + live URL + GitHub URL + participant 0249",
+          "v18.0.1" in readme.splitlines()[0] and "ahnhyojune1234.github.io/ai-blind-draft" in top30
           and "github.com/ahnhyojune1234/ai-blind-draft" in top30 and "0249" in top30)
     api_paths = ["GET /runs?language=ko&weeks=3", "GET /methodology?language=ko", "GET /models?language=ko",
                  "GET /categories?language=ko&limit=1000", "GET /categories/{key}/rankings?language=ko&limit=8",
@@ -511,7 +522,7 @@ def main() -> int:
 
     # ---------- phone measurements
     phone_md = (DOCS / "phone.md").read_text(encoding="utf-8") if (DOCS / "phone.md").is_file() else ""
-    check("docs/phone.md exists (v18.0)", bool(phone_md) and "v18.0" in phone_md)
+    check("docs/phone.md exists (v18.0.1)", bool(phone_md) and "v18.0.1" in phone_md)
     check("docs/phone.md measures 6 widths × 8 screens = 48", "0 / 48" in phone_md and all(str(w) in phone_md for w in (320, 360, 390, 412, 768, 1280)))
     check("docs/phone.md reports 0 horizontal overflow (0 / 48)", "**0 / 48**" in phone_md)
     check("docs/phone.md reports min tap 44px and min contrast 5.71:1", "**44px**" in phone_md and "**5.71:1**" in phone_md)

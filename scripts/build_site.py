@@ -713,6 +713,43 @@ def bill_amount_fmt(n: int) -> str:
     return f"{int(n):,}원"
 
 
+# v18.0.1 — 갈등 카드 위쪽 미니 그래픽(모노톤+붉은 포인트, 2px 라인, 그림자·그라데이션 0)
+_SVG_OPEN = ('<svg class="deck-svg" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" '
+             'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">')
+DECK_ICONS = {
+    # 수면 — 천장 형광등
+    "sleep": _SVG_OPEN + '<path d="M20 4v5"/><rect x="5" y="9" width="30" height="8" rx="3"/>'
+             '<path d="M8 21l-2 5M16 21l-1 6M24 21l1 6M32 21l2 5"/>'
+             '<rect class="ic-a" x="9" y="12" width="22" height="2" rx="1"/></svg>',
+    # 청소 — 청소기
+    "clean": _SVG_OPEN + '<path d="M29 5l-7 11"/><rect x="13" y="16" width="14" height="11" rx="3"/>'
+             '<rect class="ic-a" x="16" y="19" width="8" height="5" rx="1"/><path d="M20 27v5"/>'
+             '<path d="M10 32h20l2 4H8z"/></svg>',
+    # 소음 — 이어폰
+    "noise": _SVG_OPEN + '<circle cx="12" cy="11" r="4"/><circle class="ic-a" cx="12" cy="11" r="1.6"/>'
+             '<circle cx="28" cy="11" r="4"/><circle class="ic-a" cx="28" cy="11" r="1.6"/>'
+             '<path d="M12 15v8a8 8 0 0 0 16 0v-8"/></svg>',
+    # 야식·배달 — 배달 봉투
+    "food": _SVG_OPEN + '<path d="M9 15h22l-2 20H11z"/><path d="M14 15c0-6 12-6 12 0"/>'
+            '<rect class="ic-a" x="15" y="21" width="10" height="2" rx="1"/><path d="M15 27h10"/></svg>',
+    # 냉난방 — 에어컨
+    "temp": _SVG_OPEN + '<rect x="5" y="8" width="30" height="12" rx="4"/>'
+            '<rect class="ic-a" x="9" y="16" width="22" height="2" rx="1"/>'
+            '<path d="M12 25c2 2 2 4 0 6M20 25c2 2 2 4 0 6M28 25c2 2 2 4 0 6"/></svg>',
+    # 손님·귀가 — 현관문
+    "guest": _SVG_OPEN + '<rect x="11" y="5" width="18" height="30" rx="2"/><path d="M15 11h10v6H15z"/>'
+             '<circle class="ic-a" cx="25" cy="21" r="1.6"/><path d="M6 35h28"/></svg>',
+    # 예산 — 지갑
+    "budget": _SVG_OPEN + '<rect x="5" y="10" width="30" height="21" rx="4"/><path d="M5 16h30"/>'
+              '<rect class="ic-a" x="24" y="19" width="11" height="7" rx="2"/>'
+              '<circle class="ic-dot" cx="28.5" cy="22.5" r="1.2"/></svg>',
+    # 빨래·쓰레기 — 세탁기
+    "chores": _SVG_OPEN + '<rect x="8" y="5" width="24" height="30" rx="4"/><circle cx="20" cy="22" r="7"/>'
+              '<path class="ic-a" d="M14.5 22.5h11a5.5 5.5 0 0 1-11 0z"/><path d="M12 10h4"/>'
+              '<circle class="ic-dot" cx="27" cy="10" r="1.2"/></svg>',
+}
+
+
 # ---------------------------------------------------------------- v16.3 10초 갈등 판결소
 COURT_CASE_DEFS = [
     {"id": "food", "label": "야식 배달", "area": "food", "cat": "services-food", "ruleIdx": 1,
@@ -1169,7 +1206,7 @@ class Site:
         self.og: dict = {}
         self.pages: list[dict] = []
         self.css = (SRC / "styles.css").read_text(encoding="utf-8")
-        self.version = "v18.0"
+        self.version = "v18.0.1"
         self.risk = compute_risk(snapshot, content)
         self.derived = compute_derived(snapshot, content, self.risk)
         self.findings = compute_findings(snapshot, self.risk)
@@ -1222,14 +1259,14 @@ class Site:
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@600;700;800;900&amp;display=swap">
 <style>
-/* 반씩 살기 v18.0 1초 스와이프 매칭 + 한 학기 방 규칙 청구서 — 이 페이지의 꾸밈 규칙은 첫 HTML의 <style> 안에 전부 들어 있다.
+/* 반씩 살기 v18.0.1 1초 스와이프 매칭 + 한 학기 방 규칙 청구서 — 이 페이지의 꾸밈 규칙은 첫 HTML의 <style> 안에 전부 들어 있다.
    종이 #FAF9F6 · 흰 카드 #FFFFFF · 먹 #181816 · 헤어라인 #DDDAD2 · 붉은 도장 #B03A2E · 청록 #1F5C58 · danger #b91c1c
    그림자 0 · 그라데이션 0 · 이모지 0 · 앱 카드 모서리(라운드) 사용 */
 {self.css}</style>
 {extra}"""
 
     def header(self, prefix: str, is_home: bool = False) -> str:
-        # v18.0 — 얇은 앱바(브랜드 + v18.0 · 측정 주 칩 + 상태 버튼). 길 안내는 하단 서브 탭(방 침범 · 합의서 · 판결).
+        # v18.0.1 — 얇은 앱바(브랜드 + v18.0.1 · 측정 주 칩 + 상태 버튼). 길 안내는 하단 서브 탭(방 침범 · 합의서 · 판결).
         status = (f'<button type="button" class="top-status" id="status-btn" data-action="state-open" '
                   f'aria-controls="state-sheet" aria-expanded="false">상태</button>') if is_home else (
                   f'<a class="top-status" href="{prefix}index.html#state">상태</a>')
@@ -1804,6 +1841,20 @@ class Site:
 '''
 
     # ---------------------------------------------------------------- v18.0 스와이프 덱 · 청구서 · 상태 시트 · 브랜드 단독 페이지
+    def deck_impact_hours(self, area: dict) -> float:
+        """v18.0.1 — 이 규칙이 터졌을 때(선 넘음) 한 학기 누적 손실 시간 (compute_bill 과 같은 식)."""
+        rw = self.risk["by_area"][area["id"]]
+        cfg = self.bill_cfg["minutes"][area["id"]]
+        periods = self.bill_cfg["days"] if cfg["unit"] == "day" else self.bill_cfg["weeks"]
+        return cfg["m"] * periods * rw["w"] / 60.0
+
+    def deck_card_top_html(self, area: dict) -> str:
+        h = self.deck_impact_hours(area)
+        cls = "is-high" if h >= 5.0 else "is-low"
+        return (f'<div class="card-top" id="deck-top">'
+                f'<span class="card-icon" id="deck-icon" aria-hidden="true">{DECK_ICONS.get(area["id"], "")}</span>'
+                f'<span class="card-impact {cls}" id="deck-impact">이 규칙 터지면 학기 +{h:.1f}시간</span></div>')
+
     def deck_card_html(self, idx: int = 0) -> str:
         card = self.deck[idx]
         area = self.area_by_id[card["area"]]
@@ -1814,6 +1865,7 @@ class Site:
         return f'''<div class="swipe-card" id="deck-card" data-idx="{idx}" role="group" aria-label="{idx + 1}번 갈등 카드 — {esc(card["q"])}">
         <span class="swipe-stamp stamp-no" id="stamp-no" aria-hidden="true">선 넘음</span>
         <span class="swipe-stamp stamp-yes" id="stamp-yes" aria-hidden="true">괜찮아</span>
+        {self.deck_card_top_html(area)}
         <p class="card-no" id="card-no">{idx + 1} / {len(self.deck)} · {esc(area["nav"])}</p>
         <h1 class="card-q" id="deck-q">{esc(card["q"])}</h1>
         <p class="card-sub" id="deck-sub">{esc(card["sub"])}</p>
@@ -1914,7 +1966,7 @@ class Site:
 
     def bill_section_html(self) -> str:
         """정적 #bill 절 — 8장 스와이프 후 나오는 청구서의 설명 · 샘플 · 외부 기준 표 (JS 없이도 읽힘)."""
-        sample = compute_bill(self.content, self.risk, [1, 4, 1, 4, 1, 4, 4, 1])
+        sample = compute_bill(self.content, self.risk, [1, 4, 1, 4, 1, 4, 1, 4])
         bc = self.bill_cfg
         pv_stats = self.bill_stats_html(sample).replace('id="bill-', 'id="pv-bill-')
         pv_top3 = self.bill_top3_html(sample).replace('id="bill-', 'id="pv-bill-')
@@ -2155,7 +2207,7 @@ class Site:
 
     def build_home(self) -> None:
         body = self.home_body()
-        title = f"반씩 살기 v18.0 — 1초 스와이프 매칭 · 한 학기 방 규칙 청구서 · 갈등 판결소 ({self.week})"
+        title = f"반씩 살기 v18.0.1 — 1초 스와이프 매칭 · 한 학기 방 규칙 청구서 · 갈등 판결소 ({self.week})"
         desc = ("기숙사·자취 첫 입주, 갈등 카드 8장을 1초씩 스와이프하면(왼쪽 선 넘음 · 오른쪽 괜찮아) "
                 "GenRank.com 실측 위험 가중치 w와 공개 기준(학기 16주=112일 · 청소년 권장 수면 8시간 · 공동주택 야간 소음 38 dB(A) · 2026년 최저임금 10,320원)을 "
                 "결합한 한 학기 방 규칙 청구서가 바로 나와요: 충돌 위험 TOP 3 · 합의 1순위 · 한 학기 수면·야간 방해 누적 시간 · 예상 손실 환산 금액. "
@@ -2561,7 +2613,7 @@ class Site:
   </article>
 </div>
 """
-                title = f"{b['name']} — GenRank {cat['name']} {b['rank']}위 단독 페이지 ({cat['week_start']}) | 반씩 살기 v18.0"
+                title = f"{b['name']} — GenRank {cat['name']} {b['rank']}위 단독 페이지 ({cat['week_start']}) | 반씩 살기 v18.0.1"
                 desc = (f"{b['name']}은(는) GenRank.com {cat['week_start']} 측정 주 {cat['name']} 카테고리 {b['rank']}위(지수 {fmt_score(b['score'])} · {change_long(b)}). "
                         f"GenRank.com 원본 페이지 직링킬, 5주 순위 추이, 화면 언급 {cov}/{n_surf}곳, 룸메 갈등 후보 활용법을 담은 단독 페이지예요.")
                 out = self.page(rel=rel, title=title, desc=desc, og_rel=og_rel, body=body, prefix=prefix, body_class="page-doc")

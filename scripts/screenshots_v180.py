@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real screen captures for 「반씩 살기」 v18.0 (5 required) into docs/screenshots/ and downloads/.
+"""Real screen captures for 「반씩 살기」 v18.0.1 (5 required) into docs/screenshots/ and downloads/.
 
 Usage:
     python3 scripts/screenshots_v180.py [--out docs/screenshots] [--downloads ../../downloads]

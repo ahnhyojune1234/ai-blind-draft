@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Playwright E2E tests for 「반씩 살기」 v18.0 (desktop 1280×800 + mobile 390×844).
+"""Playwright E2E tests for 「반씩 살기」 v18.0.1 (desktop 1280×800 + mobile 390×844).
 
 Run:
     python3 scripts/test_playwright.py
 
-Covers the v18.0 brief:
-  * first screen = fullscreen 1-second swipe deck (thin app bar v18.0 · 2026-12-20, thin progress bar 1 / 8,
+Covers the v18.0.1 brief:
+  * first screen = fullscreen 1-second swipe deck (thin app bar v18.0.1 · 2026-12-20, thin progress bar 1 / 8,
     card 1 「새벽 1시 형광등, 켜 둘까요?」, minimal ✕ 선 넘음 / ↺ 되돌리기 / ✓ 괜찮아, sub tabs 방 침범 · 합의서 · 판결)
   * real pointer drag swipes: pointerdown/move/up with live tilt + red/teal stamp opacity, threshold fly-out,
     release below threshold snaps back
@@ -108,8 +108,14 @@ def main() -> int:
 
         # ---------- first screen
         check("v18 mobile: zero JS errors on first load", not m_errs, m_errs[:3])
-        check("v18 first screen: top bar v18.0 · 2026-12-20 + 상태 button",
-              mp.locator("#top-chip").inner_text() == "v18.0 · 2026-12-20" and mp.locator("#status-btn").is_visible())
+        check("v18 first screen: top bar v18.0.1 · 2026-12-20 + 상태 button",
+              mp.locator("#top-chip").inner_text() == "v18.0.1 · 2026-12-20" and mp.locator("#status-btn").is_visible())
+        check("v18.0.1 card 1: mini SVG icon #deck-icon (duotone, 2px lines) + impact badge 「이 규칙 터지면 학기 +27.6시간」",
+              mp.locator("#deck-icon svg.deck-svg").count() == 1
+              and mp.locator("#deck-icon svg rect.ic-a").count() == 1
+              and mp.locator("#deck-icon svg").first.get_attribute("stroke-width") == "2"
+              and mp.locator("#deck-impact").inner_text() == "이 규칙 터지면 학기 +27.6시간"
+              and "is-high" in (mp.locator("#deck-impact").get_attribute("class") or ""))
         check("v18 first screen: thin progress bar shows 1 / 8", mp.locator("#deck-count").inner_text() == "1 / 8"
               and mp.locator("#deck-bar").get_attribute("role") == "progressbar")
         check("v18 first screen: card 1 is the 8:59 conflict card 「새벽 1시 형광등, 켜 둘까요?」",
@@ -216,8 +222,8 @@ def main() -> int:
         mp.wait_for_timeout(400)
         check("v18 8 cards complete: bill view replaces the deck (deck-card gone, #bill-title present)",
               mp.locator("#deck-card").count() == 0 and mp.locator("#bill-title").inner_text() == "한 학기 방 규칙 청구서")
-        check("v18 bill: document number 제 v18.0-20261220-42호 + 2027학년도 1학기 16주 · 측정 주 2026-12-20",
-              "제 v18.0-20261220-42호" in mp.locator("#bill-doc").inner_text()
+        check("v18 bill: document number 제 v18.0.1-20261220-42호 + 2027학년도 1학기 16주 · 측정 주 2026-12-20",
+              "제 v18.0.1-20261220-42호" in mp.locator("#bill-doc").inner_text()
               and "16주" in mp.locator("#bill-doc").inner_text() and "2026-12-20" in mp.locator("#bill-doc").inner_text())
         check("v18 bill: 4 semester stats (sleep · total · won · nights) computed for answers [1,4,1,4,1,4,1,4]",
               mp.locator("#bill-sleep-h").inner_text() == "42.9" and mp.locator("#bill-total-h").inner_text() == "53.9"
