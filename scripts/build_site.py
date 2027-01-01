@@ -1417,8 +1417,9 @@ class Site:
             )
         meth_next = ""
         if self.method_next:
-            meth_next = (f' · 2026-12-27부터 측정 방법 v{esc(str(self.method_next.get("version", "")))}'
-                         f'({esc(str(self.method_next.get("effective_from", "")))} 발효)')
+            eff = str(self.method_next.get("effective_from", ""))
+            meth_next = (f' · {esc(eff)}부터 측정 방법 v{esc(str(self.method_next.get("version", "")))}'
+                         f'({esc(eff)} 발효)')
         return (f'<section class="block" id="week"><div class="wrap">'
                 f'<h2>주간 측정 주 — 이번 주 {esc(self.week)} (제{esc(self.edition)}주) · 다음 주 {esc(self.next_week)}</h2>'
                 f'<p class="lead">GenRank.com은 매주 일요일 0시(KST)에 새 측정 주를 시작해 월요일 새벽에 결과를 마칩니다. '
@@ -1996,7 +1997,7 @@ class Site:
 
     def state_sheet_html(self) -> str:
         """v18.0 — 빈 결과 / 느린 응답 / API 오류 3가지 상태 UI를 사용자가 상태 버튼으로 직접 눌러 보고 복구할 수 있는 시트."""
-        return '''<div class="state-sheet" id="state-sheet" role="dialog" aria-modal="false" aria-labelledby="state-title" hidden>
+        return f'''<div class="state-sheet" id="state-sheet" role="dialog" aria-modal="false" aria-labelledby="state-title" hidden>
   <div class="state-sheet-in">
     <div class="state-head"><h2 id="state-title">상태 · 오류 화면 미리보기</h2><button type="button" class="state-close" id="state-close" data-action="state-close">닫기</button></div>
     <p class="small">버튼을 누르면 실제 화면과 같은 상태 안내가 아래에 뜨고, [다시 불러오기]·[마지막 정상 스냅샷으로 복구]가 바로 동작해요.</p>
@@ -2008,10 +2009,10 @@ class Site:
     <div class="state-live" id="state-live" aria-live="polite">
       <p class="state-live-tag">정상</p>
       <p class="state-live-title" id="state-live-title">지금은 정상 상태예요</p>
-      <p class="state-live-msg" id="state-live-msg">GenRank 실측 스냅샷(측정 주 2026-12-20)을 정상으로 불러왔어요. 위 버튼으로 빈 결과 · 느린 응답 · API 오류 화면을 직접 확인할 수 있어요.</p>
+      <p class="state-live-msg" id="state-live-msg">GenRank 실측 스냅샷(측정 주 {esc(self.week)})을 정상으로 불러왔어요. 위 버튼으로 빈 결과 · 느린 응답 · API 오류 화면을 직접 확인할 수 있어요.</p>
       <div class="state-live-actions" id="state-live-actions"></div>
     </div>
-    <p class="state-note">빈 결과: 결과를 만들 답이나 실측 후보가 없을 때 · 느린 응답: 1.2초 넘게 응답이 없을 때 · API 오류: 8초 초과 타임아웃이나 네트워크 실패. 어느 상태에서도 마지막 정상 스냅샷(2026-12-20)으로 계산을 이어갈 수 있어요.</p>
+    <p class="state-note">빈 결과: 결과를 만들 답이나 실측 후보가 없을 때 · 느린 응답: 1.2초 넘게 응답이 없을 때 · API 오류: 8초 초과 타임아웃이나 네트워크 실패. 어느 상태에서도 마지막 정상 스냅샷({esc(self.week)})으로 계산을 이어갈 수 있어요.</p>
   </div>
 </div>'''
 
@@ -2658,7 +2659,7 @@ class Site:
 
     <section>
       <h2>4. 데이터 상태 — 빈 결과 · 느린 응답 · API 오류</h2>
-      <p>상단 <strong>상태</strong> 버튼을 누르면 빈 결과 · 느린 응답 · API 오류 세 가지 상태 화면을 직접 눌러 보고, [다시 불러오기]와 [마지막 정상 스냅샷으로 복구]가 동작하는지 확인할 수 있어요. 실제 불러오기가 1.2초 넘게 걸리면 느린 응답, 8초 타임아웃이나 네트워크 실패면 API 오류 안내가 뜨고, 빌드에 들어 있는 2026-12-20 실측 위험 가중치로 계산을 이어가요.</p>
+      <p>상단 <strong>상태</strong> 버튼을 누르면 빈 결과 · 느린 응답 · API 오류 세 가지 상태 화면을 직접 눌러 보고, [다시 불러오기]와 [마지막 정상 스냅샷으로 복구]가 동작하는지 확인할 수 있어요. 실제 불러오기가 1.2초 넘게 걸리면 느린 응답, 8초 타임아웃이나 네트워크 실패면 API 오류 안내가 뜨고, 빌드에 들어 있는 {esc(self.week)} 실측 위험 가중치로 계산을 이어가요.</p>
     </section>
 
     <section>
@@ -2750,7 +2751,7 @@ class Site:
              "loadSnapshot() — src/app.js", "요청 후 1.2초가 지나도 응답이 없으면 이 문구로 바뀌어요. 그동안에도 규칙 선택은 그대로 돼요."),
             ("API 실패 · 8초 타임아웃",
              "GenRank 실측 후보를 불러오지 못했어요. 응답이 오지 않아요(8초 초과). / 인터넷 연결을 확인해 주세요. 규칙 선택·합의서 PNG·당번 .ics·체크판은 그대로 만들 수 있어요. [다시 불러오기]",
-             "loadSnapshot() · dataStatusHtml() — src/app.js", "AbortController로 8초에 끊어요. 실패한 동안에는 빌드에 들어 있는 2026-12-20 측정 값으로 계산하고, [다시 불러오기]로 다시 요청해요."),
+             "loadSnapshot() · dataStatusHtml() — src/app.js", f"AbortController로 8초에 끊어요. 실패한 동안에는 빌드에 들어 있는 {self.week} 측정 값으로 계산하고, [다시 불러오기]로 다시 요청해요."),
             ("잘못된·빈 공유 링크",
              "공유 링크를 읽을 수 없어요. 링크가 중간에 잘렸거나 오래된 형식이에요. 룸메에게 링크를 다시 받거나, 아래에서 새로 시작해 주세요.",
              "route() · decToken() — src/app.js", "#me=, #b= 토큰의 형식(v1. + base64url, 8개 값 1~4)을 확인하고, 어긋나면 [내 답 고르기 시작] [샘플 룸메로 체험하기] [첫 화면으로] 버튼을 보여 줘요."),
