@@ -703,5 +703,158 @@
       2,
       2
     ]
-  }
+  },
+  "deck": [
+    {
+      "area": "sleep",
+      "q": "새벽 1시 형광등, 켜 둘까요?",
+      "sub": "룸메가 새벽 1시에도 방 형광등을 켜 두고 숙제를 해요.",
+      "noteNo": "내 선 넘음 — 밤 12시 넘으면 불 끄기",
+      "noteYes": "괜찮아 — 새벽 불빛도 괜찮아요"
+    },
+    {
+      "area": "clean",
+      "q": "주말 아침 9시 청소기, 돌려도 될까요?",
+      "sub": "룸메가 주말 아침 일찍 방 청소기를 돌려요.",
+      "noteNo": "내 선 넘음 — 10시 전엔 청소기 쓰지 않기",
+      "noteYes": "괜찮아 — 아침 청소기 소리도 OK"
+    },
+    {
+      "area": "noise",
+      "q": "새벽 2시 게임 소리, 이어폰 없이도 괜찮아요?",
+      "sub": "룸메가 이어폰 없이 게임·통화를 해요.",
+      "noteNo": "내 선 넘음 — 밤엔 이어폰 필수",
+      "noteYes": "괜찮아 — 밤 소리도 OK"
+    },
+    {
+      "area": "food",
+      "q": "방 안에서 새벽 2시 치킨·배달, 괜찮아요?",
+      "sub": "룸메가 새벽에 배달 음식을 방에서 먹어요.",
+      "noteNo": "내 선 넘음 — 방 안 야식은 안 하기",
+      "noteYes": "괜찮아 — 냄새 강한 배달도 OK"
+    },
+    {
+      "area": "temp",
+      "q": "난방 26도·냉방 19도, 그렇게 맞춰도 될까요?",
+      "sub": "룸메가 방 온도를 춥거나 덥게 크게 맞춰요.",
+      "noteNo": "내 선 넘음 — 22~24도 선에서 맞추기",
+      "noteYes": "괜찮아 — 26도·19도도 OK"
+    },
+    {
+      "area": "guest",
+      "q": "주말에 친구 3명 데려와 놀아도 될까요?",
+      "sub": "룸메가 주말마다 친구들을 방에 데려와요.",
+      "noteNo": "내 선 넘음 — 손님은 미리 말하기",
+      "noteYes": "괜찮아 — 친구들 와도 OK"
+    },
+    {
+      "area": "budget",
+      "q": "공용 물건 3만원짜리, 바로 질러도 될까요?",
+      "sub": "룸메가 공용 물건을 3만원 넘게 사 와요.",
+      "noteNo": "내 선 넘음 — 1만원 넘으면 같이 정하기",
+      "noteYes": "괜찮아 — 바로 사도 OK"
+    },
+    {
+      "area": "chores",
+      "q": "빨래·쓰레기, 주말에 몰아서 해도 괜찮아요?",
+      "sub": "룸메가 빨래와 쓰레기를 주말에 한꺼번에 처리해요.",
+      "noteNo": "내 선 넘음 — 그날그날 바로 처리",
+      "noteYes": "괜찮아 — 주말에 몰아서 OK"
+    }
+  ],
+  "bill": {
+    "version": "v18.0",
+    "docNo": "제 v18.0-20261220-42호",
+    "semesterLabel": "2027학년도 1학기 16주",
+    "weeks": 16,
+    "days": 112,
+    "recommendedSleepHours": 8.0,
+    "nightNoiseDb": 38,
+    "dayNoiseDb": 43,
+    "minWageKrw": 10320,
+    "minWageYear": 2026,
+    "minutes": {
+      "sleep": {
+        "unit": "day",
+        "m": 20
+      },
+      "clean": {
+        "unit": "week",
+        "m": 25
+      },
+      "noise": {
+        "unit": "day",
+        "m": 15
+      },
+      "food": {
+        "unit": "week",
+        "m": 10
+      },
+      "temp": {
+        "unit": "day",
+        "m": 10
+      },
+      "guest": {
+        "unit": "week",
+        "m": 15
+      },
+      "budget": {
+        "unit": "week",
+        "m": 5
+      },
+      "chores": {
+        "unit": "week",
+        "m": 20
+      }
+    },
+    "sleepAreas": [
+      "sleep",
+      "noise"
+    ],
+    "assumptionNote": "분 단위 시간은 이 앱이 정한 가정(추정)이고, 16주·8시간·38 dB(A)·10,320원만 공개 자료에서 가져온 외부 기준이에요."
+  },
+  "sources": [
+    {
+      "id": "semester",
+      "org": "이화여자대학교 학사안내",
+      "title": "2027학년도 학사일정 — 1학기 개강 3.2 ~ 종강 6.21 (16주)",
+      "url": "https://www.ewha.ac.kr/ewha/bachelor/calendar2027.do",
+      "fact": "2027학년도 1학기 개강 2027.03.02, 종강 2027.06.21 = 16주"
+    },
+    {
+      "id": "semester2",
+      "org": "인하대학교 학사일정",
+      "title": "2027학년도 학사일정 — 수업 1~15주차 + 16주차 보강주간",
+      "url": "https://newdept.inha.ac.kr/bbs/naoe/477/197529/artclView.do",
+      "fact": "2027학년도 1학기 1~15주차 수업, 16주차 보강주간"
+    },
+    {
+      "id": "sleep",
+      "org": "대한수면학회",
+      "title": "수면생리와 적정수면시간 — 청소년(14~17세) 8~10시간",
+      "url": "https://www.sleepmed.or.kr/content/info/healthysleep02.html",
+      "fact": "청소년(14~17세) 권장 수면 8~10시간, 하한 8시간"
+    },
+    {
+      "id": "sleep2",
+      "org": "질병관리청 국가건강정보포털",
+      "title": "이달의 건강정보 — 13세 이상 최소 8시간 숙면",
+      "url": "https://health.kdca.go.kr/healthinfo/biz/health/ntcnInfo/healthSourc/thtimtCntnts/thtimtCntntsView.do?thtimt_cntnts_sn=58",
+      "fact": "13세 이상은 최소 8시간 이상 숙면"
+    },
+    {
+      "id": "noise",
+      "org": "국토교통부·환경부 (국가법령정보센터)",
+      "title": "공동주택 층간소음의 범위와 기준에 관한 규칙 별표 — 야간 직접충격 38 dB(A)",
+      "url": "https://www.law.go.kr/LSW/lsLinkCommonInfo.do?lspttninfSeq=114969",
+      "fact": "직접충격 소음 1분 등가소음도 주간 43 dB(A)·야간 38 dB(A), 공기전달 소음 5분 등가소음도 주간 45 dB(A)·야간 40 dB(A)"
+    },
+    {
+      "id": "wage",
+      "org": "최저임금위원회·고용노동부 (고시 제2025-47호)",
+      "title": "2026년 적용 최저임금 고시 — 시간급 10,320원",
+      "url": "https://www.minimumwage.go.kr/customer/notice/view.do?bultnId=4657",
+      "fact": "2026년 적용 최저임금 시간급 10,320원"
+    }
+  ]
 }

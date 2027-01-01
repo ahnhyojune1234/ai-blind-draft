@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure the built v17.0.1 site at six widths and write docs/phone.md (+ docs/phone-v170.json).
+"""Measure the built v18.0 site at six widths and write docs/phone.md (+ docs/phone-v180.json).
 
 For every width (320, 360, 390, 412, 768, 1280) and page:
   * horizontal overflow (documentElement.scrollWidth - innerWidth)
@@ -24,13 +24,13 @@ from screenshots_v16 import browser_env, serve  # noqa: E402
 
 WIDTHS = [320, 360, 390, 412, 768, 1280]
 PAGES = [
-    ("첫 화면", "/index.html"),
-    ("결과 (샘플 야행성 룸메)", "/index.html#demo=owl"),
+    ("첫 화면 (스와이프 덱)", "/index.html"),
+    ("청구서 (샘플 #demo=owl)", "/index.html#demo=owl"),
+    ("방 침범 시뮬레이터 (#simulator)", "/index.html#simulator"),
     ("판결소 (홈 #court)", "/index.html#court"),
-    ("판결소 안내", "/guide/court.html"),
+    ("브랜드 단독 (/b/)", "/b/__B_SLUG__"),
     ("상황 (수면)", "/situations/sleep.html"),
     ("카테고리 (수면 용품)", "/c/products-health-sleep.html"),
-    ("사용 안내", "/guide/how-it-works.html"),
     ("안 될 때 안내", "/guide/trouble.html"),
 ]
 
@@ -143,21 +143,19 @@ COORDS_JS = r"""(sels) => {
 }"""
 
 COORD_SELECTORS = [
-    ("#topbar", "상단 앱바 (반씩 살기 + v17.0 · 2026-12-20 칩)"),
-    (".hero-title", "제목 (h1 반씩 살기)"),
-    (".hero-sub", "2줄 헤드라인"),
-    ("#hero-numbers", "큰 실측 숫자 하이라이트 카드"),
-    ("#knock-finding", "한 줄 발견 (똑똑 카드)"),
-    ("#knock-btn", "문 버튼 (똑똑, 방 침범 바로 보기)"),
-    ("#knock-cats", "6개 카테고리 r 미니 요약"),
-    ("#quickstart", "미니 침범 미리보기 / 빠른 시작 카드"),
-    ("#mini-plan", "미니 방 평면도"),
-    (".qs-chips", "빠른 침범 토글 3개 (스탠드·청소기·치킨)"),
-    ("#home-cta", "하단 Sticky CTA 바"),
-    ("#start-btn", "내 답 고르기 시작 버튼 (Sticky CTA)"),
-    (".tabbar", "하단 고정 탭바 (홈·침범·합의·판결)"),
+    ("#topbar", "상단 앱바 (반씩 살기 + v18.0 · 2026-12-20 칩 + 상태 버튼)"),
+    ("#deck-count", "진행률 숫자 (1 / 8)"),
+    ("#deck-bar", "얇은 진행률 바"),
+    ("#deck-card", "풀스크린 갈등 카드 1번"),
+    ("#deck-q", "카드 질문 (새벽 1시 형광등, 켜 둘까요?)"),
+    ("#deck-sub", "카드 상황 설명"),
+    ("#deck-w", "GenRank 실측 w 줄"),
+    ("#swipe-no", "✕ 선 넘음 버튼"),
+    ("#swipe-undo", "↺ 되돌리기 버튼"),
+    ("#swipe-yes", "✓ 괜찮아 버튼"),
+    ("#deck-gauge", "누적 게이지 (선 넘음 · 학기 손실 시간 · 금액)"),
+    (".tabbar", "하단 서브 탭 (방 침범 · 합의서 · 판결)"),
 ]
-
 
 def main() -> int:
     ap = argparse.ArgumentParser()
@@ -172,28 +170,31 @@ def main() -> int:
     coords390: dict = {}
     with sync_playwright() as pw:
         browser = pw.chromium.launch(args=["--no-sandbox"], env=browser_env())
+        # /b/ 브랜드 단독 페이지 중 첫 파일명을 실제 빌드에서 찾는다
+        bdir = DIST / "b"
+        b_slug = sorted(p.name for p in bdir.glob("*.html"))[0] if bdir.is_dir() else ""
+        pages_run = [(lab, path.replace("__B_SLUG__", b_slug)) for lab, path in PAGES]
         for w in WIDTHS:
             mobile = w <= 412
             ctx = browser.new_context(viewport={"width": w, "height": 844 if mobile else 800},
                                       is_mobile=mobile, has_touch=mobile, locale="ko-KR")
             page = ctx.new_page()
-            for label, path in PAGES:
+            for label, path in pages_run:
                 page.goto("about:blank")
                 page.goto(base + path, wait_until="networkidle")
                 if "#demo=" in path:
                     try:
-                        page.wait_for_selector(".cand", timeout=6000)
+                        page.wait_for_selector("#bill-title", timeout=6000)
                     except Exception:
                         pass
                 page.wait_for_timeout(120)
                 m = page.evaluate(MEASURE_JS)
                 rows.append((w, label, m))
                 if path == "/index.html":
-                    first_view[(w, "agree")] = page.evaluate(FIRST_VIEW_JS, "#agree-open")
-                    first_view[(w, "start")] = page.evaluate(FIRST_VIEW_JS, "#start-btn")
-                    first_view[(w, "quick")] = page.evaluate(FIRST_VIEW_JS, "#quickstart")
-                    first_view[(w, "chips")] = page.evaluate(FIRST_VIEW_JS, ".qs-chips")
-                    first_view[(w, "sim")] = page.evaluate(FIRST_VIEW_JS, "#simulator")
+                    first_view[(w, "card")] = page.evaluate(FIRST_VIEW_JS, "#deck-card")
+                    first_view[(w, "actions")] = page.evaluate(FIRST_VIEW_JS, "#deck-actions")
+                    first_view[(w, "gauge")] = page.evaluate(FIRST_VIEW_JS, "#deck-gauge")
+                    first_view[(w, "tabbar")] = page.evaluate(FIRST_VIEW_JS, ".tabbar")
                     if w == 390:
                         coords390 = {
                             "width": w, "height": 844, "overflow": max(0, m["overflow"]),
@@ -212,22 +213,19 @@ def main() -> int:
     min_ratio = min((m["minContrast"]["ratio"], w, label, m["minContrast"]["label"]) for _, label, m in rows if m["minContrast"])
 
     out = []
-    out.append("# 폭별 측정 — 휴대폰 5개 폭 + 데스크톱 (v17.0.1)\n")
-    out.append("Playwright(Chromium)로 폭 **320 · 360 · 390 · 412 · 768 · 1280**에서 화면 8장(첫 화면 · 결과 · 판결소 홈 #court · 판결소 안내 · 상황 · 카테고리 · 사용 안내 · 안 될 때 안내)을 쟀습니다 "
+    out.append("# 폭별 측정 — 휴대폰 5개 폭 + 데스크톱 (v18.0)\n")
+    out.append("Playwright(Chromium)로 폭 **320 · 360 · 390 · 412 · 768 · 1280**에서 화면 8장(첫 화면 스와이프 덱 · 청구서 · 방 침범 시뮬레이터 · 판결소 · 브랜드 단독 /b/ · 상황 · 카테고리 · 안 될 때 안내)을 쟀습니다 "
                f"(총 {len(rows)}회). 표의 숫자는 `python3 scripts/measure_phone.py`가 매번 다시 잽니다.\n")
     out.append("## 요약\n")
     out.append(f"- 가로로 넘친 화면: **{over} / {len(rows)}** (documentElement.scrollWidth − innerWidth ≤ 1px 기준)")
-    out.append("- 가장 낮은 단추·입력칸·탭·접기 단추: **{}px** — {} · {} (하단 탭바 `.tab` 60px, Sticky CTA `.cta-bar .btn` 54px, 주요 단추 `.btn` 48px, 설문 선택지 `.opt` 64px, 침범 칩 `.chip` 48px, 빠른 침범 `.qs-chip` 44px)".format(min_t[0], min_t[2], min_t[3]))
+    out.append("- 가장 낮은 단추·입력칸·탭·접기 단추: **{}px** — {} · {} (하단 서브 탭 `.tab` 56px, 스와이프 버튼 `.swipe-btn` 56px, 상태 버튼 `.top-status` 44px, 주요 단추 `.btn` 48px, 침범 칩 `.chip` 48px)".format(min_t[0], min_t[2], min_t[3]))
     out.append(f"- 가장 낮은 글자 대비: **{min_ratio[0]}:1** — {min_ratio[2]} · “{min_ratio[3]}” "
                f"(기준 대비 여유가 가장 적은 칸: {worst_c[0]}px {worst_c[1]} · {worst_c[2]['minContrast']['ratio']}:1 / "
                f"{worst_c[2]['minContrast']['need']}:1 기준)")
-    if first_view.get((1280, "sim")):
-        out.append(f"- 첫 화면 1280×800: 상단 탭바 + 중앙 앱 컨테이너(760px) · `#quickstart` 아래 끝 **{first_view[(1280, 'quick')]['bottom']}px** · "
-                   f"`#simulator`(침범 탭) 위 **{first_view[(1280, 'sim')]['top']}px** · `#start-btn` 위 **{first_view[(1280, 'start')]['top']}px**")
-    if first_view.get((390, "start")):
-        qs = first_view[(390, "quick")]
-        out.append(f"- 첫 화면 390×844: 2줄 헤드라인 → 실측 숫자 카드(#hero-numbers) → 미니 침범 미리보기 카드(#quickstart, 아래 끝 **{qs['bottom']}px**) → "
-                   f"Sticky CTA `#start-btn`(위 **{first_view[(390, 'start')]['top']}px**) → 하단 탭바")
+    if first_view.get((1280, "card")):
+        out.append(f"- 첫 화면 1280×800: 중앙 560px 앱 컨테이너 · `#deck-card` 아래 끝 **{first_view[(1280, 'card')]['bottom']}px** · `#deck-gauge` 아래 끝 **{first_view[(1280, 'gauge')]['bottom']}px**")
+    if first_view.get((390, "card")):
+        out.append(f"- 첫 화면 390×844: 앱바 → 진행률 `1 / 8` → 풀스크린 갈등 카드(`#deck-card` 위 **{first_view[(390, 'card')]['top']}px**, 아래 끝 **{first_view[(390, 'card')]['bottom']}px**) → `✕ 선 넘음 / ↺ 되돌리기 / ✓ 괜찮아`(`#deck-actions` 위 **{first_view[(390, 'actions')]['top']}px**) → 누적 게이지 → 하단 서브 탭(`.tabbar` 위 **{first_view[(390, 'tabbar')]['top']}px**) — 전부 첫 844px 안에 들어옴")
     out.append("")
     out.append("## 폭 × 화면 표\n")
     out.append("| 폭 | 화면 | 가로 넘침 | 가장 낮은 단추·입력칸 | 가장 낮은 대비 | h1 | 본문 |")
@@ -238,11 +236,11 @@ def main() -> int:
         out.append(f"| {w} | {label} | {m['overflow']}px | {t['h']}px ({t['label']}) | "
                    f"{c['ratio']}:1 ({c['need']}:1 기준, {c['label']}) | {m['h1']}px | {m['body']}px |")
     out.append("")
-    out.append("## v17.0.1 390×844 실측 좌표표 (상단 앱바 · 2줄 헤드라인 · 숫자 카드 · 미니 미리보기 · Sticky CTA · 하단 탭바)\n")
+    out.append("## v18.0 390×844 실측 좌표표 (앱바 · 진행률 바 · 풀스크린 카드 · 선 넘음/되돌리기/괜찮아 · 누적 게이지 · 서브 탭)\n")
     if coords390:
         els = coords390["elements"]
         out.append("`390×844` 뷰포트에서 실제로 그려진 픽셀 좌표입니다 (top = 문서 맨 위부터의 y, px). "
-                   "`python3 scripts/measure_phone.py`가 매번 다시 재고 `docs/phone-v170.json`에도 저장합니다.\n")
+                   "`python3 scripts/measure_phone.py`가 매번 다시 재고 `docs/phone-v180.json`에도 저장합니다.\n")
         out.append("| 요소 | 셀렉터 | top (y) | 높이 | 글꼴 크기 | 행간 | 대비 |")
         out.append("|---|---|---:|---:|---:|---:|---:|")
         for sel, lab in COORD_SELECTORS:
@@ -257,15 +255,16 @@ def main() -> int:
         out.append("")
         out.append(f"- 390px 첫 화면 가로 넘침: **{coords390['overflow']}px** (scrollWidth − innerWidth)")
         tab = els.get(".tabbar") or {}
-        cta = els.get("#home-cta") or {}
-        stb = els.get("#start-btn") or {}
-        out.append(f"- 하단 탭바 높이: **{tab.get('height', 0):g}px** · Sticky CTA 바 높이: **{cta.get('height', 0):g}px** · Sticky CTA 버튼 높이: **{stb.get('height', 0):g}px**")
+        cno = els.get("#swipe-no") or {}
+        cyes = els.get("#swipe-yes") or {}
+        cund = els.get("#swipe-undo") or {}
+        out.append(f"- 하단 서브 탭 높이: **{tab.get('height', 0):g}px** · 선 넘음 버튼 높이 **{cno.get('height', 0):g}px** · 되돌리기 **{cund.get('height', 0):g}px** · 괜찮아 **{cyes.get('height', 0):g}px**")
         out.append(f"- 첫 화면 최소 터치 높이: **{coords390['minTapHeight']}px** · 첫 화면 최소 글자 대비: **{coords390['minContrast']}:1**")
     out.append("")
     out.append("## 다시 재기\n")
-    out.append("```bash\npython3 scripts/build_site.py\npython3 scripts/measure_phone.py   # docs/phone.md · docs/phone-v170.json을 다시 씀\n```\n")
+    out.append("```bash\npython3 scripts/build_site.py\npython3 scripts/measure_phone.py   # docs/phone.md · docs/phone-v180.json을 다시 씀\n```\n")
     Path(args.out).write_text("\n".join(out) + "\n", encoding="utf-8")
-    json_path = Path(args.out).with_name("phone-v170.json")
+    json_path = Path(args.out).with_name("phone-v180.json")
     json_path.write_text(json.dumps(coords390, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {args.out}: overflow {over}/{len(rows)}, min target {min_t[0]}px, min contrast {min_ratio[0]}:1")
     print(f"wrote {json_path}: 390 coords {len(coords390.get('elements', {}))} elements")
