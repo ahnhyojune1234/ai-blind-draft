@@ -665,6 +665,91 @@ def summary_li(it: dict) -> str:
             f'<span class="sum-line">{esc(it["line"])}</span></li>')
 
 
+# ---------------------------------------------------------------- v18.0 1초 스와이프 매칭 → 한 학기 방 규칙 청구서
+def compute_bill(content: dict, risk: dict, answers: list[int]) -> dict:
+    """v18.0 — 스와이프 답 8개(1 = 선 넘음, 4 = 괜찮아) → 한 학기 방 규칙 청구서.
+
+    외부 기준(공개 자료): 학기 16주 = 112일, 청소년 권장 수면 8시간,
+    공동주택 층간소음 야간 기준 38 dB(A), 2026년 최저임금 10,320원.
+    분 단위 시간은 이 앱이 정한 가정(추정)이며 결과에 '가정'으로 표시한다.
+    """
+    bill = content["bill"]
+    days = bill["days"]
+    weeks = bill["weeks"]
+    items = []
+    for i, area in enumerate(content["areas"]):
+        ans = answers[i] if i < len(answers) else 4
+        crossed = ans == 1
+        rw = risk["by_area"].get(area["id"], {"w": 0.5, "r": 0.0, "measured": False, "category": None})
+        w = rw["w"]
+        cfg = bill["minutes"][area["id"]]
+        periods = days if cfg["unit"] == "day" else weeks
+        hours = (cfg["m"] * periods * w / 60.0) if crossed else 0.0
+        hazard = (100.0 * w) if crossed else 0.0
+        items.append({
+            "id": area["id"], "nav": area["nav"], "title": area["title"], "idx": i,
+            "crossed": crossed, "w": w, "r": rw["r"], "measured": rw["measured"],
+            "category": rw.get("category"), "unit": cfg["unit"], "m": cfg["m"], "hours": hours,
+            "hazard": hazard, "minutes": cfg["m"] * periods,
+        })
+    crossed = [it for it in items if it["crossed"]]
+    ranked = sorted(crossed, key=lambda it: (-it["hazard"], it["idx"]))
+    if not ranked:  # 선 넘음 0개 → 예방 순위를 위해 w가 큰 영역 3곳
+        ranked = sorted(items, key=lambda it: (-it["w"], it["idx"]))[:3]
+    top3 = ranked[:3]
+    first = top3[0] if top3 else None
+    total_hours = sum(it["hours"] for it in items)
+    sleep_hours = sum(it["hours"] for it in items if it["id"] in bill["sleepAreas"])
+    nights_over = days if any(it["crossed"] and it["id"] in bill["sleepAreas"] for it in items) else 0
+    amount = int(round(total_hours * bill["minWageKrw"]))
+    return {
+        "items": items, "crossed": crossed, "crossedCount": len(crossed), "top3": top3, "first": first,
+        "totalHours": total_hours, "sleepHours": sleep_hours, "nightsOver": nights_over, "amount": amount,
+        "weeks": weeks, "days": days, "docNo": bill["docNo"], "version": bill["version"],
+    }
+
+
+def bill_amount_fmt(n: int) -> str:
+    return f"{int(n):,}원"
+
+
+# v18.0.1 — 갈등 카드 위쪽 미니 그래픽(모노톤+붉은 포인트, 2px 라인, 그림자·그라데이션 0)
+_SVG_OPEN = ('<svg class="deck-svg" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" '
+             'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">')
+DECK_ICONS = {
+    # 수면 — 천장 형광등
+    "sleep": _SVG_OPEN + '<path d="M20 4v5"/><rect x="5" y="9" width="30" height="8" rx="3"/>'
+             '<path d="M8 21l-2 5M16 21l-1 6M24 21l1 6M32 21l2 5"/>'
+             '<rect class="ic-a" x="9" y="12" width="22" height="2" rx="1"/></svg>',
+    # 청소 — 청소기
+    "clean": _SVG_OPEN + '<path d="M29 5l-7 11"/><rect x="13" y="16" width="14" height="11" rx="3"/>'
+             '<rect class="ic-a" x="16" y="19" width="8" height="5" rx="1"/><path d="M20 27v5"/>'
+             '<path d="M10 32h20l2 4H8z"/></svg>',
+    # 소음 — 이어폰
+    "noise": _SVG_OPEN + '<circle cx="12" cy="11" r="4"/><circle class="ic-a" cx="12" cy="11" r="1.6"/>'
+             '<circle cx="28" cy="11" r="4"/><circle class="ic-a" cx="28" cy="11" r="1.6"/>'
+             '<path d="M12 15v8a8 8 0 0 0 16 0v-8"/></svg>',
+    # 야식·배달 — 배달 봉투
+    "food": _SVG_OPEN + '<path d="M9 15h22l-2 20H11z"/><path d="M14 15c0-6 12-6 12 0"/>'
+            '<rect class="ic-a" x="15" y="21" width="10" height="2" rx="1"/><path d="M15 27h10"/></svg>',
+    # 냉난방 — 에어컨
+    "temp": _SVG_OPEN + '<rect x="5" y="8" width="30" height="12" rx="4"/>'
+            '<rect class="ic-a" x="9" y="16" width="22" height="2" rx="1"/>'
+            '<path d="M12 25c2 2 2 4 0 6M20 25c2 2 2 4 0 6M28 25c2 2 2 4 0 6"/></svg>',
+    # 손님·귀가 — 현관문
+    "guest": _SVG_OPEN + '<rect x="11" y="5" width="18" height="30" rx="2"/><path d="M15 11h10v6H15z"/>'
+             '<circle class="ic-a" cx="25" cy="21" r="1.6"/><path d="M6 35h28"/></svg>',
+    # 예산 — 지갑
+    "budget": _SVG_OPEN + '<rect x="5" y="10" width="30" height="21" rx="4"/><path d="M5 16h30"/>'
+              '<rect class="ic-a" x="24" y="19" width="11" height="7" rx="2"/>'
+              '<circle class="ic-dot" cx="28.5" cy="22.5" r="1.2"/></svg>',
+    # 빨래·쓰레기 — 세탁기
+    "chores": _SVG_OPEN + '<rect x="8" y="5" width="24" height="30" rx="4"/><circle cx="20" cy="22" r="7"/>'
+              '<path class="ic-a" d="M14.5 22.5h11a5.5 5.5 0 0 1-11 0z"/><path d="M12 10h4"/>'
+              '<circle class="ic-dot" cx="27" cy="10" r="1.2"/></svg>',
+}
+
+
 # ---------------------------------------------------------------- v16.3 10초 갈등 판결소
 COURT_CASE_DEFS = [
     {"id": "food", "label": "야식 배달", "area": "food", "cat": "services-food", "ruleIdx": 1,
@@ -1121,6 +1206,7 @@ class Site:
         self.og: dict = {}
         self.pages: list[dict] = []
         self.css = (SRC / "styles.css").read_text(encoding="utf-8")
+        self.version = "v18.0.1"
         self.risk = compute_risk(snapshot, content)
         self.derived = compute_derived(snapshot, content, self.risk)
         self.findings = compute_findings(snapshot, self.risk)
@@ -1128,6 +1214,9 @@ class Site:
         self.court_cases = {c["id"]: c for c in self.court["cases"]}
         self.intrusions = content.get("intrusions", [])
         self.default_fx = content.get("defaultFx", [])
+        self.deck = content.get("deck", [])
+        self.bill_cfg = content.get("bill", {})
+        self.sources = content.get("sources", [])
         self.next_week = snapshot.get("next_week") or ""
         self.method_next = snapshot.get("methodology_next") or {}
         self.surfaces = self.risk["surfaces"]
@@ -1149,7 +1238,6 @@ class Site:
         url = self.abs_url(rel)
         og_url = self.base_url + q(og_rel)
         # v16.2 — the whole stylesheet is inlined into every page's first HTML <style>
-        # (GenRank 1등 0463 패턴: "꾸밈 규칙은 페이지마다 첫 HTML의 <style>에 있다")
         return f"""<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{esc(title)}</title>
@@ -1171,25 +1259,23 @@ class Site:
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@600;700;800;900&amp;display=swap">
 <style>
-/* 반씩 살기 v17.0.1 대형 앱 UX 화면 규칙 — 이 페이지의 꾸밈 규칙은 첫 HTML의 <style> 안에 전부 들어 있다.
+/* 반씩 살기 v18.0.1 1초 스와이프 매칭 + 한 학기 방 규칙 청구서 — 이 페이지의 꾸밈 규칙은 첫 HTML의 <style> 안에 전부 들어 있다.
    종이 #FAF9F6 · 흰 카드 #FFFFFF · 먹 #181816 · 헤어라인 #DDDAD2 · 붉은 도장 #B03A2E · 청록 #1F5C58 · danger #b91c1c
    그림자 0 · 그라데이션 0 · 이모지 0 · 앱 카드 모서리(라운드) 사용 */
 {self.css}</style>
 {extra}"""
 
-    def header(self, prefix: str) -> str:
-        # v17.0 — 대형 앱 셸: 50px 탑바(타이틀 + 측정 주/버전 칩) + 데스크톱 상단 탭. 모바일 탭은 하단 고정 탭바(tabbar).
+    def header(self, prefix: str, is_home: bool = False) -> str:
+        # v18.0.1 — 얇은 앱바(브랜드 + v18.0.1 · 측정 주 칩 + 상태 버튼). 길 안내는 하단 서브 탭(방 침범 · 합의서 · 판결).
+        status = (f'<button type="button" class="top-status" id="status-btn" data-action="state-open" '
+                  f'aria-controls="state-sheet" aria-expanded="false">상태</button>') if is_home else (
+                  f'<a class="top-status" href="{prefix}index.html#state">상태</a>')
         return f"""<a class="skip" href="#main">본문으로 건너뛰기</a>
 <header class="topbar" id="topbar">
   <div class="wrap topbar-in">
     <a class="brand" href="{prefix}index.html">반씩 살기</a>
-    <span class="top-chip" id="top-chip">v17.0.1 · {esc(self.week)}</span>
-    <nav class="top-tabs" aria-label="주요 화면">
-      <a href="{prefix}index.html#home" data-tab-link="home">홈</a>
-      <a href="{prefix}index.html#simulator" data-tab-link="sim">침범</a>
-      <a href="{prefix}index.html#start" data-tab-link="agree">합의</a>
-      <a href="{prefix}index.html#court" data-tab-link="court">판결</a>
-    </nav>
+    <span class="top-chip" id="top-chip">{self.version} · {esc(self.week)}</span>
+    {status}
   </div>
 </header>"""
 
@@ -1197,20 +1283,21 @@ class Site:
         "home": '<svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.2 12 4.5l8 6.7V20h-5.4v-5.2h-5.2V20H4z"/></svg>',
         "sim": '<svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M4 9h16M9 9v11"/><circle cx="16" cy="14.5" r="2.2"/></svg>',
         "agree": '<svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h9l3.5 3.5v13.5H6z"/><path d="M9 12.5l2.2 2.2 4-4.4"/></svg>',
+        "bill": '<svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h9l3.5 3.5v13.5H6z"/><path d="M9 12.5l2.2 2.2 4-4.4"/></svg>',
         "court": '<svg class="tab-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14M7 20V9h10v11M4 9h16l-2-4H6z"/><path d="M10.5 13h3"/></svg>',
     }
 
     def tabbar(self, prefix: str, active: str = "") -> str:
-        tabs = [("home", "홈", f"{prefix}index.html#home"),
-                ("sim", "침범", f"{prefix}index.html#simulator"),
-                ("agree", "합의", f"{prefix}index.html#start"),
+        # v18.0 — 하단 서브 탭 3개: 방 침범 · 합의서 · 판결
+        tabs = [("sim", "방 침범", f"{prefix}index.html#simulator"),
+                ("bill", "합의서", f"{prefix}index.html#bill"),
                 ("court", "판결", f"{prefix}index.html#court")]
         items = "".join(
             f'<a class="tab{" is-active" if key == active else ""}" href="{href}" data-tab="{key}"'
             f'{" aria-current=\"page\"" if key == active else ""}>{self.TAB_ICONS[key]}<span class="tab-label">{label}</span></a>'
             for key, label, href in tabs
         )
-        return (f'<nav class="tabbar" id="tabbar" aria-label="하단 탭">'
+        return (f'<nav class="tabbar" id="tabbar" aria-label="서브 탭 — 방 침범 · 합의서 · 판결">'
                 f'<div class="tabbar-in">{items}</div></nav>')
 
     def footer(self, prefix: str) -> str:
@@ -1228,19 +1315,19 @@ class Site:
     def page(self, *, rel: str, title: str, desc: str, og_rel: str, body: str, prefix: str,
              extra_head: str = "", body_class: str = "", script: str = "") -> str:
         self.pages.append({"rel": rel, "title": title, "desc": desc})
-        bc = (body_class + " has-tabbar" + (" has-cta" if rel == "index.html" else "")).strip()
+        bc = (body_class + " has-tabbar").strip()
         return f"""<!doctype html>
 <html lang="ko">
 <head>
 {self.head(rel=rel, title=title, desc=desc, og_rel=og_rel, prefix=prefix, extra=extra_head)}
 </head>
 <body class="{bc}">
-{self.header(prefix)}
+{self.header(prefix, is_home=(rel == "index.html"))}
 <main id="main">
 {body}
 </main>
 {self.footer(prefix)}
-{self.tabbar(prefix, active="home" if rel == "index.html" else "")}
+{self.tabbar(prefix, active="" if rel == "index.html" else "")}
 {script}
 </body>
 </html>
@@ -1753,6 +1840,181 @@ class Site:
 
 '''
 
+    # ---------------------------------------------------------------- v18.0 스와이프 덱 · 청구서 · 상태 시트 · 브랜드 단독 페이지
+    def deck_impact_hours(self, area: dict) -> float:
+        """v18.0.1 — 이 규칙이 터졌을 때(선 넘음) 한 학기 누적 손실 시간 (compute_bill 과 같은 식)."""
+        rw = self.risk["by_area"][area["id"]]
+        cfg = self.bill_cfg["minutes"][area["id"]]
+        periods = self.bill_cfg["days"] if cfg["unit"] == "day" else self.bill_cfg["weeks"]
+        return cfg["m"] * periods * rw["w"] / 60.0
+
+    def deck_card_top_html(self, area: dict) -> str:
+        h = self.deck_impact_hours(area)
+        cls = "is-high" if h >= 5.0 else "is-low"
+        return (f'<div class="card-top" id="deck-top">'
+                f'<span class="card-icon" id="deck-icon" aria-hidden="true">{DECK_ICONS.get(area["id"], "")}</span>'
+                f'<span class="card-impact {cls}" id="deck-impact">이 규칙 터지면 학기 +{h:.1f}시간</span></div>')
+
+    def deck_card_html(self, idx: int = 0) -> str:
+        card = self.deck[idx]
+        area = self.area_by_id[card["area"]]
+        rw = self.risk["by_area"][area["id"]]
+        cat = self.cats.get(rw.get("category")) if rw.get("category") else None
+        src = (f'<a class="card-src" id="deck-src" href="{esc(cat["gr_url"])}" target="_blank" rel="noopener" '
+               f'title="{esc(cat["name"])} GenRank.com 원본">GenRank.com 원본 <span aria-hidden="true">↗</span></a>') if cat else ""
+        return f'''<div class="swipe-card" id="deck-card" data-idx="{idx}" role="group" aria-label="{idx + 1}번 갈등 카드 — {esc(card["q"])}">
+        <span class="swipe-stamp stamp-no" id="stamp-no" aria-hidden="true">선 넘음</span>
+        <span class="swipe-stamp stamp-yes" id="stamp-yes" aria-hidden="true">괜찮아</span>
+        {self.deck_card_top_html(area)}
+        <p class="card-no" id="card-no">{idx + 1} / {len(self.deck)} · {esc(area["nav"])}</p>
+        <h1 class="card-q" id="deck-q">{esc(card["q"])}</h1>
+        <p class="card-sub" id="deck-sub">{esc(card["sub"])}</p>
+        <div class="card-meta">
+          <span class="card-w" id="deck-w">GenRank 실측 w {rw["w"]:.3f} · {esc(rw.get("cat_name", "6개 영역 평균"))} r {rw["r"]:.1f}</span>
+          {src}
+        </div>
+        <p class="card-hint" id="deck-hint">카드를 왼쪽으로 밀면 <strong>선 넘음</strong> · 오른쪽으로 밀면 <strong>괜찮아</strong> · 키보드 ← → · 되돌리기 ↺</p>
+      </div>'''
+
+    def deck_html(self) -> str:
+        n = len(self.deck)
+        area = self.area_by_id[self.deck[0]["area"]]
+        return f'''<div class="deck" id="deck-view" data-idx="0" data-total="{n}" data-mode="solo">
+      <div class="deck-top">
+        <div class="deck-progress-row">
+          <span class="deck-count" id="deck-count">1 / {n}</span>
+          <span class="deck-area" id="deck-area">{esc(area["nav"])} · 내 선 긋기</span>
+        </div>
+        <span class="deck-bar" id="deck-bar" role="progressbar" aria-valuemin="1" aria-valuemax="{n}" aria-valuenow="1" aria-label="스와이프 진행률"><span id="deck-bar-fill" style="width:{round(100 / n)}%"></span></span>
+        <p class="deck-toast" id="deck-react" aria-live="polite">8장을 1초씩 넘기면 한 학기 방 규칙 청구서가 바로 나와요.</p>
+      </div>
+      <div class="card-stack" id="card-stack">{self.deck_card_html(0)}</div>
+      <div class="deck-actions" id="deck-actions" role="group" aria-label="스와이프 선택">
+        <button type="button" class="swipe-btn btn-no" id="swipe-no" data-swipe="no" aria-label="선 넘음 — 왼쪽으로 밀기"><span class="sb-mark" aria-hidden="true">✕</span><span class="sb-label">선 넘음</span></button>
+        <button type="button" class="swipe-btn btn-undo" id="swipe-undo" data-swipe="undo" aria-label="되돌리기" disabled><span class="sb-mark" aria-hidden="true">↺</span><span class="sb-label">되돌리기</span></button>
+        <button type="button" class="swipe-btn btn-yes" id="swipe-yes" data-swipe="yes" aria-label="괜찮아 — 오른쪽으로 밀기"><span class="sb-mark" aria-hidden="true">✓</span><span class="sb-label">괜찮아</span></button>
+      </div>
+      <p class="deck-gauge" id="deck-gauge" aria-live="polite">선 넘음 <strong id="gauge-count">0</strong>장 · 누적 <strong id="gauge-cards">0</strong> / {n}장 · 학기 손실 <strong id="gauge-hours">0.0</strong>시간 · <strong id="gauge-won">0원</strong></p>
+    </div>'''
+
+    def bill_stats_html(self, b: dict) -> str:
+        return f'''<div class="bill-stats" id="bill-stats">
+        <div class="bill-stat"><p class="bs-n"><span id="bill-sleep-h">{b["sleepHours"]:.1f}</span><small>시간</small></p><p class="bs-l">한 학기 수면·야간 방해 누적 (가정)</p></div>
+        <div class="bill-stat"><p class="bs-n"><span id="bill-total-h">{b["totalHours"]:.1f}</span><small>시간</small></p><p class="bs-l">한 학기 총 손실 시간 · 16주 112일 기준</p></div>
+        <div class="bill-stat"><p class="bs-n"><span id="bill-won">{b["amount"]:,}</span><small>원</small></p><p class="bs-l">최저임금 {self.bill_cfg["minWageKrw"]:,}원/시간으로 환산 (참고)</p></div>
+        <div class="bill-stat"><p class="bs-n"><span id="bill-nights">{b["nightsOver"]}</span><small>박</small></p><p class="bs-l">야간 {self.bill_cfg["nightNoiseDb"]} dB(A) 기준 넘는 밤 (가정)</p></div>
+      </div>'''
+
+    def bill_top3_html(self, b: dict) -> str:
+        items = []
+        for i, it in enumerate(b["top3"]):
+            val = f'{it["hazard"]:.1f}' if b["crossedCount"] else f'w {it["w"]:.2f}'
+            sub = (f'w {it["w"]:.3f} · {"선 넘음" if it["crossed"] else "예방"} · {it["hours"]:.1f}시간')
+            items.append(f'<li><span class="bt-no">{i + 1}위</span><span class="bt-name">{esc(it["nav"])}<span class="bt-sub">{esc(sub)}</span></span><span class="bt-val">{val}</span></li>')
+        return f'<ol class="bill-top3" id="bill-top3">{"".join(items)}</ol>'
+
+    def bill_first_brand(self, first: dict | None) -> dict | None:
+        if not first or not first.get("category"):
+            return None
+        cat = self.cats.get(first["category"])
+        rc = self.risk["by_category"].get(first["category"], {})
+        if not cat:
+            return None
+        rr = rc.get("recommend_rank") or 1
+        for brand in cat["brands"]:
+            if brand["rank"] == rr:
+                return brand
+        return cat["brands"][0] if cat["brands"] else None
+
+    def bill_first_html(self, b: dict) -> str:
+        first = b["first"]
+        brand = self.bill_first_brand(first)
+        if not first:
+            return '<p class="bill-first">선 넘음이 없어요.</p>'
+        cat = self.cats.get(first.get("category") or "")
+        tail = ""
+        if cat:
+            tail += (f' · GenRank.com {esc(cat["name"])} {esc(cat["week_start"])} 실측 1위 후보 '
+                     f'<a href="{esc(cat["gr_url"])}" target="_blank" rel="noopener">{esc(cat["name"])} 원본 ↗</a>')
+        if brand:
+            tail += f' · {esc(brand["name"])}'
+        lead = (f'<strong>{esc(first["nav"])}</strong> — '
+                + (f'선 넘음 {b["crossedCount"]}개 중 ' if b["crossedCount"] else '')
+                + f'실측 가중 w {first["w"]:.3f}로 가장 먼저 부딪혀요.')
+        return f'<p class="bill-first" id="bill-first">{lead}{tail}</p>'
+
+    def sources_table_html(self) -> str:
+        rows = "".join(
+            f'<tr><th scope="row">{esc(s["org"])}</th><td><a href="{esc(s["url"])}" target="_blank" rel="noopener">{esc(s["title"])} ↗</a></td>'
+            f'<td>{esc(s.get("fact", ""))}</td></tr>' for s in self.sources
+        )
+        return (f'<div class="table-wrap"><table class="source-table" id="source-table">'
+                f'<thead><tr><th>기관</th><th>공개 자료</th><th>가져온 기준</th></tr></thead><tbody>{rows}</tbody></table></div>')
+
+    def assume_table_html(self) -> str:
+        rows = []
+        for a in self.areas:
+            cfg = self.bill_cfg["minutes"][a["id"]]
+            unit = "1박" if cfg["unit"] == "day" else "1주"
+            period = f'{self.bill_cfg["days"]}일' if cfg["unit"] == "day" else f'{self.bill_cfg["weeks"]}주'
+            rw = self.risk["by_area"][a["id"]]
+            rows.append(f'<tr><th scope="row">{esc(a["nav"])}</th><td>{cfg["m"]}분 / {unit} (가정)</td><td>× {period} × w {rw["w"]:.3f}</td>'
+                        f'<td>{cfg["m"] * (self.bill_cfg["days"] if cfg["unit"] == "day" else self.bill_cfg["weeks"]) * rw["w"] / 60:.1f}시간</td></tr>')
+        return (f'<div class="table-wrap"><table class="assume-table" id="assume-table">'
+                f'<thead><tr><th>영역</th><th>가정한 방해 시간</th><th>계산</th><th>선 넘음일 때 학기 누적</th></tr></thead>'
+                f'<tbody>{"".join(rows)}</tbody></table></div>')
+
+    def bill_section_html(self) -> str:
+        """정적 #bill 절 — 8장 스와이프 후 나오는 청구서의 설명 · 샘플 · 외부 기준 표 (JS 없이도 읽힘)."""
+        sample = compute_bill(self.content, self.risk, [1, 4, 1, 4, 1, 4, 1, 4])
+        bc = self.bill_cfg
+        pv_stats = self.bill_stats_html(sample).replace('id="bill-', 'id="pv-bill-')
+        pv_top3 = self.bill_top3_html(sample).replace('id="bill-', 'id="pv-bill-')
+        pv_first = self.bill_first_html(sample).replace('id="bill-', 'id="pv-bill-')
+        ded = " · ".join(f'<a href="{esc(s["url"])}" target="_blank" rel="noopener">{esc(s["org"])} ↗</a>' for s in self.sources)
+        return f'''<section class="block" id="bill">
+  <div class="wrap bill-preview-wrap">
+    <p class="kicker">합의서 탭 · 한 학기 방 규칙 청구서</p>
+    <h2>8장을 넘기면 한 학기 청구서가 바로 나와요</h2>
+    <p class="lead">카드를 1초씩 넘긴 답 8개에 GenRank.com 실측 위험 가중치 w와 공개 기준(학기 {bc["weeks"]}주 = {bc["days"]}일 · 청소년 권장 수면 {bc["recommendedSleepHours"]:g}시간 · 야간 {bc["nightNoiseDb"]} dB(A) · {bc["minWageYear"]}년 최저임금 {bc["minWageKrw"]:,}원)을 곱해 <strong>한 학기 동안 잃는 시간과 금액</strong>을 계산해요. 시간·금액은 가정에 기반한 추정치이며, 결과 화면에도 같은 기준이 표시돼요.</p>
+    <div class="bill card" id="bill-preview-card">
+      <div class="bill-head"><div><p class="bill-kicker">샘플 청구서 · 내 답 [선 넘음 × 4 · 괜찮아 × 4]</p><h3 class="bill-title">한 학기 방 규칙 청구서</h3><p class="bill-doc">{esc(bc["docNo"])} · {esc(bc["semesterLabel"])} · 측정 주 {esc(self.week)}</p></div><span class="bill-stamp" aria-hidden="true">반씩</span></div>
+      {pv_stats}
+      <div class="bill-card"><h3>충돌 위험 TOP 3</h3>{pv_top3}</div>
+      <div class="bill-card"><h3>합의 1순위</h3>{pv_first}</div>
+      <p class="bill-src"><strong>외부 기준 출처</strong> — {ded}<br>
+      {esc(bc["assumptionNote"])}</p>
+    </div>
+    <h3 class="bill-section-title">외부 기준 — 공개 자료에서 가져온 숫자</h3>
+    {self.sources_table_html()}
+    <h3 class="bill-section-title">가정한 방해 시간 — 이 앱이 정한 추정치</h3>
+    {self.assume_table_html()}
+    <p class="bill-preview-note">GenRank.com 실측은 영역별 위험 가중치 w(0.5 + r/100)뿐이고, 분 단위 방해 시간과 16주·수면·소음·최저임금 기준은 위 공개 자료와 가정을 함께 표시한 계산이에요. GenRank.com 개별 페이지에는 없는 교차 계산이에요.</p>
+    <p class="bill-preview-note">스와이프 8장을 넘기면 같은 계산을 내 답으로 다시 하고, 2인 매칭 링크로 룸메가 같은 8장을 넘기면 <strong>두 사람의 답이 엇갈린 카드만 붉은 카드로 걸러진 비교 뷰</strong>가 바로 나와요.</p>
+  </div>
+</section>'''
+
+    def state_sheet_html(self) -> str:
+        """v18.0 — 빈 결과 / 느린 응답 / API 오류 3가지 상태 UI를 사용자가 상태 버튼으로 직접 눌러 보고 복구할 수 있는 시트."""
+        return '''<div class="state-sheet" id="state-sheet" role="dialog" aria-modal="false" aria-labelledby="state-title" hidden>
+  <div class="state-sheet-in">
+    <div class="state-head"><h2 id="state-title">상태 · 오류 화면 미리보기</h2><button type="button" class="state-close" id="state-close" data-action="state-close">닫기</button></div>
+    <p class="small">버튼을 누르면 실제 화면과 같은 상태 안내가 아래에 뜨고, [다시 불러오기]·[마지막 정상 스냅샷으로 복구]가 바로 동작해요.</p>
+    <div class="state-triggers" role="group" aria-label="상태 골라 보기">
+      <button type="button" class="state-trigger" id="state-btn-empty" data-state="empty">빈 결과 상태</button>
+      <button type="button" class="state-trigger" id="state-btn-slow" data-state="slow">느린 응답 상태</button>
+      <button type="button" class="state-trigger" id="state-btn-error" data-state="error">API 오류 상태</button>
+    </div>
+    <div class="state-live" id="state-live" aria-live="polite">
+      <p class="state-live-tag">정상</p>
+      <p class="state-live-title" id="state-live-title">지금은 정상 상태예요</p>
+      <p class="state-live-msg" id="state-live-msg">GenRank 실측 스냅샷(측정 주 2026-12-20)을 정상으로 불러왔어요. 위 버튼으로 빈 결과 · 느린 응답 · API 오류 화면을 직접 확인할 수 있어요.</p>
+      <div class="state-live-actions" id="state-live-actions"></div>
+    </div>
+    <p class="state-note">빈 결과: 결과를 만들 답이나 실측 후보가 없을 때 · 느린 응답: 1.2초 넘게 응답이 없을 때 · API 오류: 8초 초과 타임아웃이나 네트워크 실패. 어느 상태에서도 마지막 정상 스냅샷(2026-12-20)으로 계산을 이어갈 수 있어요.</p>
+  </div>
+</div>'''
+
     def home_body(self) -> str:
         c = self.content
         brand = c["brand"]
@@ -1806,6 +2068,9 @@ class Site:
             )
         app_state = {
             "brand": brand,
+            "deck": self.deck,
+            "bill": self.bill_cfg,
+            "sources": self.sources,
             "areas": [
                 {k: a[k] for k in ("id", "title", "nav", "question", "hint", "category",
                                    "options", "rules", "budgetDefault", "demoPreset") if k in a}
@@ -1839,20 +2104,18 @@ class Site:
         }
         inline = json.dumps(app_state, ensure_ascii=False).replace("</", "<\\/")
         return f"""<div id="home-view">
-<section class="app-home" id="home-top">
-  <div class="wrap">
-    <div class="revisit" id="revisit" aria-live="polite" hidden></div>
-    <p class="kicker">기숙사 · 자취 첫 입주 전날 밤</p>
-    <h1 class="hero-title">반씩 살기</h1>
-    <p class="hero-sub">입주 전날 밤, 둘이 3분 만에 끝내는 방 규칙 합의서</p>
-    {numbers_html}
-    {quickstart_html}
+<section class="swipe-app" id="swipe-app" aria-label="1초 스와이프 매칭 — 갈등 카드 8장">
+  <div class="wrap swipe-wrap">
+    <div id="deck-root">{self.deck_html()}</div>
   </div>
 </section>
 
+<div id="home-tail" class="home-tail">
+<div class="revisit-wrap wrap"><div class="revisit" id="revisit" aria-live="polite" hidden></div></div>
+
 <section class="block block-sim" id="simulator">
   <div class="wrap">
-    <p class="kicker">침범 탭 · 10초 방 침범 시뮬레이터</p>
+    <p class="kicker">방 침범 탭 · 10초 방 침범 시뮬레이터</p>
     <h2>방 평면도에 침범을 겹쳐 보세요</h2>
     <p class="hero-line">{esc(brand["oneLiner"])}</p>
     <div class="hero-demo" id="hero-demo" tabindex="-1">
@@ -1877,22 +2140,33 @@ class Site:
         <p class="hero-sense-note" id="hero-sense-note">거리·방해 시간은 표시용 도면 눈금(1칸 = 1cm, 방 안쪽 3.9m × 2.8m 가정)에서 잰 추정치와 가정 예시예요. GenRank 실측은 가중치 w뿐이에요.</p>
         <p class="hero-derived" id="hero-derived-compare" aria-live="polite">{hero_derived}</p>
         <p class="hero-risk-note" id="hero-risk-note">이 샘플의 싸움 위험 1~3순위는 GenRank 실측 위험 가중치로 계산했어요 — {hero_risk_html} · 측정 주 {esc(self.week)}</p>
-        <p class="hero-open"><a class="btn btn-primary" id="agree-open" href="#demo={esc(hero_preset["id"])}">이 룸메와 합의서 열기</a></p>
+        <p class="hero-open"><a class="btn btn-primary" id="agree-open" href="#demo={esc(hero_preset["id"])}">이 룸메와 청구서 열기</a></p>
       </div>
       {quick_html}
     </div>
   </div>
 </section>
 
+{self.bill_section_html()}
+
 {self._court_section_html()}
+
+<div class="wrap" id="home-cards">
+<section class="block" id="numbers">
+  <div class="wrap">
+    <p class="kicker">GenRank 실측 숫자와 미니 미리보기</p>
+    {numbers_html}
+    {quickstart_html}
+  </div>
+</section>
 
 <section class="block" id="how">
   <div class="wrap">
-    <h2>이렇게 3분이면 끝나요</h2>
+    <h2>1초 스와이프 → 8장이면 청구서</h2>
     <ol class="steps">
-      <li><span class="step-no">1</span><div><strong>내 답 8개 고르기</strong><p>수면·청소·소음·야식·냉난방·손님·예산·당번을 4지선다로 고릅니다. 30초면 돼요.</p></div></li>
-      <li><span class="step-no">2</span><div><strong>링크를 복사해 룸메에게 보내기</strong><p>고른 답은 서버가 아니라 링크 안에만 담겨요. 룸메가 링크를 열면 내 답이 그대로 보여요.</p></div></li>
-      <li><span class="step-no">3</span><div><strong>룸메가 답하면 합의서 완성</strong><p>두 사람의 답 차이에 GenRank 실측 위험 가중치를 곱해 <strong>싸움 위험 지수</strong>와 부딪히는 3곳을 뽑고, 타협 규칙·서명란 있는 합의서 PNG·당번·재점검 캘린더(.ics)·이번 달 체크판까지 한 번에 나와요.</p></div></li>
+      <li><span class="step-no">1</span><div><strong>갈등 카드 8장을 1초씩 넘기기</strong><p>수면·청소·소음·야식·냉난방·손님·예산·당번을 한 장씩 밀어요. 왼쪽은 <strong>✕ 선 넘음</strong>, 오른쪽은 <strong>✓ 괜찮아</strong>. 되돌리기 ↺와 키보드 ← → 도 돼요.</p></div></li>
+      <li><span class="step-no">2</span><div><strong>한 학기 방 규칙 청구서가 바로</strong><p>8장을 넘기면 충돌 위험 TOP 3·합의 1순위와 함께, GenRank 실측 w와 공개 기준(학기 16주·권장 수면 8시간·야간 38 dB(A)·최저임금 10,320원)을 결합한 <strong>한 학기 누적 시간·예상 손실 환산</strong>이 바로 나와요.</p></div></li>
+      <li><span class="step-no">3</span><div><strong>2인 매칭 링크를 룸메에게 보내기</strong><p>고른 답은 서버가 아니라 링크 안에만 담겨요. 룸메가 같은 8장을 넘기면 <strong>두 사람의 답이 엇갈린 카드만 붉은 카드로 걸러진 매칭 비교 뷰</strong>가 바로 나와요.</p></div></li>
     </ol>
   </div>
 </section>
@@ -1921,8 +2195,10 @@ class Site:
     <p class="lead">링크·합의서·캘린더 파일이 어떻게 만들어지는지, 답이 어디에 저장되는지 <a href="guide/how-it-works.html">사용 안내</a>에서 확인하세요.</p>
   </div>
 </section>
-<div class="cta-bar" id="home-cta"><a class="btn btn-primary" id="start-btn" href="#start">내 답 고르기 시작 · 3분</a></div>
 </div>
+</div>
+
+{self.state_sheet_html()}
 
 <div id="app" class="app" hidden></div>
 <script id="bs-state" type="application/json">{inline}</script>
@@ -1931,11 +2207,12 @@ class Site:
 
     def build_home(self) -> None:
         body = self.home_body()
-        title = f"반씩 살기 — 똑똑, 방 침범 10초 시뮬레이터 · 4방향 빠른 선택 · 갈등 판결소 · 3분 방 규칙 합의서 ({self.week})"
-        desc = ("서로 다른 생활 패턴 8가지를 고르면 두 사람의 답 차이에 GenRank.com 실측 위험 가중치(화면 분열·4주 변동·단독 언급)를 곱해 "
-                "싸움 위험 지수와 부딪히는 3곳을 뽑고, 타협 규칙·서명란 있는 합의서 PNG·청소·쓰레기 당번 캘린더(.ics)·이번 달 체크판까지 3분 만에 만들어 드려요. "
-                "첫 화면 닫힌 방 문에서 [똑똑, 방 침범 바로 보기] 한 번을 누르면 문이 열리고, 생활 침범 칩 6개로 방 평면도에 소음·조명·냄새를 겹쳐 보고, "
-                "일상 상황 4방향 빠른 선택(OK·상관없음·곤란·절대 안 돼 ×3)으로 10초 만에 갈등 지수를 바꿔요. 싸울 때마다 10초 갈등 판결소에서 GenRank 실측 근거 판결 영수증 PNG를 받아요. "
+        title = f"반씩 살기 v18.0.1 — 1초 스와이프 매칭 · 한 학기 방 규칙 청구서 · 갈등 판결소 ({self.week})"
+        desc = ("기숙사·자취 첫 입주, 갈등 카드 8장을 1초씩 스와이프하면(왼쪽 선 넘음 · 오른쪽 괜찮아) "
+                "GenRank.com 실측 위험 가중치 w와 공개 기준(학기 16주=112일 · 청소년 권장 수면 8시간 · 공동주택 야간 소음 38 dB(A) · 2026년 최저임금 10,320원)을 "
+                "결합한 한 학기 방 규칙 청구서가 바로 나와요: 충돌 위험 TOP 3 · 합의 1순위 · 한 학기 수면·야간 방해 누적 시간 · 예상 손실 환산 금액. "
+                "2인 매칭 링크로 룸메가 같은 8장을 넘기면 엇갈린 카드만 붉은 카드로 걸러진 비교 뷰가 나오고, 방 침범 도면 시뮬레이터 · 10초 갈등 판결소(판결 영수증 PNG) · "
+                "합의서 PNG · 주간 재점검 .ics · 빈 결과/느린 응답/API 오류 상태 화면도 함께 들어 있어요. "
                 f"측정 주 {self.week} · 6개 카테고리 48개 브랜드 GenRank.com 원본 링크 포함.")
         out = self.page(rel="index.html", title=title, desc=desc, og_rel=self.og["home"],
                         body=body, prefix="", body_class="page-home")
@@ -2255,6 +2532,95 @@ class Site:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(out, encoding="utf-8")
 
+    # ---------------------------------------------------------------- v18.0 /b/{slug}.html 브랜드 단독 정적 페이지 (48장)
+    def b_files(self) -> dict:
+        """전역에서 겹치지 않는 /b/{slug}.html 파일명을 만든다 (48개 브랜드)."""
+        if getattr(self, "_b_files", None):
+            return self._b_files
+        out: dict = {}
+        used: set = set()
+        for c in self.snapshot["categories"]:
+            for b in c["brands"]:
+                base = safe_name(b["slug"]) or f"brand-{b['rank']}"
+                if len(base) > 48 or base in used:
+                    base = f"{c['key']}-{b['rank']:02d}"
+                name = base
+                n = 2
+                while name in used:
+                    name = f"{base}-{n}"
+                    n += 1
+                used.add(name)
+                out[(c["key"], b["rank"])] = name + ".html"
+        self._b_files = out
+        return out
+
+    def build_brand_standalone(self) -> None:
+        """v18.0 — 검색에서 브랜드마다 따로 열리는 단독 주소 /b/{slug}.html (고유 title·description·og:image·GenRank 직링킬)."""
+        bfiles = self.b_files()
+        n_surf = self.risk["n_surfaces"]
+        for cat in self.snapshot["categories"]:
+            key = cat["key"]
+            rc = self.risk["by_category"][key]
+            areas = [a for a in self.areas if a.get("category") == key]
+            for b in cat["brands"]:
+                bfile = bfiles[(key, b["rank"])]
+                rel = f"b/{bfile}"
+                prefix = "../"
+                og_rel = self.og[f"brand:{key}:{b['rank']}"]
+                cov = rc["coverage"].get(b["rank"], 0)
+                hist_rows = "".join(
+                    f'<tr><th scope="row">{esc(h["week_start"])}</th><td>{h["rank"] if h["rank"] is not None else "-"}</td>'
+                    f'<td>{fmt_score(h["score"]) if h["score"] is not None else "-"}</td></tr>'
+                    for h in b["history"]
+                )
+                area_links = "".join(
+                    f'<li><a href="{prefix}situations/{esc(a["id"])}.html">{esc(a["title"])} — 상황별 타협 규칙</a></li>'
+                    for a in areas
+                )
+                body = f"""<div class="wrap doc">
+  <nav class="crumb" aria-label="위치"><a href="../index.html">반씩 살기</a><span>/</span><a href="../index.html#data">GenRank 실측</a><span>/</span><span>{esc(b["name"])} 단독 페이지</span></nav>
+  <article>
+    <p class="kicker">GenRank 실측 · {esc(cat["name"])} · 단독 페이지 · 측정 주 {esc(cat["week_start"])}</p>
+    <h1>{esc(b["name"])} — GenRank {esc(cat["name"])} {b["rank"]}위</h1>
+    <p class="lead"><strong>{esc(b["name"])}</strong>은(는) GenRank.com이 {esc(cat["week_start"])} 측정 주(제{esc(self.edition)}주)에 집계한 <strong>{esc(cat["name"])}</strong> 카테고리 <strong>{b["rank"]}위</strong>(지수 {fmt_score(b["score"])} · {esc(change_long(b))})예요. 이 페이지는 이 브랜드 하나만 따로 여는 단독 주소예요.</p>
+    <dl class="facts">
+      <div><dt>이번 주 순위</dt><dd>{b["rank"]}위 / 전체 {cat["ranked_total"]}개</dd></div>
+      <div><dt>지수</dt><dd>{fmt_score(b["score"])}</dd></div>
+      <div><dt>지난주</dt><dd>{esc(change_long(b))}</dd></div>
+      <div><dt>화면 언급 (4주)</dt><dd>{cov} / {n_surf}곳</dd></div>
+    </dl>
+    <p class="b-cta-row"><a class="btn btn-primary" id="b-gr-origin" href="{esc(b["gr_url"])}" target="_blank" rel="noopener">GenRank.com 원본 페이지 열기 ↗</a>
+    <a class="btn" href="{prefix}c/{esc(key)}.html">{esc(cat["name"])} 전체 순위</a>
+    <a class="btn btn-quiet" href="{prefix}c/{esc(key)}/{q(self.brand_files[(key, b['rank'])])}">상세 페이지 보기</a></p>
+    <p class="small">출처: GenRank.com · 원본 주소 목록: <span id="b-gr-url">{esc(b["gr_url"])}</span> · 측정 주 {esc(cat["week_start"])} · 카테고리 GenRank 실측 위협 가중치 r {rc["r"]:.1f} (w {rc["w"]:.3f})</p>
+    <section>
+      <h2>5주 순위 추이</h2>
+      <div class="table-wrap">
+      <table class="rank-table"><thead><tr><th>측정 주</th><th>순위</th><th>지수</th></tr></thead><tbody>{hist_rows}</tbody></table>
+      </div>
+    </section>
+    <section>
+      <h2>우리 방 갈등 후보로 쓰려면</h2>
+      <p>{esc(b["name"])}은(는) GenRank.com {esc(cat["name"])} {b["rank"]}위 상위 브랜드예요. 8장 스와이프 후 한 학기 방 규칙 청구서에서 이 카테고리의 실측 가중치 w {rc["w"]:.3f}가 충돌 위험 TOP 3·합의 1순위 계산에 들어가요.</p>
+      <ul class="link-list">{area_links}</ul>
+    </section>
+    <section class="cta-box">
+      <h2>이 브랜드가 나오는 갈등을 1초 스와이프로 확인해 보세요</h2>
+      <p>갈등 카드 8장을 왼쪽(선 넘음)·오른쪽(괜찮아)으로 넘기면 한 학기 방 규칙 청구서와 2인 매칭 링크가 바로 나와요.</p>
+      <p><a class="btn btn-primary" href="{prefix}index.html#home">1초 스와이프 시작</a> <a class="btn" href="{prefix}index.html#bill">한 학기 청구서 보기</a></p>
+    </section>
+    <p class="small"><a href="{prefix}c/{esc(key)}.html">{esc(cat["name"])} 카테고리 페이지</a> · <a href="{prefix}index.html#data">6개 카테고리 48개 브랜드</a> · <a href="{prefix}index.html">반씩 살기 첫 화면</a></p>
+  </article>
+</div>
+"""
+                title = f"{b['name']} — GenRank {cat['name']} {b['rank']}위 단독 페이지 ({cat['week_start']}) | 반씩 살기 v18.0.1"
+                desc = (f"{b['name']}은(는) GenRank.com {cat['week_start']} 측정 주 {cat['name']} 카테고리 {b['rank']}위(지수 {fmt_score(b['score'])} · {change_long(b)}). "
+                        f"GenRank.com 원본 페이지 직링킬, 5주 순위 추이, 화면 언급 {cov}/{n_surf}곳, 룸메 갈등 후보 활용법을 담은 단독 페이지예요.")
+                out = self.page(rel=rel, title=title, desc=desc, og_rel=og_rel, body=body, prefix=prefix, body_class="page-doc")
+                p = DIST / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(out, encoding="utf-8")
+
     # ---------------------------------------------------------------- guide
     def build_guide(self) -> None:
         rel = "guide/how-it-works.html"
@@ -2274,14 +2640,25 @@ class Site:
     </section>
 
     <section>
-      <h2>1. 내 답 8개 고르기</h2>
-      <p>수면 시간과 조명, 청소 주기와 정리 기준, 소음·통화·알람, 야식·배달·요리, 냉난방 온도, 손님 초대와 귀가 시간, 공용 물건 예산 감각, 빨래·쓰레기 당번 선호 — 8가지 질문에 4지선다로 답해요.</p>
+      <h2>1. 1초 스와이프 매칭 — 갈등 카드 8장</h2>
+      <p>앱을 열면 안내 화면 없이 <strong>갈등 카드 8장</strong>이 바로 뜽니다. 카드를 왼쪽으로 밀면 <strong>✕ 선 넘음</strong>(내 선), 오른쪽으로 밀면 <strong>✓ 괜찮아</strong>로 답해요. 하단 버튼이나 키보드 ← → 로도 넘길 수 있고, ↺ 되돌리기(또는 Backspace · z)로 전 카드로 돌아갈 수 있어요. 카드를 미는 동안 각도 회전과 붉은 「선 넘음」·청록 「괜찮아」 도장이 실시간으로 반응합니다.</p>
+      <p>카드 한 장을 넘길 때마다 GenRank 실측 위험 가중치 w와 누적 학기 손실 시간·금액 게이지가 짧게 반응해요. 8장을 다 넘기면 <strong>한 학기 방 규칙 청구서</strong>가 바로 나옵니다: 충돌 위험 TOP 3, 합의 1순위, 학기 누적 시간·예상 손실 환산, 2인 매칭 링크, 합의서·청구서 PNG, 주간 재점검 .ics.</p>
     </section>
 
     <section>
-      <h2>2. 내 응답 링크를 룸메에게 보내기</h2>
-      <p>답을 고르면 선택한 값이 링크 주소의 # 뒤에만 담겨요. 링크를 복사해 룸메에게 보내면, 룸메가 그 링크를 열었을 때 내 답이 그대로 불러와져요. 서버에 답을 저장하지 않아요.</p>
-      <p>룸메 답이 도착하면 두 사람의 답을 합쳐 충돌 점수(0~100)와 가장 크게 부딪히는 3곳을 계산해요. 같은 기기에 같이 앉아서 이어서 답하는 방법도 있어요.</p>
+      <h2>2. 한 학기 청구서 — GenRank 실측 + 공개 기준</h2>
+      <p>청구서는 GenRank.com 실측 위험 가중치 w에 공개 자료에서 가져온 외부 기준을 결합해 계산해요: <strong>학기 16주 = 112일</strong>(2027학년도 1학기 개강 3.2~종강 6.21, 인하대 16주차 보강주간), <strong>청소년 권장 수면 8시간</strong>(대한수면학회 14~17세 8~10시간, 질병관리청 13세 이상 최소 8시간), <strong>공동주택 층간소음 야간 38 dB(A)</strong>(국토교통부·환경부 규칙 별표), <strong>2026년 최저임금 10,320원/시간</strong>(고용노동부 고시 제2025-47호).</p>
+      <p>영역별 분 단위 방해 시간은 이 앱이 정한 <strong>가정(추정)</strong>이며 결과 화면과 <a href="../index.html#bill">한 학기 청구서 안내</a>에 출처 링크와 함께 그대로 적어 돕니다.</p>
+    </section>
+
+    <section>
+      <h2>3. 2인 매칭 링크와 엇갈린 카드 비교 뷰</h2>
+      <p>청구서의 <strong>2인 매칭 링크</strong>를 복사해 룸메에게 보내면, 룸메가 그 링크를 열고 똑같이 8장을 스와이프해요. 완료 즉시 두 사람의 답이 <strong>엇갈린 카드만 붉은 카드</strong>로 걸러진 매칭 비교 뷰가 나오고, 같은 청구서를 두 사람 기준으로 다시 계산해요. 답은 링크의 # 뒤에만 담기고 서버에 저장되지 않아요.</p>
+    </section>
+
+    <section>
+      <h2>4. 데이터 상태 — 빈 결과 · 느린 응답 · API 오류</h2>
+      <p>상단 <strong>상태</strong> 버튼을 누르면 빈 결과 · 느린 응답 · API 오류 세 가지 상태 화면을 직접 눌러 보고, [다시 불러오기]와 [마지막 정상 스냅샷으로 복구]가 동작하는지 확인할 수 있어요. 실제 불러오기가 1.2초 넘게 걸리면 느린 응답, 8초 타임아웃이나 네트워크 실패면 API 오류 안내가 뜨고, 빌드에 들어 있는 2026-12-20 실측 위험 가중치로 계산을 이어가요.</p>
     </section>
 
     <section>
@@ -2640,6 +3017,7 @@ class Site:
         self.build_home()
         self.build_situations()
         self.build_categories()
+        self.build_brand_standalone()
         self.build_guide()
         self.build_trouble()
         self.build_court()

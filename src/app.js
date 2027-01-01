@@ -1,7 +1,9 @@
-/* 반씩 살기 v16 — client app (no framework, no server)
-   - answers travel only inside the URL hash: #me=v1.<base64url>&b=v1.<base64url>
-   - GenRank snapshot is fetched from data/snapshot.json with loading/slow/failed states
-   - exports: room agreement PNG (canvas), duty roster .ics, 1-month review .ics, localStorage board */
+/* 반씩 살기 v18.0 — client app (no framework, no server)
+   - 1초 스와이프 매칭 엔진: 갈등 카드 8장(← 선 넘음 / → 괜찮아)을 pointer 드래그·버튼·키보드로 넘기면
+     한 학기 방 규칙 청구서(충돌 위험 TOP 3 · 합의 1순위 · 학기 누적 시간 · 예상 손실 환산)가 바로 나온다.
+   - 2인 매칭 링크(#me=v1.<base64url>)로 룸메가 같은 8장을 넘기면 엇갈린 카드만 붉은 카드로 걸러진 비교 뷰.
+   - GenRank snapshot is fetched from data/snapshot.json with loading/slow/failed/empty states + recovery.
+   - exports: contract PNG (canvas), duty / review / lights / weekly .ics, localStorage board */
 (function () {
   'use strict';
 
@@ -9,6 +11,21 @@
   if (!STATE_EL) return;
   var STATE = JSON.parse(STATE_EL.textContent || '{}');
   var AREAS = STATE.areas || [];
+  var DECK = STATE.deck || [];
+  /* v18.0.1 — 갈등 카드 위 미니 그래픽(모노톤+붉은 포인트, 2px 라인, 그림자·그라데이션 0) */
+  var SVG_OPEN = '<svg class="deck-svg" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">';
+  var DECK_ICONS = {
+    sleep: SVG_OPEN + '<path d="M20 4v5"/><rect x="5" y="9" width="30" height="8" rx="3"/><path d="M8 21l-2 5M16 21l-1 6M24 21l1 6M32 21l2 5"/><rect class="ic-a" x="9" y="12" width="22" height="2" rx="1"/></svg>',
+    clean: SVG_OPEN + '<path d="M29 5l-7 11"/><rect x="13" y="16" width="14" height="11" rx="3"/><rect class="ic-a" x="16" y="19" width="8" height="5" rx="1"/><path d="M20 27v5"/><path d="M10 32h20l2 4H8z"/></svg>',
+    noise: SVG_OPEN + '<circle cx="12" cy="11" r="4"/><circle class="ic-a" cx="12" cy="11" r="1.6"/><circle cx="28" cy="11" r="4"/><circle class="ic-a" cx="28" cy="11" r="1.6"/><path d="M12 15v8a8 8 0 0 0 16 0v-8"/></svg>',
+    food: SVG_OPEN + '<path d="M9 15h22l-2 20H11z"/><path d="M14 15c0-6 12-6 12 0"/><rect class="ic-a" x="15" y="21" width="10" height="2" rx="1"/><path d="M15 27h10"/></svg>',
+    temp: SVG_OPEN + '<rect x="5" y="8" width="30" height="12" rx="4"/><rect class="ic-a" x="9" y="16" width="22" height="2" rx="1"/><path d="M12 25c2 2 2 4 0 6M20 25c2 2 2 4 0 6M28 25c2 2 2 4 0 6"/></svg>',
+    guest: SVG_OPEN + '<rect x="11" y="5" width="18" height="30" rx="2"/><path d="M15 11h10v6H15z"/><circle class="ic-a" cx="25" cy="21" r="1.6"/><path d="M6 35h28"/></svg>',
+    budget: SVG_OPEN + '<rect x="5" y="10" width="30" height="21" rx="4"/><path d="M5 16h30"/><rect class="ic-a" x="24" y="19" width="11" height="7" rx="2"/><circle class="ic-dot" cx="28.5" cy="22.5" r="1.2"/></svg>',
+    chores: SVG_OPEN + '<rect x="8" y="5" width="24" height="30" rx="4"/><circle cx="20" cy="22" r="7"/><path class="ic-a" d="M14.5 22.5h11a5.5 5.5 0 0 1-11 0z"/><path d="M12 10h4"/><circle class="ic-dot" cx="27" cy="10" r="1.2"/></svg>'
+  };
+  var BILL = STATE.bill || {};
+  var SOURCES = STATE.sources || [];
   var PRESETS = STATE.presets || [];
   var BASELINE = STATE.baseline || { name: '나', answers: [] };
   var BAKED_RISK = STATE.risk || { by_area: {}, by_category: {}, n_surfaces: 6, surfaces: [] };
@@ -42,6 +59,7 @@
     budgets: {},
     resultKey: null,
     snapshot: null,
+    lastGood: null,
     snapStatus: 'loading',
     snapReason: null,
     error: null,
@@ -54,6 +72,8 @@
     quickIdx: 0,
     simRestored: false,
     knockOpen: false,
+    ui: { sheetOpen: false, demoState: null, stateMsg: '' },
+    deck: { idx: 0, answers: [], mode: 'solo', partner: null, animating: false, done: false, lastReaction: '' },
     court: {
       caseId: (COURT.cases[0] || {}).id || 'food',
       side: 'A',
@@ -113,7 +133,7 @@
     } catch (e) { return null; }
   }
 
-  /* ------------------------------------------------------------ hash router */
+  /* ------------------------------------------------------------ hash router (v18.0) */
   function parseHash() {
     var raw = location.hash.replace(/^#/, '');
     if (!raw || raw === 'home') return { view: 'home' };
@@ -135,14 +155,15 @@
     return raw;
   }
 
-  /* v17.0 — 하단 고정 탭바(홈 · 침범 · 합의 · 판결)와 데스크톱 상단 탭의 활성 상태 */
+  /* v18.0 — 하단 서브 탭(방 침범 · 합의서 · 판결) 활성 상태 */
   function updateTabs() {
-    var active = 'home';
-    if (app.stage === 'quizA' || app.stage === 'quizB' || app.stage === 'share' || app.stage === 'shared-intro' || app.stage === 'result' || app.stage === 'board') active = 'agree';
-    else if (app.stage === 'home') {
+    var active = '';
+    if (app.stage === 'bill' || app.stage === 'compare') active = 'bill';
+    else if (app.stage === 'home' || app.stage === 'result') {
       var aid = homeAnchorId();
       if (aid === 'simulator' || aid === 'hero-demo') active = 'sim';
       else if (aid === 'court') active = 'court';
+      else if (aid === 'bill') active = 'bill';
     }
     var tabs = document.querySelectorAll('[data-tab]');
     for (var i = 0; i < tabs.length; i++) {
@@ -150,46 +171,51 @@
       tabs[i].classList.toggle('is-active', on);
       if (on) tabs[i].setAttribute('aria-current', 'page'); else tabs[i].removeAttribute('aria-current');
     }
-    var tlinks = document.querySelectorAll('[data-tab-link]');
-    for (var j = 0; j < tlinks.length; j++) {
-      var on2 = tlinks[j].getAttribute('data-tab-link') === active;
-      tlinks[j].classList.toggle('is-active', on2);
-      if (on2) tlinks[j].setAttribute('aria-current', 'page'); else tlinks[j].removeAttribute('aria-current');
-    }
+  }
+
+  function resetDeck(mode, partner) {
+    app.deck.idx = 0;
+    app.deck.answers = [];
+    app.deck.mode = mode || 'solo';
+    app.deck.partner = partner || null;
+    app.deck.animating = false;
+    app.deck.done = false;
+    app.deck.lastReaction = '';
+  }
+
+  function scrollTopSoon() {
+    setTimeout(function () { try { window.scrollTo(0, 0); } catch (e0) { /* ignore */ } }, 0);
   }
 
   function route() {
     var h = parseHash();
     if (h.view === 'home' || h.view === 'anchor') {
-      app.stage = 'home'; render();
-      updateTabs();
-      if (h.view === 'home') {
-        setTimeout(function () { try { window.scrollTo(0, 0); } catch (e0) { /* ignore */ } }, 0);
-        return;
+      if (h.view === 'anchor') {
+        var aid0 = homeAnchorId();
+        if (aid0 === 'bill' && (app.stage === 'bill' || app.stage === 'compare' || app.deck.done)) {
+          app.stage = (app.you && app.me) ? 'compare' : 'bill';
+          render(); scrollTopSoon(); return;
+        }
+        if (aid0 === 'state') { app.stage = 'home'; render(); openStateSheet(); scrollTopSoon(); return; }
       }
+      app.stage = 'home'; render(); updateTabs();
+      if (h.view === 'home') { scrollTopSoon(); return; }
       var aid = homeAnchorId();
       if (aid) {
         setTimeout(function () {
           var el = document.getElementById(aid);
           if (!el || !el.scrollIntoView) return;
+          if (aid === 'bill' && (app.stage === 'bill' || app.stage === 'compare')) { try { window.scrollTo(0, 0); } catch (e0) { /* ignore */ } return; }
           try { el.scrollIntoView({ behavior: 'instant', block: 'start' }); }
           catch (e1) { el.scrollIntoView(); }
         }, 0);
       }
       return;
     }
-    if (h.view === 'start') { startQuiz('A'); return; }
+    if (h.view === 'start') { resetDeck('solo', null); app.me = null; app.you = null; app.stage = 'home'; render(); updateTabs(); scrollTopSoon(); return; }
     if (h.view === 'share') {
-      var tok = null;
-      try { tok = sessionStorage.getItem(SS_ME); } catch (e) { tok = null; }
-      var me = tok ? decToken(tok) : null;
-      if (!me) {
-        showError('share-missing', '내 답을 찾을 수 없어요',
-          '이 브라우저에 저장된 내 답이 없어요. 링크 화면을 새로 열었다면 질문 8개를 다시 골라야 해요(30초).',
-          '아래 버튼으로 처음부터 다시 고르면 돼요.');
-        return;
-      }
-      app.me = me; app.role = 'A'; app.stage = 'share'; render(); return;
+      if (app.deck.idx >= AREAS.length && app.deck.answers.length === AREAS.length) { app.stage = 'bill'; render(); return; }
+      app.stage = 'home'; render(); return;
     }
     if (h.view === 'board') { openBoard(); return; }
     if (h.view === 'demo') {
@@ -227,11 +253,11 @@
                 if (Object.prototype.hasOwnProperty.call(savedBoard.rules, rk) && savedBoard.rules[rk] != null) app.rules[rk] = savedBoard.rules[rk];
               }
             }
-          } else if (app.quizContext === 'same-device') app.names = { a: '나', b: '룸메' };
-          else app.names = { a: '룸메', b: '나' };
+          } else app.names = { a: '룸메', b: '나' };
         }
         app.quizContext = null;
-        app.stage = 'result'; render(); return;
+        app.deck.mode = 'match'; app.deck.partner = meAns.slice(); app.deck.idx = AREAS.length; app.deck.answers = youAns.slice(); app.deck.done = true;
+        app.stage = 'compare'; render(); scrollTopSoon(); return;
       }
       if (!meAns) {
         showError('link-invalid', '공유 링크를 읽을 수 없어요',
@@ -239,7 +265,12 @@
           '보낸 링크 전체를 그대로 복사해야 열려요.');
         return;
       }
-      app.me = meAns; app.role = 'B'; app.stage = 'shared-intro'; render(); return;
+      /* v18.0 — 2인 매칭 링크: 들어오자마자 같은 8장을 스와이프한다 (별도 안내 화면 없음) */
+      app.me = meAns; app.you = null; app.role = 'B';
+      app.quizContext = 'match';
+      resetDeck('match', meAns.slice());
+      app.names = { a: '룸메', b: '나' };
+      app.stage = 'home'; render(); updateTabs(); scrollTopSoon(); return;
     }
     app.stage = 'home'; render();
   }
@@ -270,9 +301,11 @@
     app.role = 'B';
     app.resultKey = 'demo:' + preset.id;
     app.names = { a: BASELINE.name || '나', b: preset.name };
+    app.deck.done = true; app.deck.idx = AREAS.length; app.deck.answers = preset.answers.slice();
     initResultState();
-    app.stage = 'result';
+    app.stage = 'bill';
     render();
+    scrollTopSoon();
   }
 
   /* v17.0 — 1화면 1질문: 선택 카드는 즉시 하이라이트만 하고, 하단 [다음] 버튼으로 넘어간다. */
@@ -304,7 +337,8 @@
     var req = ++snapRequest;
     app.snapStatus = 'loading';
     app.snapReason = null;
-    if (app.stage === 'result') render();
+    app.ui.demoState = null;
+    refreshStatus();
     var slowTimer = setTimeout(function () {
       if (req !== snapRequest) return;
       if (app.snapStatus === 'loading') { app.snapStatus = 'slow'; refreshStatus(); }
@@ -315,7 +349,7 @@
     var done = function (ok, data, reason) {
       clearTimeout(slowTimer); clearTimeout(to);
       if (req !== snapRequest) return;
-      if (ok) { app.snapshot = data; app.snapStatus = 'ok'; app.snapReason = null; }
+      if (ok) { app.snapshot = data; app.lastGood = data; app.snapStatus = 'ok'; app.snapReason = null; }
       else { app.snapStatus = 'failed'; app.snapReason = reason || 'network'; }
       refreshStatus();
     };
@@ -339,8 +373,87 @@
   }
 
   function refreshStatus() {
-    // re-render the result so the GenRank data status line stays in sync with snapStatus
-    if (app.stage === 'result') render();
+    // keep the bill/data-status line and the state sheet in sync with snapStatus
+    if (app.stage === 'bill' || app.stage === 'compare') { renderDeckRoot(); }
+    renderStateLive();
+  }
+
+  /* v18.0 — 마지막 정상 스냅샷 복구 (빌드에 들어 있는 2026-12-20 실측 위험 가중치로 즉시 계산)
+     빈 결과 · 느린 응답 · API 오류 3가지 상태 UI를 상태 버튼으로 직접 눌러 보고 복구할 수 있다. */
+  function restoreSnapshot(silent) {
+    app.snapStatus = 'ok';
+    app.snapReason = null;
+    app.ui.demoState = null;
+    app.snapshot = app.lastGood || null;
+    if (!silent) app.ui.stateMsg = '마지막 정상 스냅샷(' + (META.week || '') + ')으로 복구했어요. 이제 같은 실측 위험 가중치로 계산을 이어가요.';
+    refreshStatus();
+  }
+
+  function setDemoState(kind) {
+    app.ui.demoState = kind;
+    app.ui.stateMsg = '';
+    if (kind === 'empty') { app.snapStatus = 'empty'; app.snapReason = null; }
+    else if (kind === 'slow') { app.snapStatus = 'slow'; app.snapReason = null; }
+    else if (kind === 'error') { app.snapStatus = 'failed'; app.snapReason = 'timeout'; }
+    else { restoreSnapshot(true); return; }
+    refreshStatus();
+  }
+
+  function renderStateLive() {
+    var box = document.getElementById('state-live');
+    if (!box) return;
+    var kind = app.snapStatus === 'ok' ? 'ok' : (app.snapStatus === 'empty' ? 'empty' : (app.snapStatus === 'slow' ? 'slow' : (app.snapStatus === 'failed' ? 'error' : 'loading')));
+    var b = '';
+    if (kind === 'ok') {
+      box.className = 'state-live is-ok';
+      box.innerHTML = '<p class="state-live-tag">정상</p>' +
+        '<p class="state-live-title" id="state-live-title">지금은 정상 상태예요</p>' +
+        '<p class="state-live-msg" id="state-live-msg">' + esc(app.ui.stateMsg || ('GenRank 실측 스냅샷(측정 주 ' + (META.week || '') + ')을 정상으로 불러왔어요. 위 버튼으로 빈 결과 · 느린 응답 · API 오류 화면을 직접 확인할 수 있어요.')) + '</p>' +
+        '<div class="state-live-actions" id="state-live-actions"></div>';
+      return;
+    }
+    if (kind === 'empty') {
+      box.className = 'state-live is-empty';
+      b = '<p class="state-live-tag">빈 결과 · EMPTY</p>' +
+        '<p class="state-live-title" id="state-live-title">결과를 만들 답이 없어요</p>' +
+        '<p class="state-live-msg" id="state-live-msg">결과를 만들 답이 없어요. 두 사람의 답이 모두 있어야 결과를 만들 수 있어요. · 이 영역은 이번 주 실측 후보가 없어요. 규칙과 반반 분담 계산만으로 정리해요.</p>';
+    } else if (kind === 'slow') {
+      box.className = 'state-live is-slow';
+      b = '<p class="state-live-tag">느린 응답 · 1.2초 초과</p>' +
+        '<p class="state-live-title" id="state-live-title">불러오는 데 시간이 걸리고 있어요</p>' +
+        '<p class="state-live-msg" id="state-live-msg">GenRank 실측 위험 가중치와 후보를 불러오는 데 시간이 걸리고 있어요. 잠시만 기다려 주세요. (불러오기 전에는 빌드에 들어 있는 ' + esc(META.week || '') + ' 측정 값으로 계산해요)</p>';
+    } else if (kind === 'failed' || kind === 'error') {
+      box.className = 'state-live is-failed';
+      b = '<p class="state-live-tag">API 오류 · 8초 타임아웃 · 네트워크 실패</p>' +
+        '<p class="state-live-title" id="state-live-title">GenRank 실측 후보를 불러오지 못했어요</p>' +
+        '<p class="state-live-msg" id="state-live-msg">' + (app.snapReason === 'network' ? '인터넷 연결을 확인해 주세요.' : '응답이 오지 않아요(8초 초과).') + ' 아래 결과는 빌드에 들어 있는 ' + esc(META.week || '') + ' 측정 주 위험 가중치로 계산했어요. 규칙 선택·합의서 PNG·당번 .ics·체크판은 그대로 만들 수 있어요.</p>';
+    } else {
+      box.className = 'state-live is-slow';
+      b = '<p class="state-live-tag">불러오는 중</p>' +
+        '<p class="state-live-title" id="state-live-title">GenRank 실측 데이터를 불러오는 중이에요</p>' +
+        '<p class="state-live-msg" id="state-live-msg">잠시만 기다려 주세요.</p>';
+    }
+    b += '<div class="state-live-actions" id="state-live-actions">' +
+      '<button type="button" class="btn btn-primary" data-action="state-retry" id="state-retry">다시 불러오기</button>' +
+      '<button type="button" class="btn" data-action="state-recover" id="state-recover">마지막 정상 스냅샷으로 복구</button></div>';
+    box.innerHTML = b;
+  }
+
+  function openStateSheet() {
+    var sheet = document.getElementById('state-sheet');
+    if (!sheet) return;
+    app.ui.sheetOpen = true;
+    sheet.hidden = false;
+    var btn = document.getElementById('status-btn');
+    if (btn) btn.setAttribute('aria-expanded', 'true');
+    renderStateLive();
+  }
+  function closeStateSheet() {
+    var sheet = document.getElementById('state-sheet');
+    app.ui.sheetOpen = false;
+    if (sheet) sheet.hidden = true;
+    var btn = document.getElementById('status-btn');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
   }
 
   /* ------------------------------------------------------------ conflict math */
@@ -1032,12 +1145,413 @@
   }
 
   /* ------------------------------------------------------------ render */
+  /* ============================================================ v18.0 1초 스와이프 매칭 엔진 */
+  function deckCardDef(i) {
+    return DECK[i] || { q: (AREAS[i] && AREAS[i].question) || '', sub: '', noteNo: '', noteYes: '' };
+  }
+  /* v18.0.1 — 이 규칙이 터지면(선 넘음) 한 학기 누적 손실 시간 (computeBill 과 같은 식) */
+  function deckImpactHours(area) {
+    var rw = riskOf(area.id);
+    var cfg = (BILL.minutes && BILL.minutes[area.id]) || { unit: 'week', m: 10 };
+    var periods = cfg.unit === 'day' ? (BILL.days || 112) : (BILL.weeks || 16);
+    return cfg.m * periods * (rw.w || 0.5) / 60;
+  }
+  function deckCardTopHtml(area) {
+    var h = deckImpactHours(area);
+    var cls = h >= 5.0 ? 'is-high' : 'is-low';
+    return '<div class="card-top" id="deck-top">' +
+      '<span class="card-icon" id="deck-icon" aria-hidden="true">' + (DECK_ICONS[area.id] || '') + '</span>' +
+      '<span class="card-impact ' + cls + '" id="deck-impact">이 규칙 터지면 학기 +' + h.toFixed(1) + '시간</span></div>';
+  }
+  function ansLabel(area, ans) {
+    if (ans === 1) return '선 넘음';
+    if (ans === 4) return '괜찮아';
+    return (area && area.options && area.options[ans - 1] && area.options[ans - 1].short) || '';
+  }
+  function ansClass(ans) { return ans === 1 ? 'ans-no' : 'ans-yes'; }
+
+  /* 한 학기 방 규칙 청구서 계산 — scripts/build_site.py compute_bill 과 같은 식.
+     외부 기준: 학기 16주·112일, 청소년 권장 수면 8시간, 야간 소음 38 dB(A), 2026년 최저임금 10,320원. 분 단위 시간은 가정. */
+  function computeBill(answers) {
+    var days = BILL.days || 112, weeks = BILL.weeks || 16;
+    var items = [], i;
+    for (i = 0; i < AREAS.length; i++) {
+      var area = AREAS[i];
+      var ans = answers[i];
+      var crossed = ans === 1;
+      var rw = riskOf(area.id);
+      var w = rw.w || 0.5;
+      var cfg = (BILL.minutes && BILL.minutes[area.id]) || { unit: 'week', m: 10 };
+      var periods = cfg.unit === 'day' ? days : weeks;
+      var mins = cfg.m * periods;
+      items.push({
+        id: area.id, nav: area.nav || area.title, idx: i, crossed: crossed, w: w, r: rw.r || 0,
+        category: rw.category || area.category || null, unit: cfg.unit, m: cfg.m,
+        hours: crossed ? (mins * w / 60) : 0, hazard: crossed ? 100 * w : 0, minutes: mins
+      });
+    }
+    var crossedItems = items.filter(function (it) { return it.crossed; });
+    var ranked = crossedItems.slice().sort(function (a, b) { return (b.hazard - a.hazard) || (a.idx - b.idx); });
+    if (!ranked.length) ranked = items.slice().sort(function (a, b) { return (b.w - a.w) || (a.idx - b.idx); }).slice(0, 3);
+    var top3 = ranked.slice(0, 3);
+    var total = 0, sleepH = 0, nights = 0;
+    var sleepAreas = BILL.sleepAreas || ['sleep', 'noise'];
+    for (i = 0; i < items.length; i++) {
+      total += items[i].hours;
+      if (sleepAreas.indexOf(items[i].id) >= 0) {
+        sleepH += items[i].hours;
+        if (items[i].crossed) nights = days;
+      }
+    }
+    var wage = BILL.minWageKrw || 10320;
+    return { items: items, crossed: crossedItems, crossedCount: crossedItems.length, top3: top3, first: top3[0] || null,
+             totalHours: total, sleepHours: sleepH, nightsOver: nights, amount: Math.round(total * wage), days: days, weeks: weeks };
+  }
+  function billFromPair(aArr, bArr) {
+    var eff = [];
+    for (var i = 0; i < AREAS.length; i++) eff.push(aArr[i] !== bArr[i] ? 1 : 4);
+    return computeBill(eff);
+  }
+  function soloPair(answers) {
+    var opp = answers.map(function (v) { return v === 1 ? 4 : v; });
+    return computePair(answers, opp);
+  }
+  function currentBillPair() {
+    if (app.me && app.you) return computePair(app.me, app.you);
+    if (app.deck.answers.length === AREAS.length) return soloPair(app.deck.answers);
+    return null;
+  }
+  function currentBillObj() {
+    if (app.me && app.you) return billFromPair(app.me, app.you);
+    if (app.deck.answers.length === AREAS.length) return computeBill(app.deck.answers);
+    return null;
+  }
+
+  function brandForArea(area) {
+    if (app.snapStatus !== 'ok' || !app.snapshot || !area || !area.category) return null;
+    var cat = categoryOf(area);
+    if (!cat || !cat.brands || !cat.brands.length) return null;
+    var rk = catRisk(area.category) || {};
+    if (rk.recommend_rank != null) {
+      for (var i = 0; i < cat.brands.length; i++) if (cat.brands[i].rank === rk.recommend_rank) return cat.brands[i];
+    }
+    return cat.brands[0];
+  }
+
+  function deckUIHtml() {
+    var n = AREAS.length;
+    if (app.deck.idx >= n) {
+      return '<div class="bill"><div class="bill-card"><h3 class="bill-title">8장을 다 넘겼어요</h3>' +
+        '<p class="bill-first">한 학기 방 규칙 청구서가 준비됐어요.</p>' +
+        '<button type="button" class="btn btn-primary" data-action="open-bill" id="open-bill">청구서 보기</button></div></div>';
+    }
+    var idx = app.deck.idx;
+    var card = deckCardDef(idx), area = AREAS[idx];
+    var rw = riskOf(area.id);
+    var pct = Math.round((idx + 1) / n * 100);
+    var src = '';
+    if (rw.gr_url) {
+      src = '<a class="card-src" id="deck-src" href="' + esc(rw.gr_url) + '" target="_blank" rel="noopener" title="' +
+        esc((rw.cat_name || 'GenRank.com') + ' 원본') + '">GenRank.com 원본 <span aria-hidden="true">↗</span></a>';
+    }
+    var matchChip = app.deck.mode === 'match'
+      ? '<p class="deck-match-chip" id="deck-match-chip">2인 매칭 링크로 들어왔어요 — 같은 8장을 넘기면 엇갈린 카드만 붉은 카드로 걸러져요.</p>' : '';
+    var b = computeBill(app.deck.answers.slice(0, idx));
+    var toast = app.deck.lastReaction || '8장을 1초씩 넘기면 한 학기 방 규칙 청구서가 바로 나와요.';
+    if (!app.deck.lastReaction && app.last && app.last.billScore != null) {
+      toast = '지난 방문 청구서 점수 ' + app.last.billScore + ' → 오늘 다시 8장을 넘겨 변화를 비교해 보세요.';
+    }
+    return '<div class="deck" id="deck-view" data-idx="' + idx + '" data-total="' + n + '" data-mode="' + esc(app.deck.mode) + '">' +
+      '<div class="deck-top">' + matchChip +
+      '<div class="deck-progress-row"><span class="deck-count" id="deck-count">' + (idx + 1) + ' / ' + n + '</span>' +
+      '<span class="deck-area" id="deck-area">' + esc(area.nav) + (app.deck.mode === 'match' ? ' · 룸메 매칭' : ' · 내 선 긋기') + '</span></div>' +
+      '<span class="deck-bar" id="deck-bar" role="progressbar" aria-valuemin="1" aria-valuemax="' + n + '" aria-valuenow="' + (idx + 1) + '" aria-label="스와이프 진행률"><span id="deck-bar-fill" style="width:' + pct + '%"></span></span>' +
+      '<p class="deck-toast' + (app.deck.lastReaction ? ' is-show' : '') + '" id="deck-react" aria-live="polite">' + esc(toast) + '</p></div>' +
+      '<div class="card-stack" id="card-stack">' +
+      '<div class="swipe-card is-enter" id="deck-card" data-idx="' + idx + '" role="group" aria-label="' + (idx + 1) + '번 갈등 카드 — ' + esc(card.q) + '">' +
+      '<span class="swipe-stamp stamp-no" id="stamp-no" aria-hidden="true">선 넘음</span>' +
+      '<span class="swipe-stamp stamp-yes" id="stamp-yes" aria-hidden="true">괜찮아</span>' +
+      deckCardTopHtml(area) +
+      '<p class="card-no" id="card-no">' + (idx + 1) + ' / ' + n + ' · ' + esc(area.nav) + '</p>' +
+      '<h1 class="card-q" id="deck-q">' + esc(card.q) + '</h1>' +
+      '<p class="card-sub" id="deck-sub">' + esc(card.sub) + '</p>' +
+      '<div class="card-meta"><span class="card-w" id="deck-w">GenRank 실측 w ' + rw.w.toFixed(3) + ' · ' + esc(rw.cat_name || '6개 영역 평균') + ' r ' + (rw.r || 0).toFixed(1) + '</span>' + src + '</div>' +
+      '<p class="card-hint" id="deck-hint">카드를 왼쪽으로 밀면 <strong>선 넘음</strong> · 오른쪽으로 밀면 <strong>괜찮아</strong> · 키보드 ← → · 되돌리기 ↺</p>' +
+      '</div></div>' +
+      '<div class="deck-actions" id="deck-actions" role="group" aria-label="스와이프 선택">' +
+      '<button type="button" class="swipe-btn btn-no" id="swipe-no" data-swipe="no" aria-label="선 넘음 — 왼쪽으로 밀기"><span class="sb-mark" aria-hidden="true">✕</span><span class="sb-label">선 넘음</span></button>' +
+      '<button type="button" class="swipe-btn btn-undo" id="swipe-undo" data-swipe="undo" aria-label="되돌리기"' + (idx <= 0 ? ' disabled' : '') + '><span class="sb-mark" aria-hidden="true">↺</span><span class="sb-label">되돌리기</span></button>' +
+      '<button type="button" class="swipe-btn btn-yes" id="swipe-yes" data-swipe="yes" aria-label="괜찮아 — 오른쪽으로 밀기"><span class="sb-mark" aria-hidden="true">✓</span><span class="sb-label">괜찮아</span></button>' +
+      '</div>' +
+      '<p class="deck-gauge" id="deck-gauge" aria-live="polite">선 넘음 <strong id="gauge-count">' + b.crossedCount + '</strong>장 · 누적 <strong id="gauge-cards">' + idx + '</strong> / ' + n + '장 · 학기 손실 <strong id="gauge-hours">' + b.totalHours.toFixed(1) + '</strong>시간 · <strong id="gauge-won">' + b.amount.toLocaleString('ko-KR') + '원</strong></p>' +
+      '</div>';
+  }
+
+  function updateDeckGauge(justIdx, justAns) {
+    var partial = app.deck.answers.slice(0, justIdx + 1);
+    var b = computeBill(partial);
+    var q = function (id) { return document.getElementById(id); };
+    if (q('gauge-count')) q('gauge-count').textContent = String(b.crossedCount);
+    if (q('gauge-cards')) q('gauge-cards').textContent = String(partial.length);
+    if (q('gauge-hours')) q('gauge-hours').textContent = b.totalHours.toFixed(1);
+    if (q('gauge-won')) q('gauge-won').textContent = b.amount.toLocaleString('ko-KR') + '원';
+    var area = AREAS[justIdx]; var rw = riskOf(area.id);
+    var bi = b.items[justIdx];
+    var txt = justAns === 1
+      ? '✕ 선 넘음 · ' + area.nav + ' 실측 w ' + rw.w.toFixed(3) + ' → 학기 +' + (bi ? bi.hours.toFixed(1) : '0.0') + '시간'
+      : '✓ 괜찮아 · ' + area.nav + ' 실측 w ' + rw.w.toFixed(3) + ' → 충돌 0';
+    app.deck.lastReaction = txt;
+    var t = q('deck-react');
+    if (t) {
+      t.textContent = txt;
+      t.className = 'deck-toast is-show is-pulse';
+    }
+  }
+
+  function swipeDeck(dir) {
+    if (app.deck.animating) return;
+    if (app.stage !== 'home') return;
+    var idx = app.deck.idx;
+    if (idx >= AREAS.length) return;
+    var card = document.getElementById('deck-card');
+    var ans = dir === 'no' ? 1 : 4;
+    app.deck.answers[idx] = ans;
+    app.deck.animating = true;
+    updateDeckGauge(idx, ans);
+    if (card) {
+      card.style.transition = 'transform 0.2s ease-out, opacity 0.2s ease-out';
+      card.style.transform = dir === 'no' ? 'translateX(-120vw) rotate(-22deg)' : 'translateX(120vw) rotate(22deg)';
+      card.style.opacity = '0';
+      card.classList.add(dir === 'no' ? 'is-fly-no' : 'is-fly-yes');
+      card.setAttribute('data-flying', dir);
+      var st = card.querySelector(dir === 'no' ? '#stamp-no' : '#stamp-yes');
+      if (st) st.style.opacity = '1';
+    }
+    setTimeout(function () {
+      app.deck.animating = false;
+      app.deck.idx = idx + 1;
+      if (app.deck.idx >= AREAS.length) finishDeck(); else render();
+    }, 200);
+  }
+
+  function undoDeck() {
+    if (app.deck.animating) return;
+    if (app.stage !== 'home') return;
+    if (app.deck.idx <= 0) return;
+    app.deck.idx -= 1;
+    app.deck.answers.length = app.deck.idx;
+    app.deck.lastReaction = '↺ 되돌렸어요 — ' + (app.deck.idx + 1) + ' / ' + AREAS.length + '번 카드로 돌아왔어요.';
+    render();
+  }
+
+  function finishDeck() {
+    app.deck.done = true;
+    initResultState();
+    if (app.deck.mode === 'match' && app.me) {
+      app.you = app.deck.answers.slice(); app.role = 'B';
+      app.names = { a: '룸메', b: '나' };
+      app.stage = 'compare';
+      try { history.replaceState(null, '', location.pathname + location.search + '#me=' + encToken(app.me) + '&b=' + encToken(app.you)); } catch (e0) { /* ignore */ }
+    } else {
+      app.me = app.deck.answers.slice(); app.you = null; app.role = 'A';
+      app.names = { a: '나', b: '룸메' };
+      app.stage = 'bill';
+    }
+    app.deck.lastReaction = '';
+    var pair = currentBillPair();
+    if (pair) writeLast('bill', pair.score, pair.top.map(function (it) { return it.area.nav; }));
+    render();
+    scrollTopSoon();
+  }
+
+  function emptyResultHtml() {
+    return '<div class="error-card" role="alert" id="empty-result"><p class="code">empty-result</p>' +
+      '<h2>결과를 만들 답이 없어요</h2><p>두 사람의 답이 모두 있어야 결과를 만들 수 있어요. 갈등 카드 8장을 먼저 넘겨 주세요.</p>' +
+      '<div class="error-actions"><a class="btn btn-primary" href="#home" id="empty-restart">카드 8장 넘기기</a>' +
+      '<a class="btn" href="#demo=owl" id="empty-demo">샘플 룸메로 체험하기</a></div></div>';
+  }
+
+  function sourceLinksHtml() {
+    var out = [];
+    for (var i = 0; i < SOURCES.length; i++) {
+      out.push('<a href="' + esc(SOURCES[i].url) + '" target="_blank" rel="noopener">' + esc(SOURCES[i].org) + ' <span aria-hidden="true">↗</span></a>');
+    }
+    return out.join(' · ');
+  }
+
+  function billTop3Html(pair, b, solo) {
+    return pair.top.map(function (it, i) {
+      var bi = null;
+      for (var k = 0; k < b.items.length; k++) if (b.items[k].id === it.area.id) bi = b.items[k];
+      var crossed = !!(bi && bi.crossed);
+      var val = crossed ? (bi.hazard).toFixed(1) : ('w ' + it.w.toFixed(2));
+      var stateTxt = crossed ? (solo ? '선 넘음' : '엇갈림') : (solo ? '괜찮아' : '같은 답');
+      var sub = 'w ' + it.w.toFixed(3) + ' · ' + stateTxt + ' · ' + (bi ? bi.hours.toFixed(1) : '0.0') + '시간';
+      return '<li><span class="bt-no">' + (i + 1) + '위</span><span class="bt-name">' + esc(it.area.nav) +
+        '<span class="bt-sub">' + esc(sub) + '</span></span><span class="bt-val">' + esc(val) + '</span></li>';
+    }).join('');
+  }
+
+  function billFirstHtml(firstArea, b) {
+    if (!firstArea) return '<p class="bill-first" id="bill-first">선 넘음이 없어요.</p>';
+    var cat = firstArea.category ? null : null;
+    var catKey = (b && b.first && b.first.category) || firstArea.category;
+    if (app.snapshot && catKey && app.snapshot.categories) {
+      for (var i = 0; i < app.snapshot.categories.length; i++) if (app.snapshot.categories[i].key === catKey) cat = app.snapshot.categories[i];
+    }
+    if (!cat && app.snapshot && catKey && app.snapshot.categories) {
+      for (var j = 0; j < app.snapshot.categories.length; j++) if (app.snapshot.categories[j].key === catKey) cat = app.snapshot.categories[j];
+    }
+    var rw = riskOf(firstArea.id);
+    var lead = '<strong>' + esc(firstArea.nav) + '</strong> — ' +
+      (b && b.crossedCount ? '선 넘음 ' + b.crossedCount + '개 중 ' : '') +
+      '실측 가중 w ' + rw.w.toFixed(3) + '로 가장 먼저 부딪혀요.';
+    var brand = brandForArea(firstArea);
+    var tail = '';
+    if (rw.gr_url) tail += ' · <a href="' + esc(rw.gr_url) + '" target="_blank" rel="noopener">' + esc(rw.cat_name || 'GenRank.com') + ' 실측 원본 <span aria-hidden="true">↗</span></a>';
+    if (brand) tail += ' · 합의 1순위 후보 <strong>' + esc(brand.name) + '</strong>';
+    if (app.snapStatus !== 'ok') tail += ' · 실측 후보는 지금 불러오지 않아 규칙과 가정 계산만으로 정리해요.';
+    return '<p class="bill-first" id="bill-first">' + lead + tail + '</p>';
+  }
+
+  function renderBill() {
+    var pair = currentBillPair();
+    var b = currentBillObj();
+    if (!pair || !b) return emptyResultHtml();
+    var solo = !app.you;
+    var top = pair.top[0];
+    var verdictLine = pair.score === 0
+      ? '8가지가 모두 같아요. 그래도 규칙을 적어 두면 나중에 덜 부딪혀요.'
+      : (solo ? '내가 선을 그은 곳 중 실측 가중 w가 큰 순서로 ' + pair.top.map(function (it) { return it.area.nav; }).join(', ') + ' 3곳이에요.'
+              : '두 사람의 답이 가장 크게 부딪히는 곳은 ' + pair.top.map(function (it) { return it.area.nav; }).join(', ') + ' 3곳이에요.');
+    var matchLink = solo
+      ? (location.origin + location.pathname + '#me=' + encToken(app.me))
+      : (location.origin + location.pathname + '#me=' + encToken(app.me) + '&b=' + encToken(app.you));
+    var lastDelta = '';
+    if (app.last && app.last.billScore != null) {
+      var diff = pair.score - app.last.billScore;
+      lastDelta = '<p class="small last-delta" id="result-last-delta">지난번 청구서 ' + app.last.billScore + ' → 지금 ' + pair.score + ' (' +
+        (diff > 0 ? '+' + diff : String(diff)) + ')' + ((app.last.billTop && app.last.billTop[0]) ? ' · 1순위 ' + esc(app.last.billTop[0]) + ' → ' + esc(pair.top[0].area.nav) : '') + '</p>';
+    }
+    var firstArea = top.area;
+    var topHtml = pair.top.map(function (it, i) { return areaCardHtml(it, i + 1, true); }).join('');
+    var restHtml = pair.rest.map(function (it) { return areaCardHtml(it, null, false); }).join('');
+    return '<div class="bill" id="result-view" data-mode="' + (solo ? 'solo' : 'pair') + '">' +
+      '<div class="bill-head"><div>' +
+      '<p class="bill-kicker">' + (solo ? '8 / 8 완료 · 내 선 넘음 기준' : '2인 매칭 · 두 사람 답 비교') + '</p>' +
+      '<h2 class="bill-title" id="bill-title">한 학기 방 규칙 청구서</h2>' +
+      '<p class="bill-doc" id="bill-doc">' + esc(BILL.docNo || '제 v18.0.1-20261220-42호') + ' · ' + esc(BILL.semesterLabel || '2027학년도 1학기 16주') + ' · 측정 주 ' + esc(currentWeek()) + '</p></div>' +
+      '<span class="bill-stamp" aria-hidden="true">반씩</span></div>' +
+      lastDelta +
+      '<div class="bill-stats" id="bill-stats">' +
+      '<div class="bill-stat"><p class="bs-n"><span id="bill-sleep-h">' + b.sleepHours.toFixed(1) + '</span><small>시간</small></p><p class="bs-l">한 학기 수면·야간 방해 누적 (가정)</p></div>' +
+      '<div class="bill-stat"><p class="bs-n"><span id="bill-total-h">' + b.totalHours.toFixed(1) + '</span><small>시간</small></p><p class="bs-l">한 학기 총 손실 시간 · ' + b.weeks + '주 ' + b.days + '일 기준</p></div>' +
+      '<div class="bill-stat"><p class="bs-n"><span id="bill-won">' + b.amount.toLocaleString('ko-KR') + '</span><small>원</small></p><p class="bs-l">최저임금 ' + (BILL.minWageKrw || 10320).toLocaleString('ko-KR') + '원/시간으로 환산 (참고)</p></div>' +
+      '<div class="bill-stat"><p class="bs-n"><span id="bill-nights">' + b.nightsOver + '</span><small>박</small></p><p class="bs-l">야간 ' + (BILL.nightNoiseDb || 38) + ' dB(A) 기준 넘는 밤 (가정)</p></div></div>' +
+      '<article class="bill-card" id="bill-card" aria-label="한 학기 방 규칙 청구서 — 충돌 위험 TOP 3">' +
+      '<h3>충돌 위험 TOP 3</h3><ol class="bill-top3" id="bill-top3">' + billTop3Html(pair, b, solo) + '</ol>' +
+      '<p class="verdict-line" id="verdict-line">' + esc(verdictLine) + '</p>' +
+      '<p class="verdict-formula" id="verdict-formula">싸움 위험 지수 <strong id="verdict-score">' + pair.score + '</strong> / 100 · ' + esc(pair.band) + ' · Σ(답 차이 × GenRank 실측 w) ÷ Σw</p></article>' +
+      '<div class="bill-card" id="bill-first-card"><h3>합의 1순위</h3>' + billFirstHtml(firstArea, b) + '</div>' +
+      '<div class="bill-card" id="bill-match-card"><h3>' + (solo ? '2인 매칭 링크 — 룸메에게 보내기' : '2인 매칭 링크') + '</h3>' +
+      '<p class="small">' + (solo ? '룸메가 이 링크를 열어 같은 8장을 넘기면 두 사람의 답이 엇갈린 카드만 붉은 카드로 걸러진 비교 뷰가 바로 나와요.' : '두 사람의 답이 링크 안에만 담겨 있어요. 서버에는 저장되지 않아요.') + '</p>' +
+      '<div class="bill-match-row"><input id="match-link" type="text" readonly aria-label="2인 매칭 링크" value="' + esc(matchLink) + '">' +
+      '<button type="button" class="btn btn-primary" data-action="copy-link" id="copy-match-link">링크 복사</button></div>' +
+      '<p class="msg" id="copy-msg" role="status" aria-live="polite"></p></div>' +
+      '<div class="bill-actions">' +
+      '<button type="button" class="btn btn-primary btn-wide" data-action="save-png" id="save-png">합의서·청구서 PNG 저장</button>' +
+      '<button type="button" class="btn" data-action="copy-chat" id="copy-chat-result">단톡방 문구 복사</button>' +
+      '<button type="button" class="btn btn-quiet" data-action="share-chat" id="share-chat-result" data-share-when-supported hidden>공유 시트로 보내기</button>' +
+      '<button type="button" class="btn" data-action="save-ics-weekly" id="save-ics-weekly">주간 재점검 .ics</button>' +
+      '<button type="button" class="btn btn-quiet" data-action="open-state" id="bill-state-btn">상태 · 오류 화면 보기</button>' +
+      '</div>' +
+      '<p class="copy-msg" id="copy-chat-msg" role="status" aria-live="polite"></p>' +
+      '<textarea class="chat-fallback" id="chat-fallback" readonly hidden aria-label="단톡방 문구"></textarea>' +
+      '<p class="save-msg" id="save-msg" role="status" aria-live="polite"></p>' +
+      '<div id="data-status-slot">' + dataStatusHtml() + '</div>' +
+      '<p class="bill-src"><strong>외부 기준 출처</strong> — ' + sourceLinksHtml() + '<br>' + esc(BILL.assumptionNote || '') + '</p>' +
+      '<details class="bill-more" id="bill-more"><summary>합의서 미리보기 · 후보 브랜드 · 타협 규칙 · 주간 체크 펼치기</summary>' +
+      '<div class="bill-sub">' +
+      '<h3 class="bill-section-title">방 규칙 합의서 미리보기</h3>' +
+      '<div class="res-plan-badge" id="result-plan" aria-label="부딪히는 3곳을 표시한 방 평면도">' + PLAN_SVG + '</div>' +
+      '<div class="contract-preview"><canvas id="contract-canvas" width="1080" height="1500" aria-label="서명란 있는 방 규칙 합의서 미리보기"></canvas>' +
+      '<p class="small">[합의서·청구서 PNG 저장]을 누르면 이 합의서와 청구서가 들어간 이미지를 파일로 받아요.</p></div>' +
+      '<div class="names">' +
+      '<label class="name-field" for="name-1">첫 번째 사람 (서명 1)<input id="name-1" type="text" maxlength="14" data-name="a" value="' + esc(app.names.a) + '"></label>' +
+      '<label class="name-field" for="name-2">두 번째 사람 (서명 2)<input id="name-2" type="text" maxlength="14" data-name="b" value="' + esc(app.names.b) + '"></label></div>' +
+      '<h3 class="bill-section-title">단순 평균 vs 실측 가중 w</h3>' +
+      slide2ContrastHtml() + derivedCompareHtml(pair) + slide2SourceHtml(pair) +
+      '<h3 class="bill-section-title">주간 체크와 재점검</h3>' + weekTrackerHtml(pair) +
+      '<div class="actions" id="result-actions">' +
+      '<button type="button" class="btn" data-action="save-ics-duty" id="save-ics-duty">당번 캘린더 .ics 저장</button>' +
+      '<button type="button" class="btn" data-action="save-ics-review" id="save-ics-review">1개월 뒤 재점검 .ics 저장</button>' +
+      '<button type="button" class="btn" data-action="save-ics-lights" id="save-ics-lights">밤 10시 55분 소등 전 체크 .ics 저장</button>' +
+      '<button type="button" class="btn" data-action="save-board" id="save-board">이번 달 체크판에 저장</button></div>' +
+      '<h3 class="bill-section-title">충돌 포인트 3줄 요약 · 타협 규칙 고르기</h3>' +
+      '<ol class="summary-list" id="conflict-summary">' + summaryHtml(pair) + '</ol>' +
+      '<div class="res-feed" id="res-feed">' + topHtml +
+      '<details class="more-areas"><summary>나머지 ' + pair.rest.length + '개 영역 규칙도 정하기</summary>' + restHtml + '</details></div>' +
+      '</div></details>' +
+      '</div>';
+  }
+
+  function renderCompare() {
+    var pair = currentBillPair();
+    var b = currentBillObj();
+    if (!pair || !b) return emptyResultHtml();
+    var a = app.me || [], bb = app.you || [];
+    var clashes = [], matched = [];
+    for (var i = 0; i < AREAS.length; i++) {
+      if (a[i] !== bb[i]) clashes.push(i); else matched.push(i);
+    }
+    var clashHtml = clashes.map(function (i, k) {
+      var area = AREAS[i];
+      var card = deckCardDef(i);
+      return '<li class="clash-card" data-clash-idx="' + i + '">' +
+        '<p class="clash-no">엇갈림 ' + (k + 1) + ' · ' + esc(area.nav) + '</p>' +
+        '<p class="clash-q">' + esc(card.q) + '</p>' +
+        '<p class="clash-ans">룸메 <b class="' + ansClass(a[i]) + '">' + esc(ansLabel(area, a[i])) + '</b> · 나 <b class="' + ansClass(bb[i]) + '">' + esc(ansLabel(area, bb[i])) + '</b></p></li>';
+    }).join('');
+    var matchHtml = matched.map(function (i) {
+      var area = AREAS[i];
+      var card = deckCardDef(i);
+      return '<li class="clash-card is-match" data-match-idx="' + i + '">' +
+        '<p class="clash-no">일치 · ' + esc(area.nav) + '</p>' +
+        '<p class="clash-q">' + esc(card.q) + '</p>' +
+        '<p class="clash-ans">둘 다 <b class="' + ansClass(a[i]) + '">' + esc(ansLabel(area, a[i])) + '</b></p></li>';
+    }).join('');
+    return '<div id="compare-view">' +
+      '<div class="bill-head"><div><p class="bill-kicker">2인 매칭 비교 뷰 · 두 사람 답 8장</p>' +
+      '<h2 class="bill-title" id="compare-title">엇갈린 카드 ' + clashes.length + '장만 붉게 남았어요</h2>' +
+      '<p class="compare-summary" id="compare-summary">8장 중 <strong>' + clashes.length + '장 엇갈림</strong> · ' + matched.length + '장 일치 · 싸움 위험 지수 <strong>' + pair.score + '</strong> / 100 · ' + esc(pair.band) + '</p></div>' +
+      '<span class="bill-stamp" aria-hidden="true">반씩</span></div>' +
+      (clashes.length
+        ? '<ol class="clash-list" id="clash-list" aria-label="엇갈린 카드">' + clashHtml + '</ol>'
+        : '<p class="compare-summary" id="clash-none">8장이 모두 같아요 — 엇갈린 카드가 없어요.</p><ol class="clash-list" id="clash-list"></ol>') +
+      '<details class="bill-more" id="match-details"><summary>일치한 카드 ' + matched.length + '장 보기</summary><ol class="clash-list" id="match-list">' + matchHtml + '</ol></details>' +
+      '</div>' +
+      renderBill();
+  }
+
+  function renderDeckRoot() {
+    var root = document.getElementById('deck-root');
+    if (!root) return;
+    if (app.stage === 'bill') root.innerHTML = renderBill();
+    else if (app.stage === 'compare') root.innerHTML = renderCompare();
+    else root.innerHTML = deckUIHtml();
+    if (app.stage === 'bill' || app.stage === 'compare') {
+      var rp = currentBillPair();
+      if (rp) setHotZones(document.getElementById('result-plan'), rp.top);
+      drawContract();
+      syncShareButtons();
+      renderStateLive();
+    }
+  }
+
   function stageTag() {
-    if (app.stage === 'quizA') return '내 답 고르기 · ' + (app.step + 1) + ' / ' + AREAS.length;
-    if (app.stage === 'quizB') return '룸메 답 고르기 · ' + (app.step + 1) + ' / ' + AREAS.length;
-    if (app.stage === 'shared-intro') return '룸메가 보낸 링크';
-    if (app.stage === 'share') return '내 응답 링크';
-    if (app.stage === 'result') return '충돌 진단과 방 규칙 합의서';
+    if (app.stage === 'bill') return '한 학기 방 규칙 청구서';
+    if (app.stage === 'compare') return '2인 매칭 비교 뷰';
+    if (app.stage === 'home') return '1초 스와이프 매칭';
     if (app.stage === 'board') return '이번 달 체크판';
     if (app.stage === 'error') return '안내';
     return '';
@@ -1045,22 +1559,25 @@
 
   function render() {
     try {
-      if (document.body) document.body.classList.toggle('stage-app', app.stage !== 'home');
-      if (app.stage === 'home' || !appEl || !homeEl) {
-        if (homeEl) homeEl.hidden = false;
+      var deckStage = (app.stage === 'home' || app.stage === 'bill' || app.stage === 'compare' || app.stage === 'result');
+      if (app.stage === 'result') app.stage = (app.me && app.you) ? 'bill' : 'home';
+      if (deckStage && homeEl) {
+        if (document.body) document.body.classList.toggle('stage-app', app.stage !== 'home');
+        homeEl.hidden = false;
         if (appEl) { appEl.hidden = true; appEl.innerHTML = ''; }
-        app._lastStage = 'home';
+        var tail = document.getElementById('home-tail');
+        var showingBill = (app.stage === 'bill' || app.stage === 'compare');
+        if (tail) tail.hidden = showingBill;
+        renderDeckRoot();
+        app._lastStage = app.stage;
         updateTabs();
         return;
       }
+      if (document.body) document.body.classList.toggle('stage-app', true);
       if (homeEl) homeEl.hidden = true;
       appEl.hidden = false;
       var inner = '';
-      if (app.stage === 'quizA' || app.stage === 'quizB') inner = renderQuiz();
-      else if (app.stage === 'shared-intro') inner = renderSharedIntro();
-      else if (app.stage === 'share') inner = renderShare();
-      else if (app.stage === 'result') inner = renderResult();
-      else if (app.stage === 'board') inner = renderBoard();
+      if (app.stage === 'board') inner = renderBoard();
       else if (app.stage === 'error') inner = renderError();
       appEl.innerHTML =
         '<div class="app-in">' +
@@ -1072,12 +1589,6 @@
       if (app._lastStage !== app.stage) {
         app._lastStage = app.stage;
         try { window.scrollTo(0, 0); } catch (e) { /* ignore */ }
-      }
-      if (app.stage === 'result') {
-        var rpair = currentPair();
-        if (rpair) setHotZones(document.getElementById('result-plan'), rpair.top);
-        initCarousel();
-        drawContract();
       }
     } catch (err) {
       try {
@@ -1130,7 +1641,9 @@
 
   function shareLink() {
     var base = location.origin + location.pathname;
-    return base + '#me=' + encToken(app.me);
+    if (app.me && app.you) return base + '#me=' + encToken(app.me) + '&b=' + encToken(app.you);
+    if (app.me) return base + '#me=' + encToken(app.me);
+    return base;
   }
 
   function renderShare() {
@@ -1160,7 +1673,15 @@
       return '<div class="data-status" id="data-status" role="status">GenRank 실측 위험 가중치와 후보를 불러오는 중이에요… (불러오기 전에는 빌드에 들어 있는 ' + esc(META.week || '') + ' 측정 값으로 계산해요)</div>';
     }
     if (app.snapStatus === 'slow') {
-      return '<div class="data-status" id="data-status" role="status">GenRank 실측 위험 가중치와 후보를 불러오는 데 시간이 걸리고 있어요. 잠시만 기다려 주세요.</div>';
+      return '<div class="data-status is-slow" id="data-status" role="status">GenRank 실측 위험 가중치와 후보를 불러오는 데 시간이 걸리고 있어요. 잠시만 기다려 주세요.' +
+        '<div><button type="button" class="btn" data-action="retry-data" id="retry-data">다시 불러오기</button> ' +
+        '<button type="button" class="btn btn-quiet" data-action="restore-snapshot" id="restore-data">마지막 정상 스냅샷으로 복구</button></div></div>';
+    }
+    if (app.snapStatus === 'empty') {
+      return '<div class="data-status is-empty" id="data-status" role="status">' +
+        '<strong>빈 결과 — 이 영역은 이번 주 실측 후보가 없어요.</strong> 규칙과 반반 분담 계산만으로 정리해요. 결과를 만들 답이 없을 때는 두 사람의 답이 모두 있어야 결과를 만들 수 있어요.' +
+        '<div><button type="button" class="btn" data-action="retry-data" id="retry-data">다시 불러오기</button> ' +
+        '<button type="button" class="btn btn-quiet" data-action="restore-snapshot" id="restore-data">마지막 정상 스냅샷으로 복구</button></div></div>';
     }
     var why = app.snapReason === 'timeout'
       ? '응답이 오지 않아요(8초 초과).'
@@ -1169,7 +1690,8 @@
       '<strong>GenRank 실측 후보를 불러오지 못했어요.</strong> ' + why +
       ' 아래 결과는 빌드에 들어 있는 ' + esc(META.week || '') + ' 측정 주 위험 가중치로 계산했어요. ' +
       '규칙 선택·합의서 PNG·당번 .ics·체크판은 그대로 만들 수 있어요.' +
-      '<div><button type="button" class="btn" data-action="retry-data" id="retry-data">다시 불러오기</button></div></div>';
+      '<div><button type="button" class="btn" data-action="retry-data" id="retry-data">다시 불러오기</button> ' +
+      '<button type="button" class="btn btn-quiet" data-action="restore-snapshot" id="restore-data">마지막 정상 스냅샷으로 복구</button></div></div>';
   }
 
   function categoryOf(area) {
@@ -1714,7 +2236,7 @@
     var n1 = (app.names.a || '룸메').trim() || '룸메';
     var n2 = (app.names.b || '나').trim() || '나';
     var week = (app.snapshot && app.snapshot.week_start) || META.week || '';
-    var docNo = '제 v17.0.1-' + String(week).replace(/-/g, '') + '-' + score + '호';
+    var docNo = '제 v18.0.1-' + String(week).replace(/-/g, '') + '-' + score + '호';
     var y = 64;
 
     // top header row + thick ink rule + document number
@@ -2139,20 +2661,22 @@
 
   /* ------------------------------------------------------------ board save */
   function saveBoard() {
-    if (!app.me || !app.you) return;
+    if (!app.me) return;
+    var youArr = app.you || (app.me.length === AREAS.length ? app.me.map(function (v) { return v === 1 ? 4 : (v === 4 ? 1 : (v === 2 ? 3 : 2)); }) : null);
+    if (!youArr) return;
     var now = new Date();
     var month = now.getFullYear() + '-' + pad2(now.getMonth() + 1);
-    var curPair = currentPair();
+    var curPair = app.you ? currentPair() : soloPair(app.me);
     var board = {
       v: 1, month: month, savedAt: now.toISOString(),
       week: currentWeek(), score: curPair ? curPair.score : null,
       names: { a: app.names.a, b: app.names.b },
       rules: JSON.parse(JSON.stringify(app.rules)),
-      me: app.me.slice(), you: app.you.slice(),
+      me: app.me.slice(), you: youArr.slice(),
       checks: {}, ruleChecks: {}
     };
     var prev = readBoard();
-    if (prev && prev.month === month && prev.me && prev.you && prev.me.join() === app.me.join() && prev.you.join() === app.you.join()) {
+    if (prev && prev.month === month && prev.me && prev.you && prev.me.join() === app.me.join() && prev.you.join() === youArr.join()) {
       board.checks = prev.checks || {}; board.ruleChecks = prev.ruleChecks || {};
     }
     try {
@@ -2673,7 +3197,7 @@
   function copyShareLink() {
     var link = shareLink();
     var msg = document.getElementById('copy-msg');
-    var input = document.getElementById('share-link');
+    var input = document.getElementById('match-link') || document.getElementById('share-link');
     function ok() { if (msg) { msg.className = 'msg ok'; msg.textContent = '복사했어요. 룸메에게 붙여넣어 보내세요.'; } }
     function fallback() {
       try {
@@ -2704,19 +3228,27 @@
     var a = (app.names && app.names.a) || '룸메';
     var b = (app.names && app.names.b) || '나';
     var lines = [];
-    lines.push('[반씩 살기 · 방 규칙 합의서]');
+    lines.push('[반씩 살기 · 한 학기 방 규칙 청구서]');
     lines.push('서명 1 ' + a + ' · 서명 2 ' + b);
     lines.push('싸움 위험 지수 ' + pair.score + ' / 100 · ' + pair.band);
-    lines.push('부딪히는 3곳: ' + pair.top.map(function (it) { return it.area.nav; }).join(', '));
+    lines.push('충돌 위험 TOP 3: ' + pair.top.map(function (it) { return it.area.nav; }).join(', '));
     var recs = [];
     for (var i = 0; i < pair.top.length; i++) {
       var rec = recommendedBrandName(pair.top[i].area);
       if (rec) recs.push(pair.top[i].area.nav + ' → ' + rec);
     }
     if (recs.length) lines.push('합의 1순위: ' + recs.join(' / '));
+    var billObj = currentBillObj();
+    if (billObj) {
+      lines.push('한 학기 누적: 수면·야간 방해 ' + billObj.sleepHours.toFixed(1) + '시간 · 총 손실 ' + billObj.totalHours.toFixed(1) + '시간 · 예상 손실 ' + billObj.amount.toLocaleString('ko-KR') + '원 (가정)');
+    }
     lines.push('측정 주 ' + currentWeek() + ' · 출처: GenRank.com');
-    if (location.hash && location.hash.indexOf('#') === 0 && location.hash.length > 1) {
-      lines.push('합의서 보기: ' + location.origin + location.pathname + location.hash);
+    if (app.me && app.you) {
+      lines.push('2인 매칭 비교 보기: ' + location.origin + location.pathname + '#me=' + encToken(app.me) + '&b=' + encToken(app.you));
+    } else if (app.me) {
+      lines.push('2인 매칭 링크(룸메가 같은 8장을 넘기면 엇갈린 카드만 걸러져요): ' + location.origin + location.pathname + '#me=' + encToken(app.me));
+    } else if (location.hash && location.hash.indexOf('#') === 0 && location.hash.length > 1) {
+      lines.push('청구서 보기: ' + location.origin + location.pathname + location.hash);
     }
     lines.push('합의서 PNG와 .ics를 같이 확인해 줘.');
     return lines.join('\n');
@@ -2802,6 +3334,111 @@
     for (var i = 0; i < btns.length; i++) btns[i].hidden = !supported;
   }
 
+  /* ------------------------------------------------------------ v18.0 스와이프 · 상태 시트 · 청구서 이벤트 */
+  function v18YouArr() {
+    if (app.you) return app.you;
+    if (!app.me) return null;
+    return app.me.map(function (v) { return v === 1 ? 4 : (v === 4 ? 1 : (v === 2 ? 3 : 2)); });
+  }
+
+  function onV18Click(e) {
+    var el = e.target;
+    if (!el || !el.closest) return;
+    var sw = el.closest('[data-swipe]');
+    if (sw) {
+      var d = sw.getAttribute('data-swipe');
+      if (d === 'undo') undoDeck(); else swipeDeck(d === 'yes' ? 'yes' : 'no');
+      return;
+    }
+    var ds = el.closest('[data-state]');
+    if (ds) { setDemoState(ds.getAttribute('data-state')); return; }
+    var t = el.closest('[data-action]');
+    if (!t) return;
+    if (appEl && appEl.contains(t)) return; // #app 화면은 onClick 이 처리
+    var act = t.getAttribute('data-action');
+    if (act === 'state-open' || act === 'open-state') { openStateSheet(); return; }
+    if (act === 'state-close') { closeStateSheet(); return; }
+    if (act === 'state-retry' || act === 'retry-data') { loadSnapshot(); return; }
+    if (act === 'state-recover' || act === 'restore-snapshot') {
+      app.ui.stateMsg = '마지막 정상 스냅샷(' + (META.week || '') + ')으로 복구했어요. 이제 같은 실측 위험 가중치로 계산을 이어가요.';
+      restoreSnapshot(true);
+      renderStateLive();
+      if (app.stage === 'bill' || app.stage === 'compare') renderDeckRoot();
+      return;
+    }
+    if (act === 'open-bill') { app.stage = app.you ? 'compare' : 'bill'; render(); scrollTopSoon(); return; }
+    if (act === 'copy-link') { copyShareLink(); return; }
+    if (act === 'copy-chat') { copyChatText('result'); return; }
+    if (act === 'share-chat') { shareChatText('result'); return; }
+    if (act === 'save-png') { saveContractPng(); return; }
+    if (act === 'save-ics-duty') { saveDutyIcs(app.names, app.me, v18YouArr()); return; }
+    if (act === 'save-ics-review') { saveReviewIcs(app.names, app.me, v18YouArr()); return; }
+    if (act === 'save-ics-lights') { saveLightsIcs(app.names); return; }
+    if (act === 'save-ics-weekly') { saveWeeklyIcs(app.names, app.me, v18YouArr()); return; }
+    if (act === 'save-board') { saveBoard(); return; }
+    if (act === 'court-save' || act === 'court-ledger-reset' || act === 'copy-court' || act === 'share-court') return; // onHomeClick 이 처리한다
+  }
+
+  /* 실제 포인터 드래그 스와이프 — pointerdown / pointermove / pointerup */
+  var deckDrag = null;
+  function dragThreshold() {
+    return Math.max(72, Math.min(140, (window.innerWidth || 390) * 0.24));
+  }
+  function onDeckPointerDown(e) {
+    if (app.stage !== 'home' || app.deck.idx >= AREAS.length || app.deck.animating) return;
+    var card = e.target && e.target.closest ? e.target.closest('#deck-card') : null;
+    if (!card) return;
+    if (e.target.closest('a, button')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    deckDrag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0, card: card };
+    try { card.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    card.classList.add('is-dragging');
+    try { e.preventDefault(); } catch (err2) { /* ignore */ }
+  }
+  function onDeckPointerMove(e) {
+    if (!deckDrag || e.pointerId !== deckDrag.id) return;
+    var dx = e.clientX - deckDrag.x0;
+    var dy = e.clientY - deckDrag.y0;
+    deckDrag.dx = dx; deckDrag.dy = dy;
+    var rot = Math.max(-16, Math.min(16, dx / 12));
+    deckDrag.card.style.transform = 'translate(' + dx + 'px,' + (dy * 0.25) + 'px) rotate(' + rot + 'deg)';
+    var th = dragThreshold();
+    var no = deckDrag.card.querySelector('#stamp-no');
+    var yes = deckDrag.card.querySelector('#stamp-yes');
+    if (no) no.style.opacity = Math.min(1, Math.max(0, -dx / th)).toFixed(2);
+    if (yes) yes.style.opacity = Math.min(1, Math.max(0, dx / th)).toFixed(2);
+  }
+  function onDeckPointerEnd(e) {
+    if (!deckDrag || e.pointerId !== deckDrag.id) return;
+    var d = deckDrag;
+    deckDrag = null;
+    var card = d.card;
+    if (!card) return;
+    card.classList.remove('is-dragging');
+    try { card.releasePointerCapture(d.id); } catch (err) { /* ignore */ }
+    var th = dragThreshold();
+    if (d.dx <= -th) { swipeDeck('no'); return; }
+    if (d.dx >= th) { swipeDeck('yes'); return; }
+    card.style.transform = '';
+    var no = card.querySelector('#stamp-no');
+    var yes = card.querySelector('#stamp-yes');
+    if (no) no.style.opacity = '0';
+    if (yes) yes.style.opacity = '0';
+  }
+  function onDeckKey(e) {
+    if (app.stage !== 'home' || app.deck.idx >= AREAS.length || app.deck.animating) return;
+    if (app.ui.sheetOpen) return;
+    var t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    var card = document.getElementById('deck-card');
+    if (!card) return;
+    var r = card.getBoundingClientRect();
+    if (!(r.bottom > 0 && r.top < (window.innerHeight || 800))) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); swipeDeck('no'); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); swipeDeck('yes'); }
+    else if (e.key === 'Backspace' || e.key === 'z' || e.key === 'Z') { e.preventDefault(); undoDeck(); }
+  }
+
   /* ------------------------------------------------------------ boot */
   if (appEl) {
     appEl.addEventListener('click', onClick);
@@ -2809,6 +3446,12 @@
     appEl.addEventListener('input', onInput);
   }
   if (homeEl) homeEl.addEventListener('click', onHomeClick);
+  document.addEventListener('click', onV18Click);
+  document.addEventListener('pointerdown', onDeckPointerDown);
+  document.addEventListener('pointermove', onDeckPointerMove);
+  document.addEventListener('pointerup', onDeckPointerEnd);
+  document.addEventListener('pointercancel', onDeckPointerEnd);
+  document.addEventListener('keydown', onDeckKey);
   window.addEventListener('hashchange', route);
   for (var fxi = 0; fxi < DEFAULT_FX.length; fxi++) app.fx[DEFAULT_FX[fxi]] = 1;
   app.last = readLast();
