@@ -167,8 +167,14 @@ def build_snapshot(api: Api, catalog: dict, runs: dict, methodology: dict) -> di
     )
     if not completed:
         raise SystemExit("완료된 한국어 주간 측정을 찾지 못했습니다 (/runs).")
-    week_start = completed[0]["week_start"]
-    previous_week = completed[1]["week_start"] if len(completed) > 1 else None
+    # v18.0.2 — /runs can list the same week_start more than once (e.g. two completed national
+    # entries), so week_start / previous_week use distinct measurement weeks.
+    weeks_desc: list[str] = []
+    for r in completed:
+        if r["week_start"] not in weeks_desc:
+            weeks_desc.append(r["week_start"])
+    week_start = weeks_desc[0]
+    previous_week = weeks_desc[1] if len(weeks_desc) > 1 else None
 
     categories_out = []
     skipped = []

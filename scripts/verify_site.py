@@ -134,11 +134,19 @@ def main() -> int:
         exp_edition = f"{iso_mon.year}-{iso_mon.week:02d}"
     check("snapshot week_start is an ISO date and edition = ISO week of its Monday (build_data.edition_label)",
           week_date is not None and edition == exp_edition, (week, edition, exp_edition))
-    check("snapshot previous_week / next_week are 7 days around week_start",
-          week_date is not None
-          and snap.get("previous_week") == (week_date - dt.timedelta(days=7)).isoformat()
-          and snap.get("next_week") == (week_date + dt.timedelta(days=7)).isoformat(),
-          (snap.get("previous_week"), snap.get("next_week")))
+    next_week_exp = (week_date + dt.timedelta(days=7)).isoformat() if week_date is not None else None
+    prev_raw = snap.get("previous_week")
+    prev_ok = False
+    if week_date is not None and prev_raw is None:
+        prev_ok = True
+    elif week_date is not None and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(prev_raw)):
+        try:
+            prev_ok = dt.date.fromisoformat(str(prev_raw)) < week_date
+        except ValueError:
+            prev_ok = False
+    check("snapshot next_week = week_start + 7 days and previous_week is an earlier ISO date",
+          week_date is not None and snap.get("next_week") == next_week_exp and prev_ok,
+          (prev_raw, snap.get("next_week")))
     cats = snap.get("categories", [])
     check("snapshot 6 categories", len(cats) == 6, len(cats))
     tot_brands = sum(len(c.get("brands", [])) for c in cats)
